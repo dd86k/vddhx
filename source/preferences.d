@@ -43,6 +43,7 @@ struct Prefs
     HexBase address;        /// Offset base default.
     bool minimap = true;    /// Show minimap.
     bool crumbs = true;     /// Show breadcrumbs.
+    bool fieldTips = true;  /// Name the structure field under the pointer.
     int fontsize = FONT_SIZE;   /// Text size in points.
     string font;        /// UI font file or name, empty for the default.
     string monofont;    /// Hex panel font file or name, empty for the default.
@@ -57,7 +58,7 @@ __gshared Prefs prefs;
 /// All keys, in the order a new file lists them.
 immutable string[] PREFS_KEYS = [
     "columns", "charset", "endian", "writemode", "address", "minimap",
-    "breadcrumbs", "fontsize", "font", "monofont", "theme",
+    "breadcrumbs", "field-tooltips", "fontsize", "font", "monofont", "theme",
     "theme-dark", "theme-light",
 ];
 
@@ -191,6 +192,7 @@ bool prefs_set(ref Prefs p, string key, string value)
         }
     case "minimap":     return prefs_bool(value, p.minimap);
     case "breadcrumbs": return prefs_bool(value, p.crumbs);
+    case "field-tooltips": return prefs_bool(value, p.fieldTips);
     case "fontsize":
         int pt;
         try
@@ -229,6 +231,7 @@ string prefs_get(ref const(Prefs) p, string key)
     case "address":     return to!string(p.address);
     case "minimap":     return p.minimap ? "on" : "off";
     case "breadcrumbs": return p.crumbs ? "on" : "off";
+    case "field-tooltips": return p.fieldTips ? "on" : "off";
     case "fontsize":    return to!string(p.fontsize);
     case "font":        return prefs_quote(p.font);
     case "monofont":    return prefs_quote(p.monofont);
@@ -425,6 +428,7 @@ unittest
     // Only the effective line changes; untouched defaults add nothing.
     p.columns = 0;
     p.minimap = false;
+    p.fieldTips = false;
     prefs_merge(text, p);
     assert(text == [
         "# mine",
@@ -433,6 +437,7 @@ unittest
         "charset cp437",
         "columns auto",
         "minimap off",
+        "field-tooltips off",
     ]);
 }
 
@@ -493,7 +498,7 @@ unittest
 
 unittest
 {
-    import ddui : mu_Color;
+    import hexview : Color;
     import theme : Scheme, theme_current, theme_defaults, theme_fg;
     scope (exit) theme_defaults();
 
@@ -505,7 +510,7 @@ unittest
         "color zero red",
     ];
     prefs_parse(p, text, "test");
-    assert(theme_fg(Scheme.zero) == mu_Color(205, 49, 49, 255));
+    assert(theme_fg(Scheme.zero) == Color(205, 49, 49, 255));
 
     // Themes: built-in names only here, unknown ones ignored.
     assert(prefs_set(p, "theme", "light"));

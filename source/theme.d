@@ -15,36 +15,31 @@ import std.format : format;
 import std.path : baseName, stripExtension, buildPath, dirName;
 import std.string : lineSplitter, strip, indexOf;
 
-import crumbs : CrumbColors;
 import ddlogger;
-import ddui;
-import hexview : HexColors;
-import omnibar : OmniColors;
+import hexview : Color, HexColors;
 import os.path : getUserConfigFolder;
-import split : SplitColors;
 import structure;
-import tabbar : TabColors;
 
 /// Glyph color for `role`. StructureRole.none has no color: the caller
 /// classifies the byte instead.
 ///
 /// `shade` (see StructureSpan.shade) shifts luminance to separate adjacent
 /// fields. A shift, not a per-field palette, which would run out of colors.
-mu_Color theme_role(StructureRole role, bool shade = false)
+Color theme_role(StructureRole role, bool shade = false)
 {
-    mu_Color c = theme_base(role);
+    Color c = theme_base(role);
     return shade && c.a ? theme_shade(c) : c;
 }
 
 /// Shift luminance toward the middle: dark brightens, bright darkens. A fixed
 /// direction would sink `zero` and `reserved` into the background.
-private mu_Color theme_shade(mu_Color c)
+private Color theme_shade(Color c)
 {
     enum STEP = 52; // ~20%, smallest visible difference at glyph size
 
     int lum = (c.r * 30 + c.g * 59 + c.b * 11) / 100;
     int d = lum >= 128 ? -STEP : STEP;
-    return mu_Color(
+    return Color(
         cast(ubyte) clamp8(c.r + d),
         cast(ubyte) clamp8(c.g + d),
         cast(ubyte) clamp8(c.b + d),
@@ -56,7 +51,7 @@ private int clamp8(int v)
     return v < 0 ? 0 : (v > 255 ? 255 : v);
 }
 
-private mu_Color theme_base(StructureRole role)
+private Color theme_base(StructureRole role)
 {
     switch (role) with (StructureRole) {
     case zero:       return theme_fg(Scheme.zero);
@@ -77,12 +72,12 @@ private mu_Color theme_base(StructureRole role)
     case reserved:   return theme_fg(Scheme.structure_reserved);
     case data:       return theme_fg(Scheme.structure_data);
 
-    default:         return mu_Color(0, 0, 0, 0);          // transparent
+    default:         return Color(0, 0, 0, 0);          // transparent
     }
 }
 
 /// Border color for a structure `level` levels deep, translucent.
-mu_Color theme_edge(int level)
+Color theme_edge(int level)
 {
     return level <= 0 ?
         theme_alpha(theme_fg(Scheme.structure_edge), 220) :
@@ -90,7 +85,7 @@ mu_Color theme_edge(int level)
 }
 
 /// `c` with alpha `a`.
-mu_Color theme_alpha(mu_Color c, ubyte a)
+Color theme_alpha(Color c, ubyte a)
 {
     c.a = a;
     return c;
@@ -173,97 +168,99 @@ struct SchemeInfo
 {
     string name;    /// rc name, ddhx's where it has the scheme.
     string label;   /// Settings label.
-    mu_Color fg;    /// Glyph, outline, or thumb.
-    mu_Color bg;    /// Wash, face, or track.
+    Color fg;    /// Glyph, outline, or thumb.
+    Color bg;    /// Wash, face, or track.
 }
 
 /// All schemes, in Scheme order. Their colors are the dark theme.
 immutable SchemeInfo[] SCHEMES = [
-    SchemeInfo("normal",       "Printable",    mu_Color(220, 220, 220, 255)),   // off-white
-    SchemeInfo("zero",         "Zero",         mu_Color(90, 90, 100, 255)),     // charcoal
-    SchemeInfo("whitespace",   "Whitespace",   mu_Color(120, 170, 200, 255)),   // steel blue
-    SchemeInfo("control",      "Control",      mu_Color(200, 130, 90, 255)),    // burnt orange
-    SchemeInfo("unmapped",     "Unmapped",     mu_Color(150, 190, 130, 255)),   // sage green
+    SchemeInfo("normal",       "Printable",    Color(220, 220, 220, 255)),   // off-white
+    SchemeInfo("zero",         "Zero",         Color(90, 90, 100, 255)),     // charcoal
+    SchemeInfo("whitespace",   "Whitespace",   Color(120, 170, 200, 255)),   // steel blue
+    SchemeInfo("control",      "Control",      Color(200, 130, 90, 255)),    // burnt orange
+    SchemeInfo("unmapped",     "Unmapped",     Color(150, 190, 130, 255)),   // sage green
     SchemeInfo("cursor",       "Caret",        HexColors.init.caret),
     SchemeInfo("mirror",       "Caret (text)", HexColors.init.mirror),
-    SchemeInfo("selection",    "Selection",    mu_Color.init, HexColors.init.selection),
+    SchemeInfo("selection",    "Selection",    Color.init, HexColors.init.selection),
     // Amber wash, which no byte class uses. Dark so white text stays readable
     // (~6.6:1 vs <2:1 for bright amber). The panel brightens it for outlines
     // and the minimap (hex_wash_edge).
     SchemeInfo("bookmark",     "Bookmark",
-        mu_Color(255, 255, 255, 255), mu_Color(125, 85, 22, 255)),
-    SchemeInfo("diff-changed", "Diff changed", mu_Color(255, 95, 95, 255)),
+        Color(255, 255, 255, 255), Color(125, 85, 22, 255)),
+    SchemeInfo("diff-changed", "Diff changed", Color(255, 95, 95, 255)),
     // Green so a longer file reads as additions.
-    SchemeInfo("diff-missing", "Diff missing", mu_Color(120, 230, 140, 255)),
+    SchemeInfo("diff-missing", "Diff missing", Color(120, 230, 140, 255)),
     SchemeInfo("offset",       "Offset column", HexColors.init.offset),
     SchemeInfo("header",       "Column header", HexColors.init.header),
     SchemeInfo("scrollbar",    "Scrollbar",    HexColors.init.thumb, HexColors.init.track),
     SchemeInfo("minimap-view", "Minimap view", HexColors.init.view, HexColors.init.viewWash),
 
-    SchemeInfo("structure-magic",     "Magic field",     mu_Color(240, 205, 115, 255)), // gold
-    SchemeInfo("structure-length",    "Length field",    mu_Color(120, 195, 235, 255)), // sky blue
-    SchemeInfo("structure-offset",    "Offset field",    mu_Color(150, 170, 255, 255)), // periwinkle
-    SchemeInfo("structure-count",     "Count field",     mu_Color(105, 210, 185, 255)), // teal
-    SchemeInfo("structure-flags",     "Flags field",     mu_Color(215, 150, 230, 255)), // orchid
-    SchemeInfo("structure-scalar",    "Scalar field",    mu_Color(205, 215, 230, 255)), // pale blue-gray
-    SchemeInfo("structure-text",      "Text field",      mu_Color(185, 225, 160, 255)), // light green
-    SchemeInfo("structure-timestamp", "Timestamp field", mu_Color(245, 175, 125, 255)), // peach
-    SchemeInfo("structure-checksum",  "Checksum field",  mu_Color(155, 155, 180, 255)), // lavender gray
-    SchemeInfo("structure-reserved",  "Reserved field",  mu_Color(105, 105, 120, 255)), // slate gray
-    SchemeInfo("structure-data",      "Data field",      mu_Color(165, 170, 185, 255)), // light slate
+    SchemeInfo("structure-magic",     "Magic field",     Color(240, 205, 115, 255)), // gold
+    SchemeInfo("structure-length",    "Length field",    Color(120, 195, 235, 255)), // sky blue
+    SchemeInfo("structure-offset",    "Offset field",    Color(150, 170, 255, 255)), // periwinkle
+    SchemeInfo("structure-count",     "Count field",     Color(105, 210, 185, 255)), // teal
+    SchemeInfo("structure-flags",     "Flags field",     Color(215, 150, 230, 255)), // orchid
+    SchemeInfo("structure-scalar",    "Scalar field",    Color(205, 215, 230, 255)), // pale blue-gray
+    SchemeInfo("structure-text",      "Text field",      Color(185, 225, 160, 255)), // light green
+    SchemeInfo("structure-timestamp", "Timestamp field", Color(245, 175, 125, 255)), // peach
+    SchemeInfo("structure-checksum",  "Checksum field",  Color(155, 155, 180, 255)), // lavender gray
+    SchemeInfo("structure-reserved",  "Reserved field",  Color(105, 105, 120, 255)), // slate gray
+    SchemeInfo("structure-data",      "Data field",      Color(165, 170, 185, 255)), // light slate
     // Gray: role hues and the selection, caret and focus blues are all taken,
     // and gray reads as chrome (like the offset column).
-    SchemeInfo("structure-edge",        "Field border",          mu_Color(165, 168, 180, 255)),
-    SchemeInfo("structure-edge-nested", "Field border (nested)", mu_Color(120, 122, 132, 255)),
+    SchemeInfo("structure-edge",        "Field border",          Color(165, 168, 180, 255)),
+    SchemeInfo("structure-edge-nested", "Field border (nested)", Color(120, 122, 132, 255)),
 
     // Black: byte colors (dim zeros especially) are tuned for it.
-    SchemeInfo("ui-canvas",          "Canvas",          mu_Color.init, mu_Color(0, 0, 0, 255)),
+    SchemeInfo("ui-canvas",          "Canvas",          Color.init, Color(0, 0, 0, 255)),
     SchemeInfo("ui-window",          "Window",
-        mu_Color(230, 230, 230, 255), mu_Color(50, 50, 50, 255)),
+        Color(230, 230, 230, 255), Color(50, 50, 50, 255)),
     SchemeInfo("ui-title",           "Title bar",
-        mu_Color(240, 240, 240, 255), mu_Color(25, 25, 25, 255)),
-    SchemeInfo("ui-border",          "Border",          mu_Color(25, 25, 25, 255)),
-    SchemeInfo("ui-button",          "Button",          mu_Color.init, mu_Color(75, 75, 75, 255)),
-    SchemeInfo("ui-button-hover",    "Button hover",    mu_Color.init, mu_Color(95, 95, 95, 255)),
-    SchemeInfo("ui-button-focus",    "Button pressed",  mu_Color.init, mu_Color(115, 115, 115, 255)),
-    SchemeInfo("ui-input",           "Input",           mu_Color.init, mu_Color(30, 30, 30, 255)),
-    SchemeInfo("ui-input-hover",     "Input hover",     mu_Color.init, mu_Color(35, 35, 35, 255)),
-    SchemeInfo("ui-input-focus",     "Input focus",     mu_Color.init, mu_Color(40, 40, 40, 255)),
+        Color(240, 240, 240, 255), Color(25, 25, 25, 255)),
+    SchemeInfo("ui-border",          "Border",          Color(25, 25, 25, 255)),
+    SchemeInfo("ui-button",          "Button",          Color.init, Color(75, 75, 75, 255)),
+    SchemeInfo("ui-button-hover",    "Button hover",    Color.init, Color(95, 95, 95, 255)),
+    SchemeInfo("ui-button-focus",    "Button pressed",  Color.init, Color(115, 115, 115, 255)),
+    SchemeInfo("ui-input",           "Input",           Color.init, Color(30, 30, 30, 255)),
+    SchemeInfo("ui-input-hover",     "Input hover",     Color.init, Color(35, 35, 35, 255)),
+    SchemeInfo("ui-input-focus",     "Input focus",     Color.init, Color(40, 40, 40, 255)),
     SchemeInfo("ui-scrollbar",       "Scrollbar",
-        mu_Color(30, 30, 30, 255), mu_Color(43, 43, 43, 255)),
-    SchemeInfo("ui-text-selection",  "Text selection",  mu_Color.init, mu_Color(60, 90, 160, 255)),
-    SchemeInfo("ui-accent",          "Accent",          TabColors.init.accent),
-    SchemeInfo("ui-link-hover",      "Link hover",      mu_Color(160, 205, 255, 255)),
-    SchemeInfo("ui-tab",             "Tab",             TabColors.init.dim, TabColors.init.idle),
-    SchemeInfo("ui-tab-hover",       "Tab hover",       mu_Color.init, TabColors.init.hover),
-    SchemeInfo("ui-tab-close",       "Tab close",       mu_Color.init, TabColors.init.close),
-    SchemeInfo("ui-splitter",        "Splitter",        mu_Color.init, SplitColors.init.idle),
-    SchemeInfo("ui-splitter-hover",  "Splitter hover",  mu_Color.init, SplitColors.init.hover),
+        Color(30, 30, 30, 255), Color(43, 43, 43, 255)),
+    SchemeInfo("ui-text-selection",  "Text selection",  Color.init, Color(60, 90, 160, 255)),
+    SchemeInfo("ui-accent",          "Accent",          Color(110, 170, 255, 255)),
+    SchemeInfo("ui-link-hover",      "Link hover",      Color(160, 205, 255, 255)),
+    SchemeInfo("ui-tab",             "Tab",
+        Color(170, 170, 185, 255), Color(38, 38, 44, 255)),
+    SchemeInfo("ui-tab-hover",       "Tab hover",       Color.init, Color(60, 60, 70, 255)),
+    SchemeInfo("ui-tab-close",       "Tab close",       Color.init, Color(90, 90, 105, 255)),
+    SchemeInfo("ui-splitter",        "Splitter",        Color.init, Color(30, 30, 38, 255)),
+    SchemeInfo("ui-splitter-hover",  "Splitter hover",  Color.init, Color(70, 70, 85, 255)),
     SchemeInfo("ui-tooltip",         "Tooltip",
-        mu_Color(215, 215, 225, 255), mu_Color(48, 48, 58, 255)),
-    SchemeInfo("ui-tooltip-border",  "Tooltip border",  mu_Color(80, 80, 95, 255)),
+        Color(215, 215, 225, 255), Color(48, 48, 58, 255)),
+    SchemeInfo("ui-tooltip-border",  "Tooltip border",  Color(80, 80, 95, 255)),
     SchemeInfo("ui-status",          "Status bar",
-        mu_Color(170, 170, 185, 255), mu_Color(30, 30, 40, 255)),
-    SchemeInfo("ui-status-message",  "Status message",  mu_Color(200, 200, 150, 255)),
-    SchemeInfo("ui-breadcrumb",      "Breadcrumb",      CrumbColors.init.dim),
-    SchemeInfo("ui-breadcrumb-last", "Breadcrumb (last)", CrumbColors.init.last),
-    SchemeInfo("ui-list",            "List",            mu_Color.init, OmniColors.init.list),
-    SchemeInfo("ui-list-selected",   "List selected",   mu_Color.init, OmniColors.init.selected),
-    SchemeInfo("ui-list-hover",      "List hover",      mu_Color.init, OmniColors.init.hover),
-    SchemeInfo("ui-list-detail",     "List detail",     OmniColors.init.detail),
-    SchemeInfo("ui-hint",            "Hint",            OmniColors.init.hint),
-    SchemeInfo("ui-list-scrollbar",  "List scrollbar",  OmniColors.init.thumb, OmniColors.init.track),
+        Color(170, 170, 185, 255), Color(30, 30, 40, 255)),
+    SchemeInfo("ui-status-message",  "Status message",  Color(200, 200, 150, 255)),
+    SchemeInfo("ui-breadcrumb",      "Breadcrumb",      Color(130, 130, 145, 255)),
+    SchemeInfo("ui-breadcrumb-last", "Breadcrumb (last)", Color(190, 190, 205, 255)),
+    SchemeInfo("ui-list",            "List",            Color.init, Color(30, 30, 38, 255)),
+    SchemeInfo("ui-list-selected",   "List selected",   Color.init, Color(52, 72, 110, 255)),
+    SchemeInfo("ui-list-hover",      "List hover",      Color.init, Color(62, 62, 74, 255)),
+    SchemeInfo("ui-list-detail",     "List detail",     Color(150, 150, 165, 255)),
+    SchemeInfo("ui-hint",            "Hint",            Color(120, 120, 135, 255)),
+    SchemeInfo("ui-list-scrollbar",  "List scrollbar",
+        Color(90, 110, 150, 255), Color(44, 44, 54, 255)),
 ];
 static assert(SCHEMES.length == Scheme.max + 1);
 
 /// Glyph, outline or thumb color of `s`: its override, else the theme's.
-mu_Color theme_fg(Scheme s)
+Color theme_fg(Scheme s)
 {
     return custom[s][0].a ? custom[s][0] : base[s][0];
 }
 
 /// Wash, face or track color of `s`, alpha 0 if it has none.
-mu_Color theme_bg(Scheme s)
+Color theme_bg(Scheme s)
 {
     return custom[s][1].a ? custom[s][1] : base[s][1];
 }
@@ -285,70 +282,25 @@ HexColors theme_hex()
     return c;
 }
 
-/// Tab strip colors.
-TabColors theme_tabs()
+/// dentrite theme text from the schemes: a palette of every drawn side,
+/// `ui-window.fg` and `ui-window.bg` for `ui-window`, then UI_THEME over it.
+/// `size` is the text size in pixels of the UI and the `[hex]` panel, 0 keeps
+/// the defaults.
+string theme_text(int size = 0)
 {
-    TabColors c;
-    c.idle   = theme_bg(Scheme.ui_tab);
-    c.hover  = theme_bg(Scheme.ui_tab_hover);
-    c.accent = theme_fg(Scheme.ui_accent);
-    c.dim    = theme_fg(Scheme.ui_tab);
-    c.close  = theme_bg(Scheme.ui_tab_close);
-    return c;
-}
-
-/// Splitter colors.
-SplitColors theme_split()
-{
-    SplitColors c;
-    c.idle  = theme_bg(Scheme.ui_splitter);
-    c.hover = theme_bg(Scheme.ui_splitter_hover);
-    c.held  = theme_fg(Scheme.ui_accent);
-    return c;
-}
-
-/// Breadcrumb colors.
-CrumbColors theme_crumbs()
-{
-    CrumbColors c;
-    c.dim  = theme_fg(Scheme.ui_breadcrumb);
-    c.last = theme_fg(Scheme.ui_breadcrumb_last);
-    return c;
-}
-
-/// Omnibar colors.
-OmniColors theme_omni()
-{
-    OmniColors c;
-    c.list     = theme_bg(Scheme.ui_list);
-    c.selected = theme_bg(Scheme.ui_list_selected);
-    c.hover    = theme_bg(Scheme.ui_list_hover);
-    c.accent   = theme_fg(Scheme.ui_accent);
-    c.detail   = theme_fg(Scheme.ui_list_detail);
-    c.hint     = theme_fg(Scheme.ui_hint);
-    c.thumb    = theme_fg(Scheme.ui_list_scrollbar);
-    c.track    = theme_bg(Scheme.ui_list_scrollbar);
-    return c;
-}
-
-/// Fill ddui's style colors.
-void theme_style(ref mu_Color[MU_COLOR_MAX] c)
-{
-    c[MU_COLOR_TEXT]        = theme_fg(Scheme.ui_window);
-    c[MU_COLOR_BORDER]      = theme_fg(Scheme.ui_border);
-    c[MU_COLOR_WINDOWBG]    = theme_bg(Scheme.ui_window);
-    c[MU_COLOR_TITLEBG]     = theme_bg(Scheme.ui_title);
-    c[MU_COLOR_TITLETEXT]   = theme_fg(Scheme.ui_title);
-    c[MU_COLOR_PANELBG]     = theme_bg(Scheme.ui_canvas);
-    c[MU_COLOR_BUTTON]      = theme_bg(Scheme.ui_button);
-    c[MU_COLOR_BUTTONHOVER] = theme_bg(Scheme.ui_button_hover);
-    c[MU_COLOR_BUTTONFOCUS] = theme_bg(Scheme.ui_button_focus);
-    c[MU_COLOR_BASE]        = theme_bg(Scheme.ui_input);
-    c[MU_COLOR_BASEHOVER]   = theme_bg(Scheme.ui_input_hover);
-    c[MU_COLOR_BASEFOCUS]   = theme_bg(Scheme.ui_input_focus);
-    c[MU_COLOR_SCROLLBASE]  = theme_bg(Scheme.ui_scrollbar);
-    c[MU_COLOR_SCROLLTHUMB] = theme_fg(Scheme.ui_scrollbar);
-    c[MU_COLOR_SELECTION]   = theme_bg(Scheme.ui_text_selection);
+    string text = "# Generated from the vddhx color schemes, see theme_text.\n[palette]\n";
+    foreach (size_t i; 0 .. SCHEMES.length)
+    {
+        Scheme s = cast(Scheme) i;
+        if (SCHEMES[i].fg.a)
+            text ~= SCHEMES[i].name ~ ".fg = " ~ theme_hexa(theme_fg(s)) ~ "\n";
+        if (SCHEMES[i].bg.a)
+            text ~= SCHEMES[i].name ~ ".bg = " ~ theme_hexa(theme_bg(s)) ~ "\n";
+    }
+    text ~= UI_THEME;
+    if (size > 0)
+        text ~= theme_sizes(size);
+    return text;
 }
 
 /// Apply rc line `color SCHEME COLOR` as an override if `apply`, else only
@@ -358,7 +310,7 @@ bool theme_color(string scheme, string spec, bool apply)
     ptrdiff_t i = theme_index(scheme);
     if (i < 0)
         return false;
-    mu_Color[2] c;
+    Color[2] c;
     if (theme_parse(cast(Scheme) i, spec, c) == false)
         return false;
     if (apply)
@@ -379,7 +331,7 @@ bool theme_overridden(Scheme s)
 /// takes the base theme's. False if `spec` is bad or the theme is built-in.
 bool theme_set(Scheme s, string spec)
 {
-    mu_Color[2] c;
+    Color[2] c;
     if (editable == false || theme_parse(s, spec, c) == false)
         return false;
     foreach (size_t side; 0 .. 2)
@@ -572,7 +524,7 @@ struct ThemeInfo
 {
     string name;    /// rc name.
     /// Foreground then background, by scheme. Alpha 0 where SCHEMES has it.
-    mu_Color[2][SCHEMES.length] colors;
+    Color[2][SCHEMES.length] colors;
 }
 
 /// Built-in themes. The first is the default.
@@ -590,41 +542,41 @@ enum string THEME_EXT = ".theme";
 struct NamedColor
 {
     string name;    /// ddhx name.
-    mu_Color color; /// RGB for it.
+    Color color; /// RGB for it.
 }
 
 /// ddhx's 16 color names. RGB from VS Code's dark terminal palette.
 immutable NamedColor[] PALETTE = [
-    NamedColor("black",         mu_Color(  0,   0,   0, 255)),
-    NamedColor("red",           mu_Color(205,  49,  49, 255)),
-    NamedColor("green",         mu_Color( 13, 188, 121, 255)),
-    NamedColor("yellow",        mu_Color(229, 229,  16, 255)),
-    NamedColor("blue",          mu_Color( 36, 114, 200, 255)),
-    NamedColor("purple",        mu_Color(188,  63, 188, 255)),
-    NamedColor("aqua",          mu_Color( 17, 168, 205, 255)),
-    NamedColor("lightgray",     mu_Color(204, 204, 204, 255)),
-    NamedColor("gray",          mu_Color(118, 118, 118, 255)),
-    NamedColor("brightred",     mu_Color(241,  76,  76, 255)),
-    NamedColor("brightgreen",   mu_Color( 35, 209, 139, 255)),
-    NamedColor("brightyellow",  mu_Color(245, 245,  67, 255)),
-    NamedColor("brightblue",    mu_Color( 59, 142, 234, 255)),
-    NamedColor("brightpurple",  mu_Color(214, 112, 214, 255)),
-    NamedColor("brightaqua",    mu_Color( 41, 184, 219, 255)),
-    NamedColor("white",         mu_Color(255, 255, 255, 255)),
+    NamedColor("black",         Color(  0,   0,   0, 255)),
+    NamedColor("red",           Color(205,  49,  49, 255)),
+    NamedColor("green",         Color( 13, 188, 121, 255)),
+    NamedColor("yellow",        Color(229, 229,  16, 255)),
+    NamedColor("blue",          Color( 36, 114, 200, 255)),
+    NamedColor("purple",        Color(188,  63, 188, 255)),
+    NamedColor("aqua",          Color( 17, 168, 205, 255)),
+    NamedColor("lightgray",     Color(204, 204, 204, 255)),
+    NamedColor("gray",          Color(118, 118, 118, 255)),
+    NamedColor("brightred",     Color(241,  76,  76, 255)),
+    NamedColor("brightgreen",   Color( 35, 209, 139, 255)),
+    NamedColor("brightyellow",  Color(245, 245,  67, 255)),
+    NamedColor("brightblue",    Color( 59, 142, 234, 255)),
+    NamedColor("brightpurple",  Color(214, 112, 214, 255)),
+    NamedColor("brightaqua",    Color( 41, 184, 219, 255)),
+    NamedColor("white",         Color(255, 255, 255, 255)),
 ];
 
 /// One scheme's colors in a built-in theme table.
 struct ThemeEntry
 {
     Scheme scheme;  /// Scheme set.
-    mu_Color fg;    /// Foreground, unset if SCHEMES has none.
-    mu_Color bg;    /// Background, ditto.
+    Color fg;    /// Foreground, unset if SCHEMES has none.
+    Color bg;    /// Background, ditto.
 }
 
 /// Opaque color.
-mu_Color rgb(ubyte r, ubyte g, ubyte b)
+Color rgb(ubyte r, ubyte g, ubyte b)
 {
-    return mu_Color(r, g, b, 255);
+    return Color(r, g, b, 255);
 }
 
 /// Light theme. Every scheme is set: dark colors would vanish on white.
@@ -636,7 +588,7 @@ immutable ThemeEntry[] LIGHT = [
     ThemeEntry(Scheme.unmapped,     rgb( 60, 130,  50)),
     ThemeEntry(Scheme.cursor,       rgb( 30, 100, 210)),
     ThemeEntry(Scheme.mirror,       rgb( 30, 100, 210)),
-    ThemeEntry(Scheme.selection,    mu_Color.init, rgb(180, 210, 250)),
+    ThemeEntry(Scheme.selection,    Color.init, rgb(180, 210, 250)),
     ThemeEntry(Scheme.bookmark,     rgb( 40,  30,   0), rgb(250, 220, 150)),
     ThemeEntry(Scheme.diff_changed, rgb(205,  30,  30)),
     ThemeEntry(Scheme.diff_missing, rgb( 20, 140,  50)),
@@ -659,43 +611,307 @@ immutable ThemeEntry[] LIGHT = [
     ThemeEntry(Scheme.structure_edge,        rgb(100, 104, 116)),
     ThemeEntry(Scheme.structure_edge_nested, rgb(150, 152, 162)),
 
-    ThemeEntry(Scheme.ui_canvas,          mu_Color.init, rgb(255, 255, 255)),
+    ThemeEntry(Scheme.ui_canvas,          Color.init, rgb(255, 255, 255)),
     ThemeEntry(Scheme.ui_window,          rgb( 30,  30,  30), rgb(243, 243, 243)),
     ThemeEntry(Scheme.ui_title,           rgb( 30,  30,  30), rgb(221, 221, 221)),
     ThemeEntry(Scheme.ui_border,          rgb(200, 200, 200)),
-    ThemeEntry(Scheme.ui_button,          mu_Color.init, rgb(225, 225, 225)),
-    ThemeEntry(Scheme.ui_button_hover,    mu_Color.init, rgb(210, 210, 210)),
-    ThemeEntry(Scheme.ui_button_focus,    mu_Color.init, rgb(195, 195, 195)),
-    ThemeEntry(Scheme.ui_input,           mu_Color.init, rgb(240, 240, 240)),
-    ThemeEntry(Scheme.ui_input_hover,     mu_Color.init, rgb(233, 233, 233)),
-    ThemeEntry(Scheme.ui_input_focus,     mu_Color.init, rgb(226, 226, 226)),
+    ThemeEntry(Scheme.ui_button,          Color.init, rgb(225, 225, 225)),
+    ThemeEntry(Scheme.ui_button_hover,    Color.init, rgb(210, 210, 210)),
+    ThemeEntry(Scheme.ui_button_focus,    Color.init, rgb(195, 195, 195)),
+    ThemeEntry(Scheme.ui_input,           Color.init, rgb(240, 240, 240)),
+    ThemeEntry(Scheme.ui_input_hover,     Color.init, rgb(233, 233, 233)),
+    ThemeEntry(Scheme.ui_input_focus,     Color.init, rgb(226, 226, 226)),
     ThemeEntry(Scheme.ui_scrollbar,       rgb(190, 190, 190), rgb(235, 235, 235)),
-    ThemeEntry(Scheme.ui_text_selection,  mu_Color.init, rgb(173, 214, 255)),
+    ThemeEntry(Scheme.ui_text_selection,  Color.init, rgb(173, 214, 255)),
     ThemeEntry(Scheme.ui_accent,          rgb(  0, 110, 210)),
     ThemeEntry(Scheme.ui_link_hover,      rgb(  0,  80, 160)),
     ThemeEntry(Scheme.ui_tab,             rgb( 90,  90, 100), rgb(228, 228, 232)),
-    ThemeEntry(Scheme.ui_tab_hover,       mu_Color.init, rgb(240, 240, 244)),
-    ThemeEntry(Scheme.ui_tab_close,       mu_Color.init, rgb(200, 200, 208)),
-    ThemeEntry(Scheme.ui_splitter,        mu_Color.init, rgb(215, 215, 222)),
-    ThemeEntry(Scheme.ui_splitter_hover,  mu_Color.init, rgb(180, 180, 192)),
+    ThemeEntry(Scheme.ui_tab_hover,       Color.init, rgb(240, 240, 244)),
+    ThemeEntry(Scheme.ui_tab_close,       Color.init, rgb(200, 200, 208)),
+    ThemeEntry(Scheme.ui_splitter,        Color.init, rgb(215, 215, 222)),
+    ThemeEntry(Scheme.ui_splitter_hover,  Color.init, rgb(180, 180, 192)),
     ThemeEntry(Scheme.ui_tooltip,         rgb( 30,  30,  30), rgb(250, 250, 250)),
     ThemeEntry(Scheme.ui_tooltip_border,  rgb(180, 180, 190)),
     ThemeEntry(Scheme.ui_status,          rgb( 70,  70,  80), rgb(230, 230, 236)),
     ThemeEntry(Scheme.ui_status_message,  rgb(120,  90,   0)),
     ThemeEntry(Scheme.ui_breadcrumb,      rgb(120, 120, 130)),
     ThemeEntry(Scheme.ui_breadcrumb_last, rgb( 40,  40,  50)),
-    ThemeEntry(Scheme.ui_list,            mu_Color.init, rgb(250, 250, 252)),
-    ThemeEntry(Scheme.ui_list_selected,   mu_Color.init, rgb(205, 225, 250)),
-    ThemeEntry(Scheme.ui_list_hover,      mu_Color.init, rgb(232, 232, 238)),
+    ThemeEntry(Scheme.ui_list,            Color.init, rgb(250, 250, 252)),
+    ThemeEntry(Scheme.ui_list_selected,   Color.init, rgb(205, 225, 250)),
+    ThemeEntry(Scheme.ui_list_hover,      Color.init, rgb(232, 232, 238)),
     ThemeEntry(Scheme.ui_list_detail,     rgb(110, 110, 120)),
     ThemeEntry(Scheme.ui_hint,            rgb(140, 140, 150)),
     ThemeEntry(Scheme.ui_list_scrollbar,  rgb(170, 180, 200), rgb(230, 230, 236)),
 ];
 
+/// Library styles over the theme_text palette. Shadows, scrims and sizes keep
+/// dentrite's defaults. NOTE: a variant with colors of its own in code needs
+/// them here too, or it keeps dark colors in the light theme.
+enum string UI_THEME = `
+[window]
+background = ui-window.bg
+
+[text]
+color = ui-window.fg
+
+[text.muted]
+color = ui-hint.fg
+
+[text.monoMuted]
+color = ui-hint.fg
+
+[text.strong]
+color = ui-title.fg
+
+[text.title]
+color = ui-title.fg
+
+[text.heading]
+color = ui-breadcrumb.fg
+
+[text.accent]
+color = ui-accent.fg
+
+[text.changed]
+color = ui-status-message.fg
+
+[text.warn]
+color = ui-status-message.fg
+
+# No error scheme, diff-changed is the red of every theme.
+[text.error]
+color = diff-changed.fg
+
+[link]
+text = ui-accent.fg
+textHover = ui-link-hover.fg
+textPressed = ui-accent.fg
+textDisabled = ui-hint.fg
+focus = ui-accent.fg
+hoverUnderline = true
+
+[button]
+fill = ui-button.bg
+fillHover = ui-button-hover.bg
+fillPressed = ui-button-focus.bg
+fillDisabled = ui-input.bg
+text = ui-window.fg
+textDisabled = ui-hint.fg
+focus = ui-accent.fg
+
+[button.primary]
+fill = ui-accent.fg
+fillHover = ui-link-hover.fg
+fillPressed = ui-accent.fg
+text = ui-canvas.bg
+
+[button.danger]
+fill = diff-changed.fg
+# Toward the text color, like the link hover.
+fillHover = mix(diff-changed.fg, ui-window.fg, 20%)
+fillPressed = diff-changed.fg
+text = ui-canvas.bg
+
+[button.toolbar]
+fillHover = ui-button-hover.bg
+fillPressed = ui-button-focus.bg
+
+[checkbox]
+box = ui-input.bg
+boxHover = ui-input-hover.bg
+border = ui-border.fg
+checked = ui-accent.fg
+checkedHover = ui-link-hover.fg
+mark = ui-canvas.bg
+boxDisabled = ui-window.bg
+text = ui-window.fg
+textDisabled = ui-hint.fg
+focus = ui-accent.fg
+
+[radio]
+box = ui-input.bg
+boxHover = ui-input-hover.bg
+border = ui-border.fg
+checked = ui-accent.fg
+checkedHover = ui-link-hover.fg
+dot = ui-canvas.bg
+boxDisabled = ui-window.bg
+text = ui-window.fg
+textDisabled = ui-hint.fg
+focus = ui-accent.fg
+
+[textbox]
+fill = ui-input.bg
+fillFocus = ui-input-focus.bg
+fillDisabled = ui-window.bg
+border = ui-border.fg
+borderFocus = ui-accent.fg
+text = ui-window.fg
+textDisabled = ui-hint.fg
+placeholder = ui-hint.fg
+selection = ui-text-selection.bg
+caret = ui-window.fg
+
+[textarea]
+fill = ui-input.bg
+fillFocus = ui-input-focus.bg
+fillDisabled = ui-window.bg
+border = ui-border.fg
+borderFocus = ui-accent.fg
+text = ui-window.fg
+textDisabled = ui-hint.fg
+placeholder = ui-hint.fg
+selection = ui-text-selection.bg
+caret = ui-window.fg
+gutter = ui-window.bg
+gutterText = ui-hint.fg
+gutterCurrent = ui-window.fg
+
+[combobox]
+placeholder = ui-hint.fg
+
+[spinbox]
+buttonHover = ui-button-hover.bg
+buttonPressed = ui-button-focus.bg
+divider = ui-border.fg
+
+[slider]
+track = ui-input.bg
+fill = ui-accent.fg
+thumb = ui-window.fg
+thumbHover = ui-title.fg
+trackDisabled = ui-window.bg
+fillDisabled = ui-hint.fg
+thumbDisabled = ui-hint.fg
+focus = ui-accent.fg
+
+[progress]
+track = ui-tab-close.bg
+fill = ui-accent.fg
+
+[list]
+rowHover = ui-list-hover.bg
+rowSelected = ui-list-selected.bg
+selectedBar = ui-accent.fg
+focus = ui-accent.fg
+
+[tree]
+arrow = ui-list-detail.fg
+arrowHover = ui-window.fg
+
+[table]
+header = ui-title.bg
+headerHover = ui-button-hover.bg
+headerText = ui-title.fg
+line = ui-border.fg
+arrow = ui-list-detail.fg
+drop = ui-accent.fg
+focus = ui-accent.fg
+
+[panel.toolbar]
+fill = ui-title.bg
+bottomLine = ui-border.fg
+
+[panel.status]
+fill = ui-status.bg
+topLine = ui-border.fg
+
+[panel.header]
+fill = ui-title.bg
+bottomLine = ui-border.fg
+
+[panel.pane]
+fill = ui-canvas.bg
+
+[panel.popup]
+fill = ui-list.bg
+border = ui-tooltip-border.fg
+
+[scroll]
+thumb = ui-scrollbar.fg
+thumbHover = ui-button-focus.bg
+
+[separator]
+color = ui-border.fg
+
+[menu]
+text = ui-window.fg
+textDisabled = ui-hint.fg
+keys = ui-list-detail.fg
+highlight = ui-list-selected.bg
+highlightText = ui-window.fg
+separator = ui-border.fg
+
+[menubar]
+fill = ui-title.bg
+bottomLine = ui-border.fg
+text = ui-title.fg
+hover = ui-button-hover.bg
+open = ui-button-focus.bg
+
+[tooltip]
+fill = ui-tooltip.bg
+border = ui-tooltip-border.fg
+text = ui-tooltip.fg
+
+[dialog]
+fill = ui-window.bg
+border = ui-tooltip-border.fg
+title = ui-title.fg
+
+[tabs]
+bar = ui-title.bg
+line = ui-border.fg
+tabHover = ui-tab-hover.bg
+text = ui-tab.fg
+textHover = ui-window.fg
+textActive = ui-title.fg
+textDisabled = ui-hint.fg
+accent = ui-accent.fg
+closeHover = ui-tab-close.bg
+focus = ui-accent.fg
+track = ui-tab-close.bg
+progress = ui-accent.fg
+
+[crumbs]
+background = ui-canvas.bg
+text = ui-breadcrumb.fg
+textLast = ui-breadcrumb-last.fg
+
+[dock]
+background = ui-canvas.bg
+tabBar = ui-tab.bg
+tabHover = ui-tab-hover.bg
+tabActive = ui-window.bg
+text = ui-tab.fg
+textActive = ui-window.fg
+accent = ui-accent.fg
+accentIdle = ui-tab.fg
+splitter = ui-splitter.bg
+splitterHover = ui-splitter-hover.bg
+border = ui-border.fg
+window = ui-window.bg
+drop = fade(ui-accent.fg, 25%)
+guide = ui-window.bg
+guideBorder = ui-tooltip-border.fg
+closeHover = ui-tab-close.bg
+track = ui-tab-close.bg
+progress = ui-accent.fg
+
+[split]
+drawer = ui-window.bg
+
+[island]
+focus = ui-accent.fg
+
+[handle]
+fill = ui-accent.fg
+`;
+
 /// Theme colors by scheme: foreground, then background.
-__gshared mu_Color[2][SCHEMES.length] base = theme_initial();
+__gshared Color[2][SCHEMES.length] base = theme_initial();
 /// Overrides from color lines, alpha 0 where unset.
-__gshared mu_Color[2][SCHEMES.length] custom;
+__gshared Color[2][SCHEMES.length] custom;
 /// Name of the theme in use.
 __gshared string active = "dark";
 /// Built-in theme the one in use starts from, in THEMES.
@@ -714,9 +930,9 @@ __gshared bool scanned;
 __gshared uint stamp;
 
 /// Dark theme colors of every scheme, from SCHEMES.
-mu_Color[2][SCHEMES.length] theme_initial()
+Color[2][SCHEMES.length] theme_initial()
 {
-    mu_Color[2][SCHEMES.length] c;
+    Color[2][SCHEMES.length] c;
     foreach (size_t i, ref immutable SchemeInfo info; SCHEMES)
         c[i] = [ info.fg, info.bg ];
     return c;
@@ -724,9 +940,9 @@ mu_Color[2][SCHEMES.length] theme_initial()
 
 /// Colors from a full table of `entries`. Every scheme must be there once,
 /// with the sides SCHEMES draws.
-mu_Color[2][SCHEMES.length] theme_table(immutable(ThemeEntry)[] entries)
+Color[2][SCHEMES.length] theme_table(immutable(ThemeEntry)[] entries)
 {
-    mu_Color[2][SCHEMES.length] c;
+    Color[2][SCHEMES.length] c;
     bool[SCHEMES.length] seen;
     foreach (ref immutable ThemeEntry e; entries)
     {
@@ -807,7 +1023,7 @@ string[] theme_words(string line)
 /// Theme file `text` into `colors`, over its `base` theme (default the first),
 /// setting `from` to it. Bad lines are logged.
 void theme_read(const(string)[] text, string path,
-    ref mu_Color[2][SCHEMES.length] colors, ref size_t from)
+    ref Color[2][SCHEMES.length] colors, ref size_t from)
 {
     from = 0;
     foreach (string line; text)
@@ -825,7 +1041,7 @@ void theme_read(const(string)[] text, string path,
             continue;
         if (w.length == 2 && w[0] == "base" && theme_find(w[1]) >= 0)
             continue;
-        mu_Color[2] c;
+        Color[2] c;
         ptrdiff_t s = w.length == 3 && w[0] == "color" ? theme_index(w[1]) : -1;
         if (s < 0 || theme_parse(cast(Scheme) s, w[2], c) == false)
         {
@@ -855,7 +1071,7 @@ string[] theme_lines()
 /// Side of `s` for theme_lines, null if it matches the base theme.
 string theme_diff(Scheme s, size_t side)
 {
-    mu_Color c = base[s][side];
+    Color c = base[s][side];
     return c == THEMES[parent].colors[s][side] ? null : theme_name(c);
 }
 
@@ -868,7 +1084,7 @@ string[] theme_merge(const(string)[] text, string[] colors)
     foreach (string line; text)
     {
         string[] w = theme_words(line);
-        mu_Color[2] c;
+        Color[2] c;
         bool owned = (w.length == 2 && w[0] == "base") ||
             (w.length == 3 && w[0] == "color" && theme_index(w[1]) >= 0 &&
              theme_parse(cast(Scheme) theme_index(w[1]), w[2], c));
@@ -920,7 +1136,7 @@ ptrdiff_t theme_index(string name)
 
 /// Parse ddhx's FG:BG into `c` for scheme `s`. A side empty or `default` is
 /// left unset (alpha 0). False on a bad color, or one for a side `s` doesn't draw.
-bool theme_parse(Scheme s, string spec, out mu_Color[2] c)
+bool theme_parse(Scheme s, string spec, out Color[2] c)
 {
     if (spec.length == 0)
         return false;
@@ -932,7 +1148,7 @@ bool theme_parse(Scheme s, string spec, out mu_Color[2] c)
 }
 
 /// One side of FG:BG into `c`, unset when empty. False if bad or not `drawn`.
-bool theme_part(string text, bool drawn, out mu_Color c)
+bool theme_part(string text, bool drawn, out Color c)
 {
     if (text.length == 0 || text == "default")
         return true;
@@ -942,7 +1158,7 @@ bool theme_part(string text, bool drawn, out mu_Color c)
 }
 
 /// Color name or `#rrggbb` into `c`. False if neither.
-bool theme_value(string text, out mu_Color c)
+bool theme_value(string text, out Color c)
 {
     foreach (ref immutable NamedColor n; PALETTE)
     {
@@ -958,7 +1174,7 @@ bool theme_value(string text, out mu_Color c)
     foreach (char ch; text[1 .. $])
         if (isHexDigit(ch) == false)
             return false;
-    c = mu_Color(
+    c = Color(
         to!ubyte(text[1 .. 3], 16),
         to!ubyte(text[3 .. 5], 16),
         to!ubyte(text[5 .. 7], 16),
@@ -967,7 +1183,7 @@ bool theme_value(string text, out mu_Color c)
 }
 
 /// Palette name of `c`, else `#rrggbb`.
-string theme_name(mu_Color c)
+string theme_name(Color c)
 {
     foreach (ref immutable NamedColor n; PALETTE)
         if (n.color == c)
@@ -975,18 +1191,44 @@ string theme_name(mu_Color c)
     return format("#%02x%02x%02x", c.r, c.g, c.b);
 }
 
+/// Size entries for text size `n`: the sections with a font size, offsets as
+/// in dentrite's defaults (13 for most).
+string theme_sizes(int n)
+{
+    static immutable string[] SAME = [ "text", "button", "checkbox", "radio", "textbox",
+        "textarea", "menu", "menubar", "tabs", "link", "hex", "crumbs" ];
+    static immutable string[] SMALLER = [ "tooltip", "dock", "table", "text.mono",
+        "text.monoMuted", "text.changed" ];
+    string text;
+    foreach (string sec; SAME)
+        text ~= format("\n[%s]\nsize = %d\n", sec, n);
+    foreach (string sec; SMALLER)
+        text ~= format("\n[%s]\nsize = %d\n", sec, n - 1);
+    text ~= format("\n[text.heading]\nsize = %d\n", n - 2);
+    text ~= format("\n[text.title]\nsize = %d\n", n + 5);
+    text ~= format("\n[dialog]\nsize = %d\n", n + 2);
+    return text;
+}
+
+/// `c` as `#rrggbb`, or `#rrggbbaa` when translucent.
+string theme_hexa(Color c)
+{
+    return c.a == 255 ? format("#%02x%02x%02x", c.r, c.g, c.b) :
+        format("#%02x%02x%02x%02x", c.r, c.g, c.b, c.a);
+}
+
 unittest
 {
     scope (exit) theme_defaults();
 
     assert(theme_color("zero", "red", true));
-    assert(theme_fg(Scheme.zero) == mu_Color(205, 49, 49, 255));
+    assert(theme_fg(Scheme.zero) == Color(205, 49, 49, 255));
     assert(theme_overridden(Scheme.zero));
     assert(theme_color("bookmark", ":#102030", true));
     assert(theme_fg(Scheme.bookmark) == SCHEMES[Scheme.bookmark].fg);
-    assert(theme_bg(Scheme.bookmark) == mu_Color(0x10, 0x20, 0x30, 255));
+    assert(theme_bg(Scheme.bookmark) == Color(0x10, 0x20, 0x30, 255));
     assert(theme_color("diff-changed", "#FFaa00:", true));
-    assert(theme_fg(Scheme.diff_changed) == mu_Color(255, 170, 0, 255));
+    assert(theme_fg(Scheme.diff_changed) == Color(255, 170, 0, 255));
 
     // Parts a scheme doesn't draw, bad colors and schemes.
     assert(theme_color("zero", "red:blue", false) == false);
@@ -1005,10 +1247,6 @@ unittest
     assert(theme_fg(Scheme.zero) == SCHEMES[Scheme.zero].fg);
     assert(theme_overridden(Scheme.zero) == false);
 
-    // UI schemes reach the widgets.
-    assert(theme_color("ui-accent", "red", true));
-    assert(theme_tabs().accent == mu_Color(205, 49, 49, 255));
-    assert(theme_split().held == mu_Color(205, 49, 49, 255));
     assert(theme_color("ui-button", "red", false) == false);
 }
 
@@ -1019,14 +1257,14 @@ unittest
     assert(theme_current() == "dark");
     assert(theme_use("light"));
     assert(theme_current() == "light");
-    assert(theme_bg(Scheme.ui_canvas) == mu_Color(255, 255, 255, 255));
+    assert(theme_bg(Scheme.ui_canvas) == Color(255, 255, 255, 255));
     assert(theme_use("../light") == false);
     assert(theme_exists("dark"));
 
     // Overrides win over the theme and survive a switch.
     assert(theme_color("bookmark", ":red", true));
     assert(theme_use("dark"));
-    assert(theme_bg(Scheme.bookmark) == mu_Color(205, 49, 49, 255));
+    assert(theme_bg(Scheme.bookmark) == Color(205, 49, 49, 255));
     assert(theme_fg(Scheme.bookmark) == SCHEMES[Scheme.bookmark].fg);
 
     // Built-in themes can't be edited.
@@ -1051,8 +1289,8 @@ unittest
     fileLines = text;
     editable = true;
     assert(parent == 1);
-    assert(base[Scheme.zero][0] == mu_Color(205, 49, 49, 255)); // bad line skipped
-    assert(base[Scheme.selection][1] == mu_Color(0x10, 0x20, 0x30, 255));
+    assert(base[Scheme.zero][0] == Color(205, 49, 49, 255)); // bad line skipped
+    assert(base[Scheme.selection][1] == Color(0x10, 0x20, 0x30, 255));
     assert(base[Scheme.normal] == THEMES[1].colors[Scheme.normal]);
 
     // Edits: an empty side takes the base theme's, Reset drops the line.
@@ -1114,8 +1352,8 @@ version (Posix) unittest
     assert(theme_fg(Scheme.zero) == SCHEMES[Scheme.zero].fg);
     assert(theme_use("mine"));
     assert(theme_parent() == "light");
-    assert(theme_fg(Scheme.zero) == mu_Color(205, 49, 49, 255));
-    assert(theme_bg(Scheme.ui_canvas) == mu_Color(255, 255, 255, 255));
+    assert(theme_fg(Scheme.zero) == Color(205, 49, 49, 255));
+    assert(theme_bg(Scheme.ui_canvas) == Color(255, 255, 255, 255));
     assert(theme_list() == [ "dark", "light", "mine" ]);
 }
 
@@ -1124,7 +1362,7 @@ unittest
     // Every role but `none` must be visible against the panel.
     foreach (StructureRole role; StructureRole.min .. cast(StructureRole)(StructureRole.max + 1))
     {
-        mu_Color c = theme_role(role);
+        Color c = theme_role(role);
         assert((role == StructureRole.none) == (c.a == 0));
     }
 
@@ -1143,12 +1381,45 @@ unittest
     {
         if (role == StructureRole.none)
             continue;
-        mu_Color base = theme_role(role);
-        mu_Color alt  = theme_role(role, true);
+        Color base = theme_role(role);
+        Color alt  = theme_role(role, true);
         assert(base != alt);
         assert(base.a == alt.a);
     }
 
     assert(theme_role(StructureRole.printable, true).r < theme_role(StructureRole.printable).r);
     assert(theme_role(StructureRole.reserved, true).r > theme_role(StructureRole.reserved).r);
+}
+
+unittest
+{
+    import dentrite.host : LibraryStyles;
+    import dentrite.theme : Theme;
+    import dentrite.dock : DockStyle;
+    import dentrite.widgets.button : ButtonStyle;
+    import hexgrid : HexStyle;
+    import ui.crumbs : CrumbStyle;
+    scope (exit) theme_defaults();
+
+    // Every field and token resolves, in both built-in themes.
+    foreach (string name; theme_names())
+    {
+        assert(theme_use(name));
+        new Theme(theme_text(), name).check!(LibraryStyles, HexStyle, CrumbStyle)();
+        new Theme(theme_text(15), name).check!(LibraryStyles, HexStyle, CrumbStyle)();
+    }
+
+    // Color lines reach the styles.
+    assert(theme_color("ui-button", ":red", true));
+    Theme t = new Theme(theme_text(), "test");
+    assert(t.style!ButtonStyle(null).fill == Color(205, 49, 49, 255));
+
+    // Expressions follow the schemes.
+    Color red = theme_fg(Scheme.diff_changed);
+    Color ink = theme_fg(Scheme.ui_window);
+    assert(t.style!ButtonStyle("danger").fillHover == red.mix(ink, 0.2f));
+    assert(t.style!DockStyle(null).drop == theme_alpha(theme_fg(Scheme.ui_accent), 0x40));
+
+    // Text size reaches the hex panel.
+    assert(new Theme(theme_text(15), "test").style!HexStyle(null).size == 15);
 }

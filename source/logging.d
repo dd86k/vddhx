@@ -1,9 +1,8 @@
 /// Log destinations: stderr when there is one, a per-session file, and SDL's own
-/// messages folded into both.
+/// messages (and dentrite's) folded into both.
 /// Authors: dd86k <dd@dax.moe>
 module logging;
 
-import core.thread : Thread;
 import std.conv : to;
 import std.file : exists, mkdirRecurse, rename;
 import std.format : format;
@@ -11,7 +10,8 @@ import std.path : buildPath, dirName;
 import std.string : fromStringz;
 import std.system : os;
 
-import bindbc.sdl;
+import dentrite.c.sdl : SDL_GetVersion, SDL_LogPriority, SDL_SetLogPriorities;
+import dentrite.log : Severity, setLogSink;
 
 import about : VERSION, COMPILER;
 import ddlogger;
@@ -20,8 +20,6 @@ import os.path : getHomeFolder, getUserConfigFolder;
 private enum string APPNAME = "vddhx";
 private enum string FILENAME = "vddhx.log";
 
-private __gshared SDL_LogOutputFunction sdlDefault;
-private __gshared void* sdlDefaultData;
 private __gshared string logFolder;
 
 /// Set the level, open the log file, log the basics for bug reports.
@@ -41,15 +39,14 @@ string logging_folder()
     return logFolder;
 }
 
-/// Route SDL's messages through ddlogger. After loader_init, before SDL_Init.
+/// Route SDL's messages, and dentrite's, through ddlogger. Before the window.
 void logging_sdl(LogLevel level)
 {
-    SDL_GetLogOutputFunction(&sdlDefault, &sdlDefaultData);
-    SDL_SetLogOutputFunction(&onSdlLog, null);
+    setLogSink(&onLog);
     // SDL filters by its own priorities before the hook ever sees a message.
     if (level >= LogLevel.trace)
-        SDL_SetLogPriorities(SDL_LOG_PRIORITY_VERBOSE);
-    logInfo("SDL %s, SDL_ttf %s", versionText(SDL_GetVersion()), versionText(TTF_Version()));
+        SDL_SetLogPriorities(SDL_LogPriority.verbose);
+    logInfo("SDL %s", versionText(SDL_GetVersion()));
 }
 
 // One file per session; previous kept as .old so a crash log survives relaunch.
@@ -121,25 +118,16 @@ private string versionText(int v)
     return format("%d.%d.%d", v / 1_000_000, v / 1_000 % 1_000, v % 1_000);
 }
 
-extern (C) private void onSdlLog(void* user, int category, SDL_LogPriority priority,
-    const(char)* message) nothrow
+/// Message from dentrite or SDL, `from` naming which, on any thread.
+private void onLog(Severity severity, string from, const(char)[] text) nothrow
 {
-    // A failing appender allocates its exception; SDL threads unknown to druntime
-    // must not allocate.
-    if (Thread.getThis() is null)
+    final switch (severity)
     {
-        sdlDefault(sdlDefaultData, category, priority, message);
-        return;
-    }
-
-    const(char)[] text = message.fromStringz;
-    switch (priority)
-    {
-    case SDL_LOG_PRIORITY_CRITICAL: logCritical("SDL: %s", text); break;
-    case SDL_LOG_PRIORITY_ERROR:    logError("SDL: %s", text); break;
-    case SDL_LOG_PRIORITY_WARN:     logWarn("SDL: %s", text); break;
-    case SDL_LOG_PRIORITY_INFO:     logInfo("SDL: %s", text); break;
-    case SDL_LOG_PRIORITY_DEBUG:    logDebugging("SDL: %s", text); break;
-    default:                        logTrace("SDL: %s", text);
+    case Severity.critical: logCritical("%s: %s", from, text); break;
+    case Severity.error:    logError("%s: %s", from, text); break;
+    case Severity.warning:  logWarn("%s: %s", from, text); break;
+    case Severity.info:     logInfo("%s: %s", from, text); break;
+    case Severity.debug_:   logDebugging("%s: %s", from, text); break;
+    case Severity.trace:    logTrace("%s: %s", from, text); break;
     }
 }

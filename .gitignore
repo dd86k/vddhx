@@ -5,7 +5,7 @@ __dummy.html
 docs/
 dub.selections.json
 
-# Project output: Executables, debug info, docs, etc.
+# Project output: Executables, libraries, debug info, docs, etc.
 /vddhx
 vddhx-test-*
 *.dll
@@ -16,13 +16,13 @@ vddhx-test-*
 *.lst
 *.so
 *.dylib
-*.dll
 *.a
 *.lib
 
 # Dependencies
 /SDL/
-/SDL_ttf/
+/freetype/
+/harfbuzz/
 /install/
 
 # Screenshots (-b screenshots)

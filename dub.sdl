@@ -4,10 +4,12 @@ authors "dd86k <dd@dax.moe>"
 copyright "Copyright © 2026, dd86k <dd@dax.moe>"
 license "MIT"
 
-dependency "bindbc-sdl" version="==2.4.4"
-dependency "ddui" repository="git+https://github.com/dd86k/ddui.git" version="c9bff8942f85fbb282e5b9e3a3f74db213031ccf"
 dependency "ddlogger" repository="git+https://github.com/dd86k/ddlogger.git" version="dcab663a80d496c1d3c7fee4c406ed7f763e5fdb"
-dependency "ddhx" repository="git+https://github.com/dd86k/ddhx.git" version="9a3e5e1cfc50d39231bd712493b86ea827992317"
+dependency "ddhx" repository="git+https://github.com/dd86k/ddhx.git" version="cd53dfd5a2c5216632977df917b40e1295876b9a"
+dependency "dentrite" repository="git+https://github.com/dd86k/dentrite.git" version="78144e9b37c91c16b44c95c8feb88f6308d53d90"
+
+targetType "executable"
+mainSourceFile "source/main.d"
 
 # Windows: GUI subsystem (--console attaches one, see source/main.d).
 # D main is wmain under LDC, main under DMD.
@@ -15,31 +17,18 @@ lflags "/SUBSYSTEM:WINDOWS" platform="windows"
 lflags "/ENTRY:wmainCRTStartup" platform="windows-ldc"
 lflags "/ENTRY:mainCRTStartup" platform="windows-dmd"
 
-# bindbc-sdl's baseline is SDL 3.2.0
-versions "SDL_TTF_3_2_2"
-
-# Embedded last-resort font (source/render.d)
+# Embedded last-resort font (source/main.d)
 stringImportPaths "assets/fonts"
 
-# dub build             # SDL3 loaded at runtime (source/loader.d)
-# dub build -c static   # SDL3 linked in, nothing to install
+# dub build             # SDL3, FreeType and HarfBuzz from the system
+# dub build -c static   # all three linked in, from tools/build-libs.d
 configuration "application" {
-	targetType "executable"
-	mainSourceFile "source/main.d"
-
-	subConfiguration "bindbc-sdl" "dynamic"
 }
 
 configuration "static" {
-	targetType "executable"
-	mainSourceFile "source/main.d"
-
-	subConfiguration "bindbc-sdl" "static"
-
-	// Posix: from tools/build-sdl3.d, in ~/.local (wins over system libs).
-	// Order matters: harfbuzz/freetype after SDL3_ttf. build-sdl3.d warns when
-	// sdl3.pc lists a lib missing here.
-	libs "SDL3_ttf" "harfbuzz" "freetype" "SDL3" platform="posix"
+	// Posix: from tools/build-libs.d, in ~/.local, which wins over system
+	// libs since it holds only archives. dentrite links SDL3, FreeType and
+	// HarfBuzz by name.
 	lflags "-L$HOME/.local/lib" platform="posix"
 
 	// macOS: SDL3's frameworks (from sdl3.pc), libc has no iconv.
@@ -54,19 +43,15 @@ configuration "static" {
 	       "-weak_framework" "UniformTypeIdentifiers" \
 	       platform="osx"
 
-	// Windows: from tools/build-sdl3.d, in ./install. MSVC names the static
-	// libs *-static.lib. Order matters: SDL3_ttf, harfbuzz, freetype, then SDL3
-	// and its system deps (from sdl3.pc; usp10, rpcrt4 for harfbuzz).
-	libs "SDL3_ttf-static" "harfbuzz" "freetype" \
-	     "SDL3-static" \
-	     "kernel32" "user32" "gdi32" "winmm" "imm32" "ole32" "oleaut32" \
+	// Windows: from tools/build-libs.d, in ./install, SDL3.lib being the
+	// static archive. SDL3's system deps from sdl3.pc.
+	libs "kernel32" "user32" "gdi32" "winmm" "imm32" "ole32" "oleaut32" \
 	     "version" "uuid" "advapi32" "setupapi" "shell32" "dinput8" \
-	     "usp10" "rpcrt4" \
 	     platform="windows"
 	lflags "/LIBPATH:$PACKAGE_DIR/install/lib" platform="windows"
 }
 
-// Debug frame capture: Ctrl+Shift+F12 and --screenshot (source/screenshots.d).
+// Debug frame capture: --shots and --keys (source/ui/shots.d, source/ui/keys.d).
 // A buildType so it composes with configurations:
 // `dub build -c static -b screenshots`
 buildType "screenshots" {

@@ -1,9 +1,9 @@
-/// Main UI: documents, views, pane grid, menus, and commands.
+/// Main UI: documents, views, panes, menus, and commands.
 module ui;
 
 import core.atomic : atomicLoad, atomicStore;
-import core.time : Duration, MonoTime, msecs;
 import std.algorithm.comparison : min;
+import std.algorithm.searching : canFind, countUntil;
 import std.array : Appender, appender;
 import std.ascii : toLower;
 import std.conv : ConvException, to;
@@ -15,48 +15,36 @@ import std.string : fromStringz, toStringz, strip, indexOfAny;
 import std.system : Endian;
 import std.traits : EnumMembers;
 
-import bindbc.sdl;
-
-import about : about_open, about_frame;
 import address : Address, address_parse;
 import bindings;
 import bookmarks;
-import crumbs;
 import ddhx.charset : Charset, charsets, ASCII;
 import ddhx.document : DocCaps, FileDocument, IDocument, OFlags;
 import ddhx.editor : IDocumentEditor;
 import ddhx.editor.base : PieceInfo;
 import ddhx.editor.piecev5 : PieceV5DocumentEditor;
-import ddhx.inspector : InspectorType, inspector_rows, byteSize, formatInspector;
+import ddhx.inspector : InspectorType, byteSize, formatInspector;
 import ddlogger;
-import ddui;
 import disks : DISKS_LISTED, Disk, disks_list, disks_size;
-import edit : EditRequest, edit_parse, edit_parse_replace, edit_range, edit_scalar,
-    edit_scalar_split;
+import edit : EditRequest, edit_parse, edit_parse_replace, edit_range,
+    edit_scalar, edit_scalar_split;
 import elevate : Elevated, elevate_denied, elevate_poll, elevate_request;
-import elite : elite_frame, elite_animating;
 import hexview;
 import omnibar;
 import patterns : PatternRange;
-import preferences : prefs, prefs_save, prefs_theme_name, WriteMode, FONT_SIZE_MAX,
-    FONT_SIZE_MIN;
-import render : render_font_mono, render_font_spec, render_font_ui, render_set_font,
-    render_set_size;
+import preferences : prefs, prefs_save, prefs_theme_name, WriteMode,
+    FONT_SIZE_MAX, FONT_SIZE_MIN;
 import search;
-import settings : settings_page;
-import split;
 import structure;
 import structures.png : PngStructure, png_detect;
-import tabbar;
-import theme : Scheme, theme_alpha, theme_bg, theme_crumbs, theme_edge, theme_fg,
-    theme_hex, theme_omni, theme_role, theme_split, theme_stamp, theme_style,
-    theme_tabs, theme_use;
-import uitext : ui_elide;
+import theme : Scheme, theme_bg, theme_edge, theme_fg, theme_hex, theme_role,
+    theme_stamp, theme_use;
+import ui.host;
 import worker : BackgroundWorker, worker_pump, worker_wake;
 
 // NOTE: Use ref locals once DMD 2.111 is the minimum; until then, pointers.
 
-private:
+package:
 
 /// An open document: the editor and the file path. Viewing state lives in
 /// View, so a document can be open in several panes.
@@ -193,45 +181,23 @@ bool diff_reports(View* v)
     return v.diff && v.diff.against is v;
 }
 
-/// A tab strip over a hex panel. Placement is the grid's; see Column.
+/// A tab strip over a hex panel, a dock stack on screen.
 struct Pane
 {
-    /// Tabbed views, in strip order. Never empty while in the grid.
+    /// Tabbed views, in strip order. Never empty while in `panes`.
     View*[] views;
 
     /// Index of the visible view.
     size_t current;
 
-    TabBar tabs;
-
-    /// Strip items, rebuilt per frame; only grows.
-    TabItem[] items;
-
-    /// Relative height share within the column.
-    int weight = SPLIT_WEIGHT;
-
-    /// Last drawn rect, for hit tests outside a frame (SDL drop events only carry
-    /// a window coordinate).
-    mu_Rect rect;
+    /// Pane this one split off, for the dock to place it beside, null once
+    /// placed.
+    Pane* splitFrom;
+    /// Ditto, below it, else to its right.
+    bool splitDown;
 }
 
-/// A grid column: panes stacked over a shared width.
-///
-/// Two levels only (columns, then panes), no tree: covers editor-style splits
-/// with flat arithmetic (split.d) and no single-child interior nodes.
-struct Column
-{
-    /// Top to bottom. Never empty while in `columns`.
-    Pane*[] panes;
-
-    /// Relative width share.
-    int weight = SPLIT_WEIGHT;
-
-    /// Last drawn rect, for previewing a sideways split.
-    mu_Rect rect;
-}
-
-/// All documents, views and columns.
+/// All documents, and all panes in reading order. The dock holds the geometry.
 ///
 /// Held by pointer: panel callbacks keep Document*/View* across frames, and
 /// panes are referenced by pointer so splits and closes can't redirect them.
@@ -239,21 +205,11 @@ struct Column
 /// fresh one, and an emptied pane closes unless it's the only one.
 __gshared Document*[] docs;
 /// Ditto.
-__gshared Column*[] columns;
+__gshared Pane*[] panes;
 
 /// Pane with keyboard focus; actions apply to its front tab. Always valid after
 /// ui_init.
 __gshared Pane* focused;
-
-/// Layout scratch: weights and pixel sizes for columns, and for panes (reused
-/// per column). Only grows.
-__gshared int[] colWeights;
-/// Ditto.
-__gshared int[] colSizes;
-/// Ditto.
-__gshared int[] paneWeights;
-/// Ditto.
-__gshared int[] paneSizes;
 
 /// Minimum pane width when dragging: offsets and a few bytes stay legible.
 enum int PANE_MIN = 180;
@@ -264,13 +220,14 @@ enum int PANE_MIN_H = 120;
 /// Scratch buffer counter: "untitled", "untitled 2"...
 __gshared uint untitled;
 
+/// Bottom of the omnibar box as last drawn, in window pixels, 0 when closed.
+/// Set by the drawing module.
+__gshared int omniBottom;
+
 /// Omnibar state and rows (rebuilt per frame, only grows).
 __gshared Omnibar omni;
 /// Ditto.
 __gshared OmniItem[] omniItems;
-
-/// Omnibar was open last frame, to close the menu on the frame it opens.
-__gshared bool omniWasShown;
 
 /// Pane and tab per switcher row, parallel to `omniItems`. Indexed by row id.
 struct OmniTab
@@ -280,41 +237,6 @@ struct OmniTab
 }
 /// Ditto.
 __gshared OmniTab[] omniTabs;
-
-/// Tab tooltip state: hovered tab, rect, and since when. Tabs show base names;
-/// the tip shows the full path.
-///
-/// Reported by ui_pane per strip, settled by ui_panes after all draw.
-struct TabTip
-{
-    Pane* pane;
-    int index = -1;
-    mu_Rect rect;
-    MonoTime since;
-    bool seen;
-}
-/// Ditto.
-__gshared TabTip tip;
-
-/// Hover delay before the path tooltip; long enough to cross the strip.
-enum Duration TIP_DELAY = msecs(500);
-
-/// Field tooltip state: hovered view and byte. Follows the pointer (no rect).
-/// Found after drawing via HexView.hoverByte, since only one panel can hold
-/// the pointer.
-struct SpanTip
-{
-    View* view;
-    long at = -1;
-    MonoTime since;
-}
-/// Ditto.
-__gshared SpanTip spanTip;
-
-/// Window size this frame, for things placed outside ddui's layout. See ui_tip.
-__gshared int winW;
-/// Ditto.
-__gshared int winH;
 
 /// Bookmark being named: its document and start offset (not index, since edits
 /// while the box is open renumber the list).
@@ -356,90 +278,46 @@ ref Document focusedDoc()
     return *focusedView().doc;
 }
 
-/// Find `p` in the grid.
-/// Returns: True if found, with `ci` (column) and `pi` (pane) set.
-bool ui_locate(const(Pane)* p, out size_t ci, out size_t pi)
-{
-    foreach (size_t i, Column* c; columns)
-    {
-        foreach (size_t j, Pane* q; c.panes)
-        {
-            if (q is p)
-            {
-                ci = i;
-                pi = j;
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
-/// Total panes across all columns.
+/// Total panes.
 size_t ui_pane_count()
 {
-    size_t n;
-    foreach (Column* c; columns)
-        n += c.panes.length;
-    return n;
+    return panes.length;
 }
 
-/// `n`th pane in reading order (columns left to right, panes top to bottom),
-/// or null. Used by Ctrl+1..9 and next/previous pane.
+/// `n`th pane in reading order, or null. Used by Ctrl+1..9 and next/previous
+/// pane.
 Pane* ui_pane_nth(size_t n)
 {
-    foreach (Column* c; columns)
-    {
-        if (n < c.panes.length)
-            return c.panes[n];
-        n -= c.panes.length;
-    }
-    return null;
+    return n < panes.length ? panes[n] : null;
 }
 
 /// Ditto, reversed: `p`'s index, or -1.
 ptrdiff_t ui_pane_index(const(Pane)* p)
 {
-    ptrdiff_t at;
-    foreach (Column* c; columns)
-    {
-        foreach (Pane* q; c.panes)
-        {
-            if (q is p)
-                return at;
-            ++at;
-        }
-    }
+    foreach (size_t i, Pane* q; panes)
+        if (q is p)
+            return i;
     return -1;
 }
-
-/// Main window, parent for native dialogs. Set by main.
-__gshared SDL_Window* uiWindow;
 
 /// Contrast kept by matching bytes in a diff, percent. Faded, not grayed, so
 /// the class colors stay readable.
 enum int DIFF_MATCH_KEEP = 42;
 
 /// Ditto: `c` faded toward `canvas`, alpha kept.
-mu_Color diff_dim(mu_Color c, mu_Color canvas)
+Color diff_dim(Color c, Color canvas)
 {
     static ubyte fade(ubyte v, ubyte to) => cast(ubyte)(to + (v - to) * DIFF_MATCH_KEEP / 100);
-    return mu_Color(fade(c.r, canvas.r), fade(c.g, canvas.g), fade(c.b, canvas.b), c.a);
+    return Color(fade(c.r, canvas.r), fade(c.g, canvas.g), fade(c.b, canvas.b), c.a);
 }
 
 unittest
 {
     // Black canvas: plain scaling.
-    assert(diff_dim(mu_Color(200, 100, 0, 255), mu_Color(0, 0, 0, 255)) == mu_Color(84, 42, 0, 255));
+    assert(diff_dim(Color(200, 100, 0, 255), Color(0, 0, 0, 255)) == Color(84, 42, 0, 255));
     // White canvas: toward white.
-    assert(diff_dim(mu_Color(0, 100, 255, 255), mu_Color(255, 255, 255, 255))
-        == mu_Color(148, 190, 255, 255));
-}
-
-/// Apply theme colors over ddui's style. Per frame, so edits show at once.
-void ui_style(mu_Context* ctx)
-{
-    theme_style(ctx.style.colors);
+    assert(diff_dim(Color(0, 100, 255, 255), Color(255, 255, 255, 255))
+        == Color(148, 190, 255, 255));
 }
 
 /// Status message, replacing the readout until the next key or click (empty
@@ -514,12 +392,12 @@ shared bool pendingSaveReady;
 /// Editor the Save As was raised for. Tabs may switch while the dialog is
 /// open, so save to this, not the front document.
 __gshared IDocumentEditor pendingSaveTarget;
+/// Runs after the Save As target is written, set by ui_save_then.
+__gshared void delegate() pendingSaveThen;
 
-/// Set the window before the first frame. Also opens the first tab, an empty
-/// editable scratch buffer.
-public void ui_init(SDL_Window* window)
+/// Open the first tab, an empty editable scratch buffer. After host_init.
+public void ui_init()
 {
-    uiWindow = window;
     worker_wake = &ui_wakeup;
     ui_new_tab();
 }
@@ -537,12 +415,10 @@ public void ui_new_tab()
     wireView(v);
 
     // First tab: no pane exists yet.
-    if (columns.length == 0)
+    if (panes.length == 0)
     {
-        Column* c = new Column;
-        c.panes ~= newPane();
-        columns ~= c;
-        focused = c.panes[0];
+        panes ~= newPane();
+        focused = panes[0];
     }
 
     Pane* p = focused;
@@ -625,10 +501,22 @@ void ui_close_tab_in(Pane* p, size_t index)
     if (p is null || index >= p.views.length)
         return;
 
-    Document* d = p.views[index].doc;
-    bool last = ui_view_count(d) <= 1;
-    if (last && ui_confirm_discard(d, "Close document") != Confirm.proceed)
+    View* v = p.views[index];
+    if (ui_view_count(v.doc) <= 1)
+        ui_confirm_discard(v.doc, "Close document", () { ui_close_view(v); });
+    else
+        ui_close_view(v);
+}
+
+/// Close view `v` without asking, if still open.
+void ui_close_view(View* v)
+{
+    Pane* p = ui_view_pane(v);
+    if (p is null)
         return;
+    size_t index = countUntil(p.views, v);
+    Document* d = v.doc;
+    bool last = ui_view_count(d) <= 1;
 
     // End any diff. After the prompt, which may cancel.
     diff_unlink(p.views[index]);
@@ -668,11 +556,10 @@ void ui_close_tab_in(Pane* p, size_t index)
 size_t ui_view_count(const(Document)* d)
 {
     size_t n;
-    foreach (Column* c; columns)
-        foreach (Pane* p; c.panes)
-            foreach (View* v; p.views)
-                if (v.doc is d)
-                    ++n;
+    foreach (Pane* p; panes)
+        foreach (View* v; p.views)
+            if (v.doc is d)
+                ++n;
     return n;
 }
 
@@ -711,52 +598,29 @@ void ui_drop_document(Document* d)
 /// Bring a view of `d` to front, so a prompt matches the screen. No-op if none.
 void ui_focus_document(const(Document)* d)
 {
-    foreach (Column* c; columns)
+    foreach (Pane* p; panes)
     {
-        foreach (Pane* p; c.panes)
+        foreach (size_t j, View* v; p.views)
         {
-            foreach (size_t j, View* v; p.views)
+            if (v.doc is d)
             {
-                if (v.doc is d)
-                {
-                    ui_select_tab_in(p, j);
-                    return;
-                }
+                ui_select_tab_in(p, j);
+                return;
             }
         }
     }
 }
 
-/// Remove `p` from the grid, giving its space to a neighbor. Close its views
-/// first (ui_close_tab_in does).
-///
-/// The neighbor is the one above, or below if at the top, so the column total
-/// is unchanged. A lone pane removes its column, same rule one level up.
+/// Remove `p`, focusing the pane before it, or after if it is first. Close its
+/// views first (ui_close_tab_in does).
 void ui_drop_pane(Pane* p)
 {
-    size_t ci, pi;
-    if (ui_locate(p, ci, pi) == false || ui_pane_count() <= 1)
+    ptrdiff_t at = ui_pane_index(p);
+    if (at < 0 || panes.length <= 1)
         return;
+    Pane* heir = panes[at > 0 ? at - 1 : at + 1];
+    panes = panes[0 .. at] ~ panes[at + 1 .. $];
 
-    Column* c = columns[ci];
-    Pane* heir;
-
-    if (c.panes.length > 1)
-    {
-        // Take the neighbor pointer before removal shifts indices.
-        heir = c.panes[pi > 0 ? pi - 1 : pi + 1];
-        heir.weight += p.weight;
-        c.panes = c.panes[0 .. pi] ~ c.panes[pi + 1 .. $];
-    }
-    else
-    {
-        Column* into = columns[ci > 0 ? ci - 1 : ci + 1];
-        into.weight += c.weight;
-        columns = columns[0 .. ci] ~ columns[ci + 1 .. $];
-        heir = into.panes[0];
-    }
-
-    // Focus moves to the neighbor that took the space.
     if (focused is p)
     {
         focused = heir;
@@ -819,7 +683,7 @@ void diff_unlink(View* v)
     }
 }
 
-/// Split the focused pane: a new column to its right, focused.
+/// Split the focused pane: a new pane to its right, focused.
 public void ui_split()
 {
     if (ui_on_settings())
@@ -831,42 +695,31 @@ public void ui_split()
 /// diff).
 void ui_split_pane(View* v)
 {
-    size_t ci, pi;
-    if (ui_locate(focused, ci, pi) == false)
+    ptrdiff_t at = ui_pane_index(focused);
+    if (at < 0)
         return;
 
     Pane* p = newPane();
     p.views ~= v;
-
-    // New single-pane column taking half the source column's width. Splits beside
-    // the whole stack, keeping the grid two levels.
-    Column* c = new Column;
-    c.panes ~= p;
-    c.weight = columns[ci].weight / 2;
-    columns[ci].weight -= c.weight;
-
-    columns = columns[0 .. ci + 1] ~ c ~ columns[ci + 1 .. $];
+    p.splitFrom = focused; // next in reading order, the dock puts it beside
+    panes = panes[0 .. at + 1] ~ p ~ panes[at + 1 .. $];
     focused = p;
 }
 
-/// Split the focused pane vertically: a new pane below in the same column,
-/// focused. Column width is unchanged.
+/// Split the focused pane vertically: a new pane below, focused.
 public void ui_split_down()
 {
     if (ui_on_settings())
         return;
-    size_t ci, pi;
-    if (ui_locate(focused, ci, pi) == false)
+    ptrdiff_t at = ui_pane_index(focused);
+    if (at < 0)
         return;
 
     Pane* p = newPane();
     p.views ~= ui_split_view();
-
-    Column* c = columns[ci];
-    p.weight = c.panes[pi].weight / 2;
-    c.panes[pi].weight -= p.weight;
-
-    c.panes = c.panes[0 .. pi + 1] ~ p ~ c.panes[pi + 1 .. $];
+    panes = panes[0 .. at + 1] ~ p ~ panes[at + 1 .. $];
+    p.splitFrom = focused;
+    p.splitDown = true;
     focused = p;
 }
 
@@ -884,8 +737,7 @@ public void ui_close_pane()
     for (;;)
     {
         // Re-locate each round: closing the last tab removes the pane.
-        size_t ci, pi;
-        if (ui_locate(p, ci, pi) == false)
+        if (ui_pane_index(p) < 0)
             return; // gone, done
 
         size_t before = p.views.length;
@@ -924,6 +776,47 @@ public void ui_close_current_tab()
     ui_close_tab(focusedPane.current);
 }
 
+/// Close every tab of the focused pane but the visible one.
+public void ui_close_other_tabs()
+{
+    ui_close_others(focusedPane.views[focusedPane.current]);
+}
+
+/// Close every tab in the pane of `keep` but `keep`, asking about unsaved
+/// edits in turn, then show it. The first Cancel stops.
+void ui_close_others(View* keep)
+{
+    for (;;)
+    {
+        Pane* p = ui_view_pane(keep);
+        if (p is null)
+            return;
+        View* other;
+        foreach (View* v; p.views)
+        {
+            if (v !is keep)
+            {
+                other = v;
+                break;
+            }
+        }
+        if (other is null)
+        {
+            ui_select_tab_in(p, countUntil(p.views, keep));
+            return;
+        }
+        if (ui_view_count(other.doc) <= 1 && ui_unsaved(other.doc))
+        {
+            ui_confirm_discard(other.doc, "Close document", () {
+                ui_close_view(other);
+                ui_close_others(keep);
+            });
+            return;
+        }
+        ui_close_view(other);
+    }
+}
+
 /// Last title sent to SDL, to skip unchanged updates.
 __gshared char[512] titleShown;
 __gshared size_t titleShownLen;
@@ -932,9 +825,6 @@ __gshared size_t titleShownLen;
 /// composed on the stack and compared, so unchanged titles skip SDL.
 void ui_window_title()
 {
-    if (uiWindow is null)
-        return;
-
     char[512] buf = void;
     Document* doc = &focusedDoc();
     char[] text = ui_title_text(buf, doc.title, doc.editor && doc.editor.edited());
@@ -942,9 +832,8 @@ void ui_window_title()
         return;
 
     titleShown[0 .. text.length] = text;
-    titleShown[text.length] = 0; // C string
     titleShownLen = text.length;
-    SDL_SetWindowTitle(uiWindow, titleShown.ptr);
+    host_title(text);
 }
 
 /// `s` truncated to `max` bytes on a UTF-8 boundary.
@@ -1033,15 +922,12 @@ unittest
         "123456789012345678901 - vddhx");
 }
 
-/// SDL Open dialog callback, possibly off-thread: no GC. Copies the path and
-/// flags it for ui_frame. `fileList`: null on error, empty on cancel.
-extern (C) void ui_on_file_picked(void* user, const(char*)* fileList, int filter) nothrow
+/// Open dialog result, possibly off-thread: no GC. Copies the path and flags
+/// it for the next frame.
+void ui_on_file_picked(const(char)[] path) nothrow
 {
-    if (fileList is null || *fileList is null)
-        return;
-    const(char)* path = *fileList; // single-select
     size_t n;
-    while (path[n] && n + 1 < pendingPath.length)
+    while (n < path.length && n + 1 < pendingPath.length)
     {
         pendingPath[n] = path[n];
         ++n;
@@ -1055,9 +941,7 @@ extern (C) void ui_on_file_picked(void* user, const(char*)* fileList, int filter
 /// callbacks on SDL's thread). Thread-safe.
 void ui_wakeup() nothrow
 {
-    SDL_Event wake; // .init zeroes the union
-    wake.type = SDL_EVENT_USER;
-    SDL_PushEvent(&wake);
+    host_wake();
 }
 
 /// Panel byte source: reads via the editor in hex.readUser.
@@ -1072,7 +956,7 @@ ubyte[] hexRead(long pos, ubyte[] buf, void* user)
 ///
 /// Marks override the diff color (white text); the diff still shows via the
 /// wash. Only the reporting side is diff-colored; see Diff.
-mu_Color hexColor(size_t offset, ubyte value, void* user)
+Color hexColor(size_t offset, ubyte value, void* user)
 {
     View* v = cast(View*) user;
     if (v is null)
@@ -1113,7 +997,7 @@ StructureRole byteRole(View* v, size_t offset, ubyte value, out bool shade)
 }
 
 /// Ditto, as a color.
-mu_Color byteColor(View* v, size_t offset, ubyte value)
+Color byteColor(View* v, size_t offset, ubyte value)
 {
     bool shade;
     return theme_role(byteRole(v, offset, value, shade), shade);
@@ -1336,27 +1220,27 @@ void structureEdited(Document* doc, long pos)
 
 /// Panel background hook: bookmark wash. `user` is the View. The selection
 /// draws over it.
-mu_Color hexBack(size_t offset, ubyte value, void* user)
+Color hexBack(size_t offset, ubyte value, void* user)
 {
     View* v = cast(View*) user;
     if (v is null)
-        return mu_Color(0, 0, 0, 0);
+        return Color(0, 0, 0, 0);
 
     return bookmark_has(v.doc.marks, cast(long) offset)
-        ? theme_bg(Scheme.bookmark) : mu_Color(0, 0, 0, 0);
+        ? theme_bg(Scheme.bookmark) : Color(0, 0, 0, 0);
 }
 
 /// Ditto for a span: whether any byte is marked (bookmark_hits, so tiny marks
 /// show on huge files). Same color as hexBack: the panel also probes it
 /// per byte for outlines, which must match to join.
-mu_Color hexBackSpan(long at, long length, void* user)
+Color hexBackSpan(long at, long length, void* user)
 {
     View* v = cast(View*) user;
     if (v is null)
-        return mu_Color(0, 0, 0, 0);
+        return Color(0, 0, 0, 0);
 
     return bookmark_hits(v.doc.marks, at, length)
-        ? theme_bg(Scheme.bookmark) : mu_Color(0, 0, 0, 0);
+        ? theme_bg(Scheme.bookmark) : Color(0, 0, 0, 0);
 }
 
 /// Peer byte at `offset`, through the view's block cache (see View.peerBuf).
@@ -1518,108 +1402,18 @@ void wireView(View* v)
     v.hex.dataSize  = ed ? ed.size() : 0;
 }
 
-/// Pane under an in-flight file drag, or null. See ui_drop_hover.
-__gshared Pane* dropPane;
-
-/// Focused pane outline opacity. Faint so it doesn't compete with the bytes.
-enum ubyte FOCUS_EDGE_ALPHA = 130;
-/// Ditto, width.
-enum int FOCUS_EDGE_W = 2;
-
-/// Tooltip text inset.
-enum int TIP_PAD = 5;
-/// Gap below the tab.
-enum int TIP_DROP = 2;
-/// Window edge margin.
-enum int TIP_MARGIN = 4;
-
-/// Wash opacity over the pane a file or tab is dragged over.
-enum ubyte DROP_WASH_ALPHA = 40;
-/// Ditto, edge width.
-enum int DROP_EDGE_W = 2;
-
-/// Pane at a window coordinate, or null (menubar, status bar, splitter).
-Pane* ui_pane_at(int x, int y)
-{
-    foreach (Column* c; columns)
-    {
-        foreach (Pane* p; c.panes)
-        {
-            mu_Rect r = p.rect;
-            if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)
-                return p;
-        }
-    }
-    return null;
-}
-
-/// Pane under a dragged tab and the drop zone (join or split side). Null if
-/// none.
-Pane* ui_drop_target(mu_Context* ctx, out SplitZone zone)
-{
-    Pane* onto = ui_pane_at(ctx.mouse_pos.x, ctx.mouse_pos.y);
-    zone = onto ? split_zone(onto.rect, tab_bar_height(ctx), ctx.mouse_pos)
-                : SplitZone.center;
-    return onto;
-}
-
-/// Preview rect for a drop: the pane (join), half of it (split), or half the
-/// column for a sideways split (see ui_split_into).
-mu_Rect ui_drop_rect(Pane* p, SplitZone zone)
-{
-    mu_Rect r = p.rect;
-    if (zone == SplitZone.left || zone == SplitZone.right)
-    {
-        size_t ci, pi;
-        if (ui_locate(p, ci, pi) && columns[ci].panes.length > 1)
-            r = columns[ci].rect;
-    }
-    return split_zone_rect(r, zone);
-}
-
-/// File drag over the window: highlight the pane under the pointer. Called per
-/// SDL position update.
-public void ui_drop_hover(int x, int y)
-{
-    dropPane = ui_pane_at(x, y);
-}
-
-/// Drag ended: clear the highlight.
-public void ui_drop_clear()
-{
-    dropPane = null;
-}
-
-/// Open a dropped file in the pane it was dropped on (which takes focus), or
-/// the focused pane if none. Opens a new view even if the file is open
-/// elsewhere.
-public void ui_drop_file(string path, int x, int y)
-{
-    Pane* at = ui_pane_at(x, y);
-    if (at)
-        focused = at;
-    ui_drop_clear();
-    cast(void)ui_open(path, true);
-}
-
 // All native file dialogs go through here so scripted runs can answer them.
-void ui_file_dialog(SDL_DialogFileCallback picked, bool save,
-    const(SDL_DialogFileFilter)[] filters = null)
+void ui_file_dialog(PickFn picked, bool save, const(PickFilter)[] filters = null)
 {
     version (Screenshots)
     {
         if (uiPickAuto.length)
         {
-            const(char)*[2] list = [ uiPickAuto.toStringz, null ];
-            picked(null, list.ptr, 0);
+            picked(uiPickAuto);
             return;
         }
     }
-    if (save)
-        SDL_ShowSaveFileDialog(picked, null, uiWindow, null, 0, null);
-    else
-        SDL_ShowOpenFileDialog(picked, null, uiWindow, filters.ptr, cast(int) filters.length,
-            null, false);
+    host_pick(picked, save, filters);
 }
 
 /// Native Open dialog, async: ui_on_file_picked stores the path, the next frame
@@ -1719,11 +1513,10 @@ public void ui_diff_step(bool backward)
 /// View* kept across frames.
 Pane* ui_view_pane(const(View)* v)
 {
-    foreach (Column* c; columns)
-        foreach (Pane* p; c.panes)
-            foreach (View* q; p.views)
-                if (q is v)
-                    return p;
+    foreach (Pane* p; panes)
+        foreach (View* q; p.views)
+            if (q is v)
+                return p;
     return null;
 }
 
@@ -2000,14 +1793,11 @@ bool saveInPlace(ref Document d)
     return true;
 }
 
-/// Save As callback, possibly off-thread: copies the path for the next frame.
-extern (C) void ui_on_save_picked(void* user, const(char*)* fileList, int filter) nothrow
+/// Save As result, possibly off-thread: copies the path for the next frame.
+void ui_on_save_picked(const(char)[] path) nothrow
 {
-    if (fileList is null || *fileList is null)
-        return;
-    const(char)* path = *fileList;
     size_t n;
-    while (path[n] && n + 1 < pendingSavePath.length)
+    while (n < path.length && n + 1 < pendingSavePath.length)
     {
         pendingSavePath[n] = path[n];
         ++n;
@@ -2187,9 +1977,14 @@ public void ui_reload()
     }
     if (ui_refuse_busy(doc))
         return;
-    if (ui_confirm_discard(doc, "Reload document") != Confirm.proceed)
-        return;
+    ui_confirm_discard(doc, "Reload document", () { ui_reload_now(doc); });
+}
 
+/// Reload `doc` without asking, if still open.
+void ui_reload_now(Document* doc)
+{
+    if (canFind(docs, doc) == false)
+        return;
     FileDocument old = cast(FileDocument) doc.editor.document();
     bool write = old && old.writable();
     FileDocument src;
@@ -2220,17 +2015,16 @@ void ui_reload_with(Document* doc, FileDocument src)
     bookmark_truncate(doc.marks, size);
 
     size_t total = cast(size_t) size;
-    foreach (Column* c; columns)
-        foreach (Pane* p; c.panes)
-            foreach (View* v; p.views)
-            {
-                if (v.doc !is doc)
-                    continue;
-                v.hex.dataSize = size;
-                v.hex.cursor = min(v.hex.cursor, total);
-                v.hex.anchor = min(v.hex.anchor, total);
-                hex_cancel_nibble(v.hex);
-            }
+    foreach (Pane* p; panes)
+        foreach (View* v; p.views)
+        {
+            if (v.doc !is doc)
+                continue;
+            v.hex.dataSize = size;
+            v.hex.cursor = min(v.hex.cursor, total);
+            v.hex.anchor = min(v.hex.anchor, total);
+            hex_cancel_nibble(v.hex);
+        }
 
     doc.structure = StructureCache.init;
     doc.structureLen = 0;
@@ -2261,6 +2055,21 @@ public void ui_save_as()
     if (ui_on_settings())
         return;
     pendingSaveTarget = focusedDoc.editor;
+    pendingSaveThen = null;
+    ui_file_dialog(&ui_on_save_picked, true);
+}
+
+/// Save `doc`, then run `then` once written. Save As first without a path.
+void ui_save_then(Document* doc, void delegate() then)
+{
+    if (doc.path.length)
+    {
+        if (saveTo(*doc, doc.path))
+            then();
+        return;
+    }
+    pendingSaveTarget = doc.editor;
+    pendingSaveThen = then;
     ui_file_dialog(&ui_on_save_picked, true);
 }
 
@@ -2285,11 +2094,16 @@ void ui_save_pending(string dest)
         }
 
         // Disk copies are snapshots; the tab stays on the disk.
-        if (saveTo(*d, dest) && ui_fixed(d) == false)
+        bool saved = saveTo(*d, dest);
+        if (saved && ui_fixed(d) == false)
         {
             d.path  = dest;
             d.title = baseName(dest);
         }
+        void delegate() then = pendingSaveThen;
+        pendingSaveThen = null;
+        if (saved && then)
+            then();
         return;
     }
     logWarn("save as: the document was closed before a destination was chosen");
@@ -2387,13 +2201,8 @@ bool copySelection(bool asText)
         }
         done += chunk.length;
     }
-    text.put('\0'); // C string
-
-    if (SDL_SetClipboardText(text.data.ptr) == false)
-    {
-        logError("copy failed: %s", SDL_GetError().fromStringz);
+    if (host_copy(text.data) == false)
         return false;
-    }
     logDebugging("copied %s byte(s) from %#x%s", done, low, asText ? " as text" : "");
     // Report characters, so the user can tell the copy happened.
     if (asText)
@@ -2465,15 +2274,11 @@ public void ui_paste()
     if (doc.editor is null || ui_refuse_edit(doc))
         return;
 
-    char* clip = SDL_GetClipboardText(); // caller frees; empty string on failure
+    string clip = host_paste();
     if (clip is null)
-    {
-        logError("paste failed: %s", SDL_GetError().fromStringz);
         return;
-    }
-    scope(exit) SDL_free(clip);
 
-    ubyte[] bytes = parseHexText(clip);
+    ubyte[] bytes = parseHexText(clip.toStringz);
     if (bytes.length == 0)
     {
         logWarn("paste refused: the clipboard does not hold hex byte pairs");
@@ -2609,11 +2414,8 @@ public void ui_undo(bool redo)
     hex_set_caret(view.hex, cast(size_t) at);
 }
 
-/// Unsaved-changes prompt result.
-enum Confirm { proceed, cancel }
-
-/// Prompt button ids, distinct from the -1 sentinel.
-enum { btnSave = 1, btnDontSave = 2, btnCancel = 3 }
+/// Prompt buttons, by index.
+enum { btnSave, btnDontSave, btnCancel }
 
 version (Screenshots)
 {
@@ -2628,64 +2430,90 @@ version (Screenshots)
     public __gshared string uiPickAuto;
 }
 
-/// Resolve unsaved edits in `doc` before discarding (last view closed, quit).
-/// No edits: proceed. Otherwise bring it to front and show Save / Don't Save /
-/// Cancel titled `title`.
-/// Returns: Confirm.proceed to continue; Confirm.cancel on cancel, pending
-///          save, or prompt failure (fail safe).
-Confirm ui_confirm_discard(Document* doc, const(char)* title)
+/// A Save / Don't Save / Cancel question is open.
+__gshared bool asking;
+
+/// Every unsaved document was answered for, the next quit goes through.
+__gshared bool quitApproved;
+
+/// Whether `doc` has edits a discard would lose.
+bool ui_unsaved(Document* doc)
 {
-    if (doc is null)
-        return Confirm.proceed;
-    if ((doc.editor && doc.editor.edited()) == false)
-        return Confirm.proceed;
+    return doc !is null && doc.editor && doc.editor.edited();
+}
+
+/// Resolve unsaved edits in `doc` before discarding (last view closed, reload,
+/// quit), then run `proceed`. No edits: at once. Otherwise bring it to front
+/// and ask Save / Don't Save / Cancel titled `title`. `proceed` runs on Don't
+/// Save or once saved, never on Cancel, a failed save, or while another
+/// question is open.
+void ui_confirm_discard(Document* doc, string title, void delegate() proceed)
+{
+    if (ui_unsaved(doc) == false)
+    {
+        proceed();
+        return;
+    }
+    if (asking)
+        return;
 
     ui_focus_document(doc);
 
-    // Focus still changes, matching a real run; only the native box is skipped.
+    // Focus still changes, matching a real run, only the question is skipped.
     version (Screenshots)
+    {
         if (uiConfirmAuto != ConfirmAuto.ask)
-            return uiConfirmAuto == ConfirmAuto.discard ? Confirm.proceed : Confirm.cancel;
+        {
+            if (uiConfirmAuto == ConfirmAuto.discard)
+                proceed();
+            return;
+        }
+    }
 
-    static immutable SDL_MessageBoxButtonData[3] buttons = [
-        { SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, btnSave,     "Save" },
-        { cast(SDL_MessageBoxButtonFlags) 0,       btnDontSave, "Don't Save" },
-        { SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, btnCancel,   "Cancel" },
-    ];
-    // Name the document; there may be several tabs.
+    static immutable string[3] buttons = [ "Save", "Don't Save", "Cancel" ];
+    // Name the document, there may be several tabs.
     string message = format("%s has unsaved changes.", doc.title);
-    SDL_MessageBoxData data = {
-        flags:      SDL_MESSAGEBOX_WARNING,
-        window:     uiWindow,
-        title:      title,
-        message:    message.toStringz,
-        numButtons: buttons.length,
-        buttons:    buttons.ptr,
-    };
-
-    int clicked = -1;
-    if (SDL_ShowMessageBox(&data, &clicked) == false)
-    {
-        logWarn("message box failed: %s", SDL_GetError().fromStringz);
-        return Confirm.cancel;
-    }
-
-    switch (clicked)
-    {
-    case btnSave:     return ui_save() ? Confirm.proceed : Confirm.cancel;
-    case btnDontSave: return Confirm.proceed;
-    default:          return Confirm.cancel; // Cancel, or closed
-    }
+    asking = true;
+    host_ask(title, message, buttons, btnSave, btnCancel, btnDontSave, (int clicked) {
+        asking = false;
+        switch (clicked)
+        {
+        case btnSave:     ui_save_then(doc, proceed); break;
+        case btnDontSave: proceed();                  break;
+        default:          break; // Cancel, or closed
+        }
+        redrawWanted = true;
+    });
 }
 
-/// Resolve unsaved edits before quitting; true to proceed. Called on every quit
-/// route. Asks per document (not tab); the first cancel stops.
+/// Resolve unsaved edits before quitting, true to quit now. Called on every
+/// quit route. With unsaved documents, asks about each in turn (per document,
+/// not tab) and quits through host_quit once all are answered. The first
+/// Cancel stops.
 public bool ui_may_quit()
 {
-    foreach (Document* d; docs)
-        if (ui_confirm_discard(d, "Quit vddhx") != Confirm.proceed)
-            return false;
-    return true;
+    if (quitApproved)
+        return true;
+    if (asking)
+        return false;
+    ui_quit_ask(0);
+    return quitApproved;
+}
+
+/// Ask about the unsaved documents from `docs[from]` on, then approve the quit.
+/// Quits through host_quit when an answer came after ui_may_quit returned.
+void ui_quit_ask(size_t from, bool later = false)
+{
+    foreach (size_t i; from .. docs.length)
+    {
+        if (ui_unsaved(docs[i]) == false)
+            continue;
+        ui_confirm_discard(docs[i], "Quit vddhx", () { ui_quit_ask(i + 1, true); });
+        return;
+    }
+    quitApproved = true;
+    if (later)
+        host_quit();
 }
 
 /// Omnibar command or shortcut sheet row: name, keys, and command code.
@@ -2709,7 +2537,7 @@ public enum
 {
     CMD_NEW_TAB, CMD_OPEN, CMD_OPEN_DEVICE, CMD_COMPARE, CMD_COMPARE_STOP, CMD_DIFF_NEXT, CMD_DIFF_PREV,
     CMD_SAVE, CMD_SAVE_AS,
-    CMD_CLOSE_TAB, CMD_READONLY, CMD_REFRESH, CMD_RELOAD,
+    CMD_CLOSE_TAB, CMD_CLOSE_OTHERS, CMD_READONLY, CMD_REFRESH, CMD_RELOAD,
     CMD_UNDO, CMD_REDO, CMD_CUT, CMD_CUT_TEXT, CMD_COPY, CMD_COPY_TEXT, CMD_PASTE,
     CMD_REPLACE, CMD_INSERT, CMD_REPLACE_RANGE, CMD_INSERT_RANGE, CMD_REPLACE_FILE, CMD_INSERT_FILE,
     CMD_GOTO, CMD_SELECT_RANGE,
@@ -2720,7 +2548,7 @@ public enum
     CMD_MARK_LOAD, CMD_MARK_SAVE,
     CMD_SPLIT, CMD_SPLIT_DOWN, CMD_CLOSE_PANE, CMD_PANE_NEXT, CMD_PANE_PREV,
     CMD_ZOOM_IN, CMD_ZOOM_OUT, CMD_ZOOM_RESET,
-    CMD_MINIMAP, CMD_CRUMBS, CMD_ENDIAN, CMD_COLUMNS, CMD_CHARSET, CMD_ADDRESS,
+    CMD_MINIMAP, CMD_CRUMBS, CMD_FIELD_TIPS, CMD_ENDIAN, CMD_COLUMNS, CMD_CHARSET, CMD_ADDRESS,
     CMD_SETTINGS, CMD_KEYS, CMD_ABOUT, CMD_QUIT,
     // Key bindings only.
     CMD_LEFT, CMD_RIGHT, CMD_UP, CMD_DOWN, CMD_HOME, CMD_END, CMD_TOP, CMD_BOTTOM,
@@ -2744,6 +2572,7 @@ public immutable Entry[] COMMANDS = [
     Entry("Save",                   "", CMD_SAVE,          "write store commit"),
     Entry("Save As...",             "", CMD_SAVE_AS,       "write export copy to"),
     Entry("Close Tab",              "", CMD_CLOSE_TAB,     "shut document"),
+    Entry("Close Other Tabs",       "", CMD_CLOSE_OTHERS,  "shut rest all but this keep only"),
     Entry("Toggle Read-Only",       "", CMD_READONLY,      "readonly lock unlock writable allow editing restricted "
         ~ "protect elevate admin root"),
     Entry("Refresh",                "", CMD_REFRESH,       "reread redraw repaint disk changed outside"),
@@ -2796,6 +2625,7 @@ public immutable Entry[] COMMANDS = [
     Entry("Reset Zoom",             "", CMD_ZOOM_RESET,    "font text size default normal actual restore"),
     Entry("Toggle Minimap",         "", CMD_MINIMAP,       "ribbon overview scrollbar sidebar"),
     Entry("Toggle Breadcrumbs",     "", CMD_CRUMBS,        "crumbs path field structure format layout trail"),
+    Entry("Toggle Field Tooltips",  "", CMD_FIELD_TIPS,    "hover pointer mouse field structure format tip popup"),
     Entry("Toggle Byte Order",      "", CMD_ENDIAN,        "endian endianness little big le be swap order inspector "
         ~ "pattern"),
     Entry("Columns...",             "", CMD_COLUMNS,       "width row bytes per line wrap 8 16 24 32 auto fit resize"),
@@ -2808,6 +2638,123 @@ public immutable Entry[] COMMANDS = [
     Entry("About vddhx",            "", CMD_ABOUT,         "version credits license help"),
     Entry("Quit",                   "", CMD_QUIT,          "exit leave"),
 ];
+
+/// Menu bar row: label and command, or a separator.
+public struct MenuRow
+{
+    string label;   /// Item text, with `...` when it asks for input first.
+    int id = -1;    /// CMD_* code run through ui_run, -1 for a separator.
+}
+
+/// Menu bar menu: title, `&` before its mnemonic, then its rows.
+public struct MenuDef
+{
+    string title;                   /// Menu title.
+    immutable(MenuRow)[] rows;      /// Items in order.
+}
+
+/// Menu bar layout, for the builders. Toggles show their state through
+/// ui_menu_toggle.
+public immutable MenuDef[] MENUS = [
+    MenuDef("&File", [
+        MenuRow("New Tab", CMD_NEW_TAB),
+        MenuRow("Open...", CMD_OPEN),
+        MenuRow(OPEN_DEVICE_LABEL, CMD_OPEN_DEVICE),
+        MenuRow(),
+        MenuRow("Compare With...", CMD_COMPARE),
+        MenuRow("Stop Comparing", CMD_COMPARE_STOP),
+        MenuRow("Next Difference", CMD_DIFF_NEXT),
+        MenuRow("Previous Difference", CMD_DIFF_PREV),
+        MenuRow(),
+        MenuRow("Save", CMD_SAVE),
+        MenuRow("Save As...", CMD_SAVE_AS),
+        MenuRow("Refresh", CMD_REFRESH),
+        MenuRow("Reload", CMD_RELOAD),
+        MenuRow(),
+        MenuRow("Close Tab", CMD_CLOSE_TAB),
+        MenuRow("Quit", CMD_QUIT),
+    ]),
+    MenuDef("&Edit", [
+        MenuRow("Read-Only", CMD_READONLY),
+        MenuRow(),
+        MenuRow("Undo", CMD_UNDO),
+        MenuRow("Redo", CMD_REDO),
+        MenuRow(),
+        MenuRow("Cut", CMD_CUT),
+        MenuRow("Cut as Text", CMD_CUT_TEXT),
+        MenuRow("Copy", CMD_COPY),
+        MenuRow("Copy as Text", CMD_COPY_TEXT),
+        MenuRow("Paste", CMD_PASTE),
+        MenuRow(),
+        MenuRow("Settings", CMD_SETTINGS),
+    ]),
+    MenuDef("&Search", [
+        MenuRow("Find...", CMD_FIND),
+        MenuRow("Find Backward...", CMD_FIND_BACK),
+        MenuRow("Find Next", CMD_FIND_NEXT),
+        MenuRow("Find Previous", CMD_FIND_PREV),
+        MenuRow("Bookmark All Matches...", CMD_MARK_ALL),
+        MenuRow(),
+        MenuRow("Find and Replace...", CMD_FIND_REPLACE),
+        MenuRow("Replace Next", CMD_FIND_REPLACE_NEXT),
+        MenuRow("Replace All...", CMD_FIND_REPLACE_ALL),
+        MenuRow(),
+        MenuRow("Go to Offset...", CMD_GOTO),
+        MenuRow("Go to Field...", CMD_STRUCTURE),
+        MenuRow(),
+        MenuRow("Skip Forward", CMD_SKIP_NEXT),
+        MenuRow("Skip Back", CMD_SKIP_PREV),
+        MenuRow("Select Run Forward", CMD_SKIP_SEL_NEXT),
+        MenuRow("Select Run Back", CMD_SKIP_SEL_PREV),
+        MenuRow("Select Range...", CMD_SELECT_RANGE),
+    ]),
+    MenuDef("&Bookmarks", [
+        MenuRow("Toggle Bookmark", CMD_MARK),
+        MenuRow("Name Bookmark...", CMD_MARK_NAME),
+        MenuRow("Next Bookmark", CMD_MARK_NEXT),
+        MenuRow("Previous Bookmark", CMD_MARK_PREV),
+        MenuRow(),
+        MenuRow("List Bookmarks...", CMD_MARK_LIST),
+        MenuRow("Clear Bookmarks", CMD_MARK_CLEAR),
+        MenuRow(),
+        MenuRow("Load Bookmarks...", CMD_MARK_LOAD),
+        MenuRow("Save Bookmarks...", CMD_MARK_SAVE),
+    ]),
+    MenuDef("&View", [
+        MenuRow("Inspect Bytes...", CMD_INSPECT),
+        MenuRow("Big Endian", CMD_ENDIAN),
+        MenuRow("Columns...", CMD_COLUMNS),
+        MenuRow("Character Set...", CMD_CHARSET),
+        MenuRow("Offset Format...", CMD_ADDRESS),
+        MenuRow(),
+        MenuRow("Minimap", CMD_MINIMAP),
+        MenuRow("Breadcrumbs", CMD_CRUMBS),
+        MenuRow("Field Tooltips", CMD_FIELD_TIPS),
+        MenuRow(),
+        MenuRow("Zoom In", CMD_ZOOM_IN),
+        MenuRow("Zoom Out", CMD_ZOOM_OUT),
+        MenuRow("Reset Zoom", CMD_ZOOM_RESET),
+    ]),
+    MenuDef("&Help", [
+        MenuRow("Keyboard Shortcuts...", CMD_KEYS),
+        MenuRow(),
+        MenuRow("About", CMD_ABOUT),
+    ]),
+];
+
+/// Whether command `id` toggles a setting, `on` its state.
+public bool ui_menu_toggle(int id, out bool on)
+{
+    switch (id)
+    {
+    case CMD_READONLY:  on = focusedDoc.restricted;                 return true;
+    case CMD_ENDIAN:    on = focusedDoc.endian == Endian.bigEndian; return true;
+    case CMD_MINIMAP:   on = prefs.minimap;                         return true;
+    case CMD_CRUMBS:    on = prefs.crumbs;                          return true;
+    case CMD_FIELD_TIPS: on = prefs.fieldTips;                      return true;
+    default:            return false;
+    }
+}
 
 /// '?' sheet head: omnibar prefixes, from the omnibar's enums so they can't
 /// drift.
@@ -2891,33 +2838,30 @@ const(OmniItem)[] ui_omni_items()
         // matched either way. Row ids index omniTabs (pane + tab).
         size_t at;
         bool split = ui_pane_count() > 1;
-        foreach (Column* c; columns)
+        foreach (Pane* p; panes)
         {
-            foreach (Pane* p; c.panes)
+            foreach (size_t ti, View* v; p.views)
             {
-                foreach (size_t ti, View* v; p.views)
+                if (at >= omniTabs.length)
+                    omniTabs.length = at + 16;
+                omniTabs[at] = OmniTab(p, ti);
+
+                string path = v.doc.path.length ? v.doc.path : "not saved yet";
+                string detail = path;
+                if (split)
                 {
-                    if (at >= omniTabs.length)
-                        omniTabs.length = at + 16;
-                    omniTabs[at] = OmniTab(p, ti);
-
-                    string path = v.doc.path.length ? v.doc.path : "not saved yet";
-                    string detail = path;
-                    if (split)
-                    {
-                        char[32] where = void;
-                        size_t used = sformat(where, "pane %s",
-                            ui_ordinal(ui_pane_index(p) + 1)).length;
-                        // Mark the current tab.
-                        if (p is focused && ti == p.current)
-                            used += sformat(where[used .. $], "  here").length;
-                        detail = ui_row_text(where[0 .. used]);
-                    }
-
-                    put(v.doc.title, detail, cast(int) at,
-                        v.doc.editor && v.doc.editor.edited(), false, path);
-                    ++at;
+                    char[32] where = void;
+                    size_t used = sformat(where, "pane %s",
+                        ui_ordinal(ui_pane_index(p) + 1)).length;
+                    // Mark the current tab.
+                    if (p is focused && ti == p.current)
+                        used += sformat(where[used .. $], "  here").length;
+                    detail = ui_row_text(where[0 .. used]);
                 }
+
+                put(v.doc.title, detail, cast(int) at,
+                    v.doc.editor && v.doc.editor.edited(), false, path);
+                ++at;
             }
         }
         break;
@@ -3118,9 +3062,8 @@ void ui_struct_preview(OmniMode mode)
     if (id < 0 || id >= spans.length || spans[id].length <= 0)
         return;
 
-    mu_Rect box = omni_rect(omni);
     ui_select_range(focusedView, cast(size_t) spans[id].at, cast(size_t) spans[id].length);
-    hex_center(focusedView.hex, cast(size_t) spans[id].at, box.y + box.h);
+    hex_center(focusedView.hex, cast(size_t) spans[id].at, omniBottom);
     preview.setCursor = focusedView.hex.cursor;
     preview.setAnchor = focusedView.hex.anchor;
 }
@@ -3411,9 +3354,15 @@ public void ui_toggle_crumbs()
     prefs.crumbs = prefs.crumbs == false;
     cast(void) prefs_save();
 }
+/// Ditto.
+public void ui_toggle_field_tips()
+{
+    prefs.fieldTips = prefs.fieldTips == false;
+    cast(void) prefs_save();
+}
 
 /// Font settings wait for the next frame start, see ui_fonts.
-private __gshared bool fontsPending, fontsSave;
+__gshared bool fontsPending, fontsSave;
 
 /// Apply prefs.font and prefs.monofont at the next frame start, then save
 /// them if `save`. A saved font that fails to open is put back.
@@ -3427,15 +3376,13 @@ public void ui_fonts(bool save)
 /// Font picker for the UI (`mono` false) or hex panel font.
 public void ui_font_dialog(bool mono)
 {
-    static immutable SDL_DialogFileFilter[1] filter = [
-        SDL_DialogFileFilter("Fonts", "ttf;otf;ttc"),
-    ];
+    static immutable PickFilter[1] filter = [ PickFilter("Fonts", "ttf;otf;ttc") ];
     pendingPick = mono ? Pick.monofont : Pick.font;
     ui_file_dialog(&ui_on_file_picked, false, filter);
 }
 
 /// Open the pending font settings, see ui_fonts.
-private void ui_fonts_apply()
+void ui_fonts_apply()
 {
     if (fontsPending == false)
         return;
@@ -3445,12 +3392,12 @@ private void ui_fonts_apply()
     foreach (size_t i, string* spec; specs)
     {
         bool mono = i == 1;
-        if (render_set_font(mono, *spec))
+        if (host_set_font(mono, *spec))
             continue;
         ui_status("%s font not found: %s", mono ? "hex" : "UI", *spec);
         // Keep the file's value at startup: the font may come back.
         if (fontsSave)
-            *spec = render_font_spec(mono);
+            *spec = host_font_spec(mono);
     }
 
     if (fontsSave)
@@ -3459,13 +3406,13 @@ private void ui_fonts_apply()
 }
 
 /// OS in dark mode as of the last ui_theme_apply. Unknown counts as dark.
-private __gshared bool systemDark = true;
+__gshared bool systemDark = true;
 
 /// Use the theme .vddhxrc picks: `theme`, or under `auto` `theme-dark` or
 /// `theme-light` by the OS mode. Call on load and when either changes.
 public void ui_theme_apply()
 {
-    systemDark = SDL_GetSystemTheme() != SDL_SYSTEM_THEME_LIGHT;
+    systemDark = host_dark();
     string name = prefs_theme_name(prefs, systemDark);
     if (theme_use(name) == false)
         logWarn("theme %s could not be read", name);
@@ -3478,7 +3425,7 @@ public bool ui_system_dark()
 }
 
 /// Session zoom in points, on top of the saved text size.
-private __gshared int zoom;
+__gshared int zoom;
 
 /// Grow (1) or shrink (-1) the text a point for this session, or go back to
 /// the saved size (0). Also applies a changed saved size.
@@ -3488,7 +3435,7 @@ public void ui_zoom(int step)
     if (pt < FONT_SIZE_MIN) pt = FONT_SIZE_MIN;
     if (pt > FONT_SIZE_MAX) pt = FONT_SIZE_MAX;
     zoom = pt - prefs.fontsize;
-    render_set_size(pt);
+    host_set_size(pt);
     if (step)
         ui_status("text size %d pt", pt);
 }
@@ -3582,17 +3529,15 @@ string ui_columns_name(int cols)
     return ui_row_text(sformat(buf, "%d", cols));
 }
 
-/// Width text for the menu's shortcut column. Own buffer (the arena is reset
-/// each frame), NUL-terminated for ddui.
-const(char)* ui_columns_label()
+/// Width text for the menu's shortcut column. Own buffer, since the arena is
+/// reset each frame.
+const(char)[] ui_columns_label()
 {
     if (focusedView.hex.autoColumns)
         return "auto";
 
     __gshared char[8] buf;
-    size_t n = sformat(buf[0 .. $ - 1], "%d", focusedView.hex.columns).length;
-    buf[n] = 0;
-    return buf.ptr;
+    return sformat(buf, "%d", focusedView.hex.columns);
 }
 
 /// Parse a columns prompt answer: a decimal count, or ddhx's auto keywords.
@@ -3914,12 +3859,8 @@ void ui_omni_accept(OmniMode mode, int id, bool transfer = false)
         const(char)[] value = ui_inspect_value(id, ui_inspect_bytes(raw), buf);
         if (value.length && id >= 0)
         {
-            char[80] clip = void;
-            size_t n = sformat(clip, "%s\0", value).length;
-            if (SDL_SetClipboardText(clip.ptr))
+            if (host_copy(value))
                 ui_status("copied %s", ui_inspect_row(id).label);
-            else
-                logError("copy failed: %s", SDL_GetError().fromStringz);
         }
         focusedView.hex.takeFocus = true;
         break;
@@ -4788,7 +4729,7 @@ void ui_address_rows(scope void delegate(string, string, int, bool, bool, string
     }
 }
 
-/// Short name of `base`, as in ddhx's `address`. A literal, so NUL-terminated.
+/// Short name of `base`, as in ddhx's `address`.
 string ui_address_label(HexBase base)
 {
     final switch (base)
@@ -5506,6 +5447,131 @@ void ui_caret(int id)
     hex_move(focusedView.hex, m, id >= CMD_SELECT_LEFT);
 }
 
+/// Bring view `v` up to date before drawing it: prefs, theme colors, charset,
+/// locks, sizes.
+public void ui_view_prepare(View* v)
+{
+    v.hex.minimap = prefs.minimap;
+    v.hex.colors = theme_hex();
+    v.hex.colorStamp = theme_stamp();
+
+    // Charset is per document; rebind each frame so moved tabs follow.
+    v.hex.textFn    = &ui_charset_text;
+    v.hex.textUser  = cast(void*) v.doc;
+    v.hex.textLabel = v.doc.charset.id;
+
+    // Other views of a busy document stay readable; only the waiting view is
+    // locked (its caret is about to move).
+    v.hex.readOnly = ui_busy(v.doc) || v.doc.restricted;
+    v.hex.locked   = ui_locked(v);
+    if (ui_fixed(v.doc))
+        v.hex.insertMode = false; // fixed size
+
+    // The editor's size is authoritative across frames and panes.
+    if (v.doc.editor)
+        v.hex.dataSize = v.doc.editor.size();
+
+    // For the reporting side: peer size (changed vs added) and drop the peer
+    // block, so edits in either pane show. The other side never reads the peer.
+    if (diff_reports(v))
+    {
+        IDocumentEditor peer = diff_peer(v).doc.editor;
+        v.peerSize = peer ? peer.size() : 0;
+        v.peerLen  = 0;
+    }
+}
+
+/// Status bar text into `buf`: the status message if any (`message` set),
+/// else the caret readout, empty on the settings tab.
+public const(char)[] ui_status_line(char[] buf, out bool message)
+{
+    if (statusLen)
+    {
+        message = true;
+        return statusText[0 .. statusLen];
+    }
+    if (ui_on_settings()) // no caret
+        return null;
+
+    size_t selLen = hex_total(focusedView.hex) ?
+        hex_sel_high(focusedView.hex) - hex_sel_low(focusedView.hex) + 1 : 0;
+    // Bookmark name at the caret; shown only here.
+    ptrdiff_t mark = bookmark_find(focusedDoc.marks, cast(long) focusedView.hex.cursor);
+    char[64] markbuf = void;
+    const(char)[] marked = mark >= 0 && focusedDoc.marks[mark].name.length ?
+        sformat(markbuf, "  [%s]", ui_clip(focusedDoc.marks[mark].name, 40)) : "";
+
+    // Selection length, only when more than one byte.
+    char[32] selbuf = void;
+    const(char)[] selected = selLen > 1 ?
+        sformat(selbuf, "  (%u selected)", selLen) : "";
+
+    // Same base as the offset column.
+    static immutable string[3] OFFSET_SPECS = [ "%08x", "%08d", "%08o" ];
+    char[24] offbuf = void;
+    const(char)[] offset = sformat(offbuf, OFFSET_SPECS[focusedView.hex.offsetBase],
+        focusedView.hex.cursor);
+
+    return sformat(buf, "offset %s  %s  %s%s%s",
+        offset, focusedView.hex.insertMode ? "INS" : "OVR",
+        focusedDoc.endian == Endian.bigEndian ? "BE" : "LE", selected, marked);
+}
+
+/// Run bound command `id`. Omnibar keys toggle the box, and none of these take
+/// the focus from it.
+public void ui_run(int id)
+{
+    switch (id)
+    {
+    case CMD_GOTO:       ui_omni_toggle(OMNI_ADDRESS); return;
+    case CMD_FIND:       ui_omni_toggle(OMNI_FIND);    return;
+    case CMD_FIND_BACK:  ui_find_back_toggle();        return;
+    case CMD_INSPECT:    ui_omni_toggle(OMNI_INSPECT); return;
+    case CMD_ZOOM_IN:    ui_zoom(1);                   return;
+    case CMD_ZOOM_OUT:   ui_zoom(-1);                  return;
+    case CMD_ZOOM_RESET: ui_zoom(0);                   return;
+    default:             ui_omni_run(id);
+    }
+}
+
+/// Model work between frames: job results, dialog answers, elevation. At the
+/// start of every frame, before drawing.
+public void ui_pump()
+{
+    worker_pump();
+
+    // File chosen in the Open dialog.
+    if (atomicLoad(pendingReady))
+    {
+        atomicStore(pendingReady, false);
+        string picked = pendingPath.ptr.fromStringz.idup;
+        Pick pick = pendingPick;
+        pendingPick = Pick.open;
+        final switch (pick)
+        {
+        case Pick.open:      cast(void) ui_open(picked); break;
+        case Pick.compare:   ui_compare_with(picked); break;
+        case Pick.marksLoad: ui_marks_load(picked); break;
+        case Pick.marksSave: ui_marks_save(picked); break;
+        case Pick.replaceFile: ui_file_write(picked, false); break;
+        case Pick.insertFile:  ui_file_write(picked, true); break;
+        case Pick.font:      prefs.font = picked;     ui_fonts(true); break;
+        case Pick.monofont:  prefs.monofont = picked; ui_fonts(true); break;
+        }
+    }
+
+    Elevated answer;
+    if (elevate_poll(answer))
+        ui_elevated(answer);
+
+    // Save As destination.
+    if (atomicLoad(pendingSaveReady))
+    {
+        atomicStore(pendingSaveReady, false);
+        ui_save_pending(pendingSavePath.ptr.fromStringz.idup);
+    }
+}
+
 /// Run a '>' command or key binding. All are menu entry points, so they can't
 /// diverge.
 public void ui_omni_run(int id)
@@ -5523,6 +5589,7 @@ public void ui_omni_run(int id)
     case CMD_SAVE:      cast(void)ui_save();             break;
     case CMD_SAVE_AS:   ui_save_as();          break;
     case CMD_CLOSE_TAB: ui_close_current_tab(); break;
+    case CMD_CLOSE_OTHERS: ui_close_other_tabs(); break;
     case CMD_UNDO:      ui_undo(false);        break;
     case CMD_REDO:      ui_undo(true);         break;
     case CMD_CUT:       ui_cut();              break;
@@ -5535,6 +5602,7 @@ public void ui_omni_run(int id)
     case CMD_ZOOM_RESET: ui_zoom(0);           break;
     case CMD_MINIMAP:   ui_toggle_minimap();   break;
     case CMD_CRUMBS:    ui_toggle_crumbs();    break;
+    case CMD_FIELD_TIPS: ui_toggle_field_tips(); break;
     case CMD_ENDIAN:    ui_endian_toggle();    break;
     case CMD_FIND_NEXT: ui_find_repeat(false); break;
     case CMD_FIND_PREV: ui_find_repeat(true);  break;
@@ -5585,12 +5653,11 @@ public void ui_omni_run(int id)
         ui_caret(id);
         return;
     case CMD_SETTINGS:  ui_settings_open();    break;
-    case CMD_ABOUT:     about_open();          break;
+    case CMD_ABOUT:
+        host_about();
+        return; // the dialog keeps the focus
     case CMD_QUIT:
-        // Via SDL's queue, for the unsaved-changes check.
-        SDL_Event quit; // .init zeroes the union
-        quit.type = SDL_EVENT_QUIT;
-        SDL_PushEvent(&quit);
+        host_quit();
         return;
     default:
         return;
@@ -5598,310 +5665,6 @@ public void ui_omni_run(int id)
     focusedView.hex.takeFocus = true; // back to the bytes
 }
 
-/// Whether something animates and the loop must keep drawing.
-public bool ui_animating()
-{
-    return elite_animating() || ui_tip_pending() || hex_edge_scrolling() || hex_map_building();
-}
-
-/// Build one UI frame, between mu_begin and mu_end.
-public void ui_frame(mu_Context* ctx, int width, int height)
-{
-    winW = width;
-    winH = height;
-    ui_style(ctx);
-    if (redrawWanted)
-    {
-        redrawWanted = false;
-        mu_invalidate(ctx);
-    }
-
-    // Menubar flush with the window edges: zero padding across
-    // mu_begin_window_ex (it fixes the body inset), restore after.
-    int padding = ctx.style.padding;
-    ctx.style.padding = 0;
-
-    // Before any draw command: queued text holds the face.
-    ui_fonts_apply();
-    ctx.style.font = render_font_ui();
-
-    // ddui only clamps vertical scroll; pin x.
-    mu_get_container(ctx, "vddhx").scroll.x = 0;
-
-    int opened = mu_begin_window_ex(ctx, "vddhx",
-        mu_Rect(0, 0, width, height),
-        MU_OPT_NOTITLE | MU_OPT_NORESIZE | MU_OPT_NOCLOSE);
-
-    ctx.style.padding = padding;
-
-    if (opened)
-    {
-        // Fill the client area.
-        mu_Container* win = mu_get_current_container(ctx);
-        win.rect = mu_Rect(0, 0, width, height);
-
-        // No row gaps: ddui paints them in the window color, striping the chrome.
-        // Restored after so the About dialog keeps default spacing.
-        int spacing = ctx.style.spacing;
-        ctx.style.spacing = 0;
-        scope(exit) ctx.style.spacing = spacing;
-
-        // Before the panes so job results show this frame.
-        worker_pump();
-
-        // File chosen in the Open dialog.
-        if (atomicLoad(pendingReady))
-        {
-            atomicStore(pendingReady, false);
-            string picked = pendingPath.ptr.fromStringz.idup;
-            Pick pick = pendingPick;
-            pendingPick = Pick.open;
-            final switch (pick)
-            {
-            case Pick.open:      cast(void) ui_open(picked); break;
-            case Pick.compare:   ui_compare_with(picked); break;
-            case Pick.marksLoad: ui_marks_load(picked); break;
-            case Pick.marksSave: ui_marks_save(picked); break;
-            case Pick.replaceFile: ui_file_write(picked, false); break;
-            case Pick.insertFile:  ui_file_write(picked, true); break;
-            case Pick.font:      prefs.font = picked;     ui_fonts(true); break;
-            case Pick.monofont:  prefs.monofont = picked; ui_fonts(true); break;
-            }
-        }
-
-        Elevated answer;
-        if (elevate_poll(answer))
-            ui_elevated(answer);
-
-        // Save As destination.
-        if (atomicLoad(pendingSaveReady))
-        {
-            atomicStore(pendingSaveReady, false);
-            ui_save_pending(pendingSavePath.ptr.fromStringz.idup);
-        }
-
-        // Omnibar and menus are exclusive overlays (ddui raises open menus every
-        // frame). The most recently opened wins; checked on both sides of the bar
-        // since this frame's click opens menus.
-        if (omni_shown(omni) && omniWasShown == false)
-            ctx.menu_stack_len = 0;
-
-        ui_menubar(ctx);
-
-        if (ctx.menu_stack_len > 0 && omni_shown(omni))
-            ui_omni_close();
-        omniWasShown = omni_shown(omni);
-
-        // Panes fill the window above the status bar.
-        int statusH = ctx.text_height(ctx.style.font) + 6;
-        ui_panes(ctx, statusH);
-
-        // Status bar: only what isn't shown elsewhere (document and dirty state: title
-        // and tab; pane: strip number; tab: strip; structure: breadcrumbs). Keep it
-        // short so it stays readable in narrow windows.
-        //
-        // Fixed-width fields first (offset, entry mode, byte order) so they stay put.
-        static immutable int[1] srow = [ -1 ];
-        mu_layout_row(ctx, 1, srow.ptr, statusH);
-        mu_Rect sr = mu_layout_next(ctx);
-        mu_draw_rect(ctx, sr, theme_bg(Scheme.ui_status));
-
-        int th = ctx.text_height(ctx.style.font);
-        int ty = sr.y + (sr.h - th) / 2;
-
-        if (statusLen)
-        {
-            mu_draw_text(ctx, ctx.style.font, cast(string) statusText[0 .. statusLen],
-                mu_Vec2(sr.x + 4, ty), theme_fg(Scheme.ui_status_message));
-        }
-        else if (ui_on_settings() == false) // no caret
-        {
-            size_t selLen = hex_total(focusedView.hex) ?
-                hex_sel_high(focusedView.hex) - hex_sel_low(focusedView.hex) + 1 : 0;
-            // Bookmark name at the caret; shown only here.
-            ptrdiff_t mark = bookmark_find(focusedDoc.marks, cast(long) focusedView.hex.cursor);
-            char[64] markbuf = void;
-            const(char)[] marked = mark >= 0 && focusedDoc.marks[mark].name.length ?
-                sformat(markbuf, "  [%s]", ui_clip(focusedDoc.marks[mark].name, 40)) : "";
-
-            // Selection length, only when more than one byte.
-            char[32] selbuf = void;
-            const(char)[] selected = selLen > 1 ?
-                sformat(selbuf, "  (%u selected)", selLen) : "";
-
-            // Same base as the offset column.
-            static immutable string[3] OFFSET_SPECS = [ "%08x", "%08d", "%08o" ];
-            char[24] offbuf = void;
-            const(char)[] offset = sformat(offbuf, OFFSET_SPECS[focusedView.hex.offsetBase],
-                focusedView.hex.cursor);
-
-            char[256] statusbuf = void;
-            char[] status = sformat(statusbuf, "offset %s  %s  %s%s%s",
-                offset, focusedView.hex.insertMode ? "INS" : "OVR",
-                focusedDoc.endian == Endian.bigEndian ? "BE" : "LE", selected, marked);
-            mu_draw_text(ctx, ctx.style.font, cast(string) status,
-                mu_Vec2(sr.x + 4, ty), theme_fg(Scheme.ui_status));
-        }
-
-        // Last, so the title matches this frame's edits.
-        ui_window_title();
-
-        mu_end_window(ctx);
-    }
-
-    // Floats over the main window.
-    about_frame(ctx, width, height);
-
-    // Easter egg, over About.
-    elite_frame(ctx, width, height);
-
-    // Omnibar last, on top. Mode read before the box runs so accept acts on the
-    // list that was shown.
-    OmniMode mode = omni_mode(omni);
-    int chosen;
-    const(OmniItem)[] rows = ui_omni_active() ? ui_omni_items() : null;
-    omni_tag(omni, mode == OmniMode.find ? FIND_TAG[findGoal] : null);
-    omni.colors = theme_omni();
-    final switch (omni_frame(ctx, omni, rows, width, height, chosen))
-    {
-    case OmniAction.none:     ui_struct_preview(mode);
-                              ui_setting_preview(mode);           break;
-    // Complete keeps the box open; the '#' preview continues.
-    case OmniAction.complete: cast(void) ui_omni_complete(mode, chosen);
-                              ui_struct_preview(mode);
-                              ui_setting_preview(mode);           break;
-    // Accept commits the preview; ui_omni_accept handles non-preview routes.
-    case OmniAction.accept:   ui_preview_drop(); ui_setting_drop();
-                              ui_omni_accept(mode, chosen);       break;
-    case OmniAction.transfer: ui_preview_drop(); ui_setting_drop();
-                              ui_omni_accept(mode, chosen, true); break;
-    case OmniAction.dismiss:  ui_preview_restore(); ui_setting_restore();
-                              focusedView.hex.takeFocus = true;          break;
-    }
-}
-
-/// Tab strip action, applied after all panes draw: a close can remove a pane
-/// mid-loop.
-struct TabRequest
-{
-    Pane* pane;
-    TabAction action;
-    int index;
-    int target;
-}
-
-/// Tab dragged out of its strip: source pane, item, pointer rect. Drawn after
-/// all panes, unclipped.
-struct TabGhost
-{
-    Pane* pane; // null when no drag
-    int index;
-    mu_Rect rect;
-}
-
-/// Lay out and draw the grid: columns by weight with splitters, then panes per
-/// column. Fills the window except `statusH` at the bottom.
-void ui_panes(mu_Context* ctx, int statusH)
-{
-    size_t n = columns.length;
-
-    // One full row, then columns placed manually: ddui returns absolute rects
-    // without advancing layout.
-    static immutable int[1] full = [ -1 ];
-    mu_layout_row(ctx, 1, full.ptr, -(statusH + ctx.style.spacing + 1));
-    mu_Rect grid = mu_layout_next(ctx);
-
-    int bars  = cast(int)(n - 1) * SPLIT_WIDTH;
-    int avail = mu_max(0, grid.w - bars);
-
-    if (colWeights.length < n) colWeights.length = n;
-    if (colSizes.length   < n) colSizes.length   = n;
-    foreach (size_t i, Column* c; columns)
-        colWeights[i] = c.weight;
-    split_layout(colWeights[0 .. n], avail, colSizes[0 .. n]);
-
-    TabRequest req = { action: TabAction.none };
-    TabGhost ghost;
-
-    int x = grid.x;
-    foreach (size_t i, Column* c; columns)
-    {
-        mu_Rect r = mu_Rect(x, grid.y, colSizes[i], grid.h);
-        x += r.w;
-
-        // Scope ids per column and pane so inner widgets can use constant names
-        // (separate scroll and splitter state). Hashes the pointer value, not the
-        // array slot, which moves.
-        mu_push_id(ctx, &c, (Column*).sizeof);
-        scope(exit) mu_pop_id(ctx);
-
-        ui_column(ctx, c, r, req, ghost);
-
-        // Splitters; new weights apply next frame.
-        if (i + 1 < n)
-        {
-            mu_Rect sr = mu_Rect(x, grid.y, SPLIT_WIDTH, grid.h);
-            x += SPLIT_WIDTH;
-            int dx = split_bar_x(ctx, "vbar", sr, theme_split());
-            if (dx && split_resize(colWeights[0 .. n], i, dx, avail, PANE_MIN))
-                foreach (size_t j, Column* q; columns)
-                    q.weight = colWeights[j];
-        }
-    }
-
-    // Focus outline after all panes (painted on top). Only with several panes.
-    if (ui_pane_count() > 1 && ui_pane_index(focused) >= 0)
-        ui_outline(ctx, focused.rect,
-            theme_alpha(theme_fg(Scheme.ui_accent), FOCUS_EDGE_ALPHA), FOCUS_EDGE_W);
-
-    // Drop target highlight, after the loop so it paints over the panel. Validate
-    // the pane: it may have closed during the drag.
-    if (dropPane && ui_pane_index(dropPane) >= 0)
-        ui_mark_pane(ctx, dropPane.rect);
-
-    // Tab drag: target highlight, then the tab on top, unclipped.
-    if (ghost.pane)
-    {
-        Pane* src = ghost.pane;
-        SplitZone zone;
-        Pane* onto = ui_drop_target(ctx, zone);
-        // Back over its own pane cancels, unless on an edge with other tabs (split).
-        if (onto && (onto !is src ||
-                    (zone != SplitZone.center && src.views.length > 1)))
-            ui_mark_pane(ctx, ui_drop_rect(onto, zone));
-        if (ghost.index >= 0 && ghost.index < src.items.length)
-            tab_ghost(ctx, src.tabs, src.items[ghost.index], ghost.rect);
-    }
-
-    // No strip reported a hover: clear.
-    if (tip.seen == false)
-        tip = TabTip.init;
-    tip.seen = false;
-    ui_tip(ctx);
-
-    // Byte hover is read from the panels, not reported.
-    ui_span_tip(ctx);
-
-    // Sync diff scroll now that panes have drawn, before the grid changes.
-    ui_sync_diffs();
-
-    // Apply the strip request now that loops are done.
-    switch (req.action)
-    {
-    case TabAction.select: ui_select_tab_in(req.pane, req.index); break;
-    case TabAction.close:  ui_close_tab_in(req.pane, req.index);  break;
-    case TabAction.add:    focused = req.pane; ui_new_tab();      break;
-    case TabAction.move:   ui_move_tab(req.pane, req.index, req.target); break;
-    // Released outside its strip: join or split the pane under the pointer.
-    // Over nothing (splitter, status bar): canceled.
-    case TabAction.detach:
-        SplitZone zone;
-        Pane* onto = ui_drop_target(ctx, zone);
-        ui_split_into(req.pane, req.index, onto, zone);
-        break;
-    default:
-    }
-}
 
 /// Keep both sides of each diff at the same offset. The leader is whichever
 /// moved since last draw (compared to topSeen; scrolling has no hook).
@@ -5911,315 +5674,33 @@ void ui_panes(mu_Context* ctx, int statusH)
 /// draw. Only one side can move per frame.
 void ui_sync_diffs()
 {
-    foreach (Column* c; columns)
+    foreach (Pane* p; panes)
     {
-        foreach (Pane* p; c.panes)
+        View* v = p.views[p.current];
+        if (v.diff is null)
+            continue;
+
+        long top = hex_top_offset(v.hex);
+        bool forced = v.topForced;
+        v.topForced = false;
+
+        if (top == v.topSeen)
+            continue; // didn't move
+
+        // Clamped at its end (shorter file): not a lead, else it would drag the
+        // longer pane back every frame.
+        if (forced && top < v.topSeen)
         {
-            View* v = p.views[p.current];
-            if (v.diff is null)
-                continue;
-
-            long top = hex_top_offset(v.hex);
-            bool forced = v.topForced;
-            v.topForced = false;
-
-            if (top == v.topSeen)
-                continue; // didn't move
-
-            // Clamped at its end (shorter file): not a lead, else it would drag the
-            // longer pane back every frame.
-            if (forced && top < v.topSeen)
-            {
-                v.topSeen = top;
-                continue;
-            }
-
-            View* peer = diff_peer(v);
-            hex_set_top_offset(peer.hex, top);
-            peer.topSeen  = top;
-            peer.topForced = true;
             v.topSeen = top;
-        }
-    }
-}
-
-/// Lay out and draw a column's panes; same as ui_panes on the other axis.
-void ui_column(mu_Context* ctx, Column* c, mu_Rect r, ref TabRequest req,
-    ref TabGhost ghost)
-{
-    size_t n = c.panes.length;
-
-    int bars  = cast(int)(n - 1) * SPLIT_WIDTH;
-    int avail = mu_max(0, r.h - bars);
-
-    if (paneWeights.length < n) paneWeights.length = n;
-    if (paneSizes.length   < n) paneSizes.length   = n;
-    foreach (size_t i, Pane* p; c.panes)
-        paneWeights[i] = p.weight;
-    split_layout(paneWeights[0 .. n], avail, paneSizes[0 .. n]);
-
-    c.rect = r; // see Column.rect
-
-    int y = r.y;
-    foreach (size_t i, Pane* p; c.panes)
-    {
-        mu_Rect pr = mu_Rect(r.x, y, r.w, paneSizes[i]);
-        y += pr.h;
-        p.rect = pr; // see Pane.rect
-
-        // Clicking a pane focuses it for menus, omnibar and chords (alongside ddui's
-        // own focus).
-        if (ctx.mouse_pressed == MU_MOUSE_LEFT && mu_mouse_over(ctx, pr))
-            focused = p;
-
-        mu_push_id(ctx, &p, (Pane*).sizeof); // see ui_panes
-        scope(exit) mu_pop_id(ctx);
-
-        mu_layout_set_next(ctx, pr, 0);
-        mu_layout_begin_column(ctx);
-        ui_pane(ctx, p, req);
-        mu_layout_end_column(ctx);
-
-        mu_Rect out_;
-        int outTab;
-        if (tab_drag_out(p.tabs, out_, outTab))
-            ghost = TabGhost(p, outTab, out_);
-
-        if (i + 1 < n)
-        {
-            mu_Rect sr = mu_Rect(r.x, y, r.w, SPLIT_WIDTH);
-            y += SPLIT_WIDTH;
-            int dy = split_bar_y(ctx, "hbar", sr, theme_split());
-            if (dy && split_resize(paneWeights[0 .. n], i, dy, avail, PANE_MIN_H))
-                foreach (size_t j, Pane* q; c.panes)
-                    q.weight = paneWeights[j];
-        }
-    }
-}
-
-/// Drop target highlight (wash and edge), for file and tab drops.
-void ui_mark_pane(mu_Context* ctx, mu_Rect r)
-{
-    mu_Color accent = theme_fg(Scheme.ui_accent);
-    mu_draw_rect(ctx, r, theme_alpha(accent, DROP_WASH_ALPHA));
-    ui_outline(ctx, r, accent, DROP_EDGE_W);
-}
-
-/// Whether a tooltip delay is pending. Public since the loop sleeps when idle
-/// and nothing would wake it when the delay ends.
-public bool ui_tip_pending()
-{
-    MonoTime now = MonoTime.currTime;
-    if (tip.pane !is null && now - tip.since < TIP_DELAY)
-        return true;
-    return spanTip.view !is null && now - spanTip.since < TIP_DELAY;
-}
-
-/// Tab tooltip: full path after the hover delay. Drawn from ui_panes after all
-/// panes, unclipped.
-void ui_tip(mu_Context* ctx)
-{
-    if (tip.pane is null || ui_tip_pending())
-        return;
-    // The grid may have changed since the hover was reported.
-    if (ui_pane_index(tip.pane) < 0 || tip.index >= tip.pane.views.length)
-        return;
-
-    Document* d = tip.pane.views[tip.index].doc;
-    string full = d.path.length ? d.path : "not saved yet";
-
-    mu_Font font = ctx.style.font;
-    int th = ctx.text_height(font);
-    // Elide to the window width.
-    char[512] scratch = void;
-    string text = ui_elide(ctx, full, winW - TIP_PAD * 2 - TIP_MARGIN * 2, scratch);
-    if (text.length == 0)
-        return;
-
-    int tw = ctx.text_width(font, text.ptr, cast(int) text.length);
-    mu_Rect r = mu_Rect(tip.rect.x, tip.rect.y + tip.rect.h + TIP_DROP,
-        tw + TIP_PAD * 2, th + TIP_PAD * 2);
-
-    // Clamp inside the window (right-edge tabs, bottom panes).
-    r.x = mu_clamp(r.x, TIP_MARGIN, mu_max(TIP_MARGIN, winW - TIP_MARGIN - r.w));
-    if (r.y + r.h > winH - TIP_MARGIN)
-        r.y = tip.rect.y - TIP_DROP - r.h;
-
-    mu_draw_rect(ctx, r, theme_bg(Scheme.ui_tooltip));
-    ui_outline(ctx, r, theme_fg(Scheme.ui_tooltip_border), 1);
-    mu_draw_text(ctx, font, text, mu_Vec2(r.x + TIP_PAD, r.y + TIP_PAD),
-        theme_fg(Scheme.ui_tooltip));
-}
-
-/// Field tooltip: structure name of the byte under the pointer after the hover
-/// delay. Found via the panels (see SpanTip); only with a structure. Moving to
-/// another byte restarts the delay instead of following live.
-void ui_span_tip(mu_Context* ctx)
-{
-    // Front views only: background views keep a stale hoverByte.
-    View* over;
-    foreach (Column* c; columns)
-        foreach (Pane* p; c.panes)
-        {
-            if (p.current >= p.views.length)
-                continue;
-            View* v = p.views[p.current];
-            if (v.hex.hoverByte >= 0)
-                over = v;
+            continue;
         }
 
-    if (over is null)
-    {
-        spanTip = SpanTip.init;
-        return;
+        View* peer = diff_peer(v);
+        hex_set_top_offset(peer.hex, top);
+        peer.topSeen  = top;
+        peer.topForced = true;
+        v.topSeen = top;
     }
-
-    if (over !is spanTip.view || over.hex.hoverByte != spanTip.at)
-    {
-        spanTip.view  = over;
-        spanTip.at    = over.hex.hoverByte;
-        spanTip.since = MonoTime.currTime;
-        return;
-    }
-
-    if (MonoTime.currTime - spanTip.since < TIP_DELAY)
-        return;
-
-    char[64] pathbuf = void;
-    const(char)[] path = structureLabel(over.doc, spanTip.at, pathbuf);
-    if (path.length == 0)
-        return;
-
-    mu_Font font = ctx.style.font;
-    int th = ctx.text_height(font);
-    int tw = ctx.text_width(font, path.ptr, cast(int) path.length);
-
-    // Below-right of the pointer, clear of the cursor.
-    mu_Rect r = mu_Rect(ctx.mouse_pos.x + TIP_DROP, ctx.mouse_pos.y + th,
-        tw + TIP_PAD * 2, th + TIP_PAD * 2);
-    r.x = mu_clamp(r.x, TIP_MARGIN, mu_max(TIP_MARGIN, winW - TIP_MARGIN - r.w));
-    if (r.y + r.h > winH - TIP_MARGIN)
-        r.y = ctx.mouse_pos.y - TIP_DROP - r.h;
-
-    mu_draw_rect(ctx, r, theme_bg(Scheme.ui_tooltip));
-    ui_outline(ctx, r, theme_fg(Scheme.ui_tooltip_border), 1);
-    mu_draw_text(ctx, font, cast(string) path,
-        mu_Vec2(r.x + TIP_PAD, r.y + TIP_PAD), theme_fg(Scheme.ui_tooltip));
-}
-
-/// Rect outline, `w` px, drawn inside.
-void ui_outline(mu_Context* ctx, mu_Rect r, mu_Color c, int w)
-{
-    mu_draw_rect(ctx, mu_Rect(r.x, r.y, r.w, w), c);
-    mu_draw_rect(ctx, mu_Rect(r.x, r.y + r.h - w, r.w, w), c);
-    mu_draw_rect(ctx, mu_Rect(r.x, r.y, w, r.h), c);
-    mu_draw_rect(ctx, mu_Rect(r.x + r.w - w, r.y, w, r.h), c);
-}
-
-/// Draw a pane: tab strip, then the hex panel. One tab per view (two views of a
-/// file are two same-named tabs); items rebuilt per frame. Strip actions go to
-/// `req`; see TabRequest.
-void ui_pane(mu_Context* ctx, Pane* p, ref TabRequest req)
-{
-    if (p.items.length < p.views.length)
-        p.items.length = p.views.length;
-    foreach (size_t i, View* v; p.views)
-        p.items[i] = TabItem(v.doc.title, v.doc.editor && v.doc.editor.edited(),
-            cast(int) ui_view_count(v.doc), ui_job_progress(v),
-            v.doc.restricted && v.doc.settingsPage == false); // nothing to unlock
-
-    // Only the focused pane lights its accent.
-    p.tabs.unfocused = p !is focused;
-    // Active tab blends into the grid canvas.
-    p.tabs.content = theme_bg(Scheme.ui_canvas);
-    p.tabs.colors  = theme_tabs();
-
-    // Pane number for Ctrl+1..9, only with several panes.
-    p.tabs.badge = ui_pane_count() > 1 ? ui_ordinal(ui_pane_index(p) + 1) : null;
-
-    int at, target;
-    TabAction action = tab_bar(ctx, "tabs", p.tabs,
-        p.items[0 .. p.views.length], cast(int) p.current, at, target);
-    if (action != TabAction.none)
-        req = TabRequest(p, action, at, target);
-
-    int hoverAt;
-    mu_Rect hoverRect;
-    if (tab_hover(p.tabs, hoverAt, hoverRect))
-    {
-        // New tab restarts the delay; the same tab keeps counting.
-        if (tip.pane !is p || tip.index != hoverAt)
-        {
-            tip.pane  = p;
-            tip.index = hoverAt;
-            tip.since = MonoTime.currTime;
-        }
-        tip.rect = hoverRect;
-        tip.seen = true;
-    }
-
-    View* v = p.views[p.current];
-    if (v.doc.settingsPage)
-    {
-        settings_page(ctx);
-        return;
-    }
-
-    v.hex.minimap = prefs.minimap;
-    v.hex.colors = theme_hex();
-    v.hex.colorStamp = theme_stamp();
-
-    // Charset is per document; rebind each frame so moved tabs follow.
-    v.hex.textFn    = &ui_charset_text;
-    v.hex.textUser  = cast(void*) v.doc;
-    v.hex.textLabel = v.doc.charset.id;
-
-    // Other views of a busy document stay readable; only the waiting view is
-    // locked (its caret is about to move).
-    v.hex.readOnly = ui_busy(v.doc) || v.doc.restricted;
-    v.hex.locked   = ui_locked(v);
-    if (ui_fixed(v.doc))
-        v.hex.insertMode = false; // fixed size
-
-    // Breadcrumbs under the tabs, above the grid (like VS Code). Always shown,
-    // even unparsed, so the grid doesn't shift.
-    if (prefs.crumbs)
-        crumb_bar(ctx, cast(string) viewCrumbs(v), theme_bg(Scheme.ui_canvas), theme_crumbs());
-
-    // The editor's size is authoritative across frames and panes.
-    if (v.doc.editor)
-        v.hex.dataSize = v.doc.editor.size();
-
-    // For the reporting side: peer size (changed vs added) and drop the peer
-    // block, so edits in either pane show. The other side never reads the peer.
-    if (diff_reports(v))
-    {
-        IDocumentEditor peer = diff_peer(v).doc.editor;
-        v.peerSize = peer ? peer.size() : 0;
-        v.peerLen  = 0;
-    }
-
-    // Fills the column; the status bar is the window's. Constant name: ui_panes
-    // pushed the pane id. Returns MU_RES_CHANGE on selection change.
-    cast(void) hex_view(ctx, "hex", v.hex, render_font_mono(), 0);
-}
-
-/// Move tab `from` to `to`, shifting those in between (drag reorder).
-void ui_move_tab(Pane* p, size_t from, size_t to)
-{
-    if (p is null || from >= p.views.length || to >= p.views.length || from == to)
-        return;
-
-    View* moved = p.views[from];
-    if (from < to)
-        foreach (i; from .. to)
-            p.views[i] = p.views[i + 1];
-    else
-        foreach_reverse (i; to .. from)
-            p.views[i + 1] = p.views[i];
-    p.views[to] = moved;
-
-    p.current = tab_reindex(p.current, from, to);
 }
 
 /// Move view `index` from `src` to the end of `dst` and show it (drag between
@@ -6243,59 +5724,6 @@ void ui_move_view(Pane* src, size_t index, Pane* dst)
     focused = dst;
 }
 
-/// Ditto, into a new pane beside `dst` (drag to an edge). `zone` picks the
-/// side: above/below in the column, or a new column (around the whole column,
-/// like ui_split; previewed by ui_drop_rect). Works on its own pane; a pane's
-/// last tab can't split off.
-void ui_split_into(Pane* src, size_t index, Pane* dst, SplitZone zone)
-{
-    if (src is null || dst is null || index >= src.views.length)
-        return;
-    if (zone == SplitZone.center)
-    {
-        ui_move_view(src, index, dst);
-        return;
-    }
-    if (src is dst && src.views.length < 2)
-        return;
-
-    // Validate before moving anything.
-    size_t ci, pi;
-    if (ui_locate(dst, ci, pi) == false)
-        return;
-
-    Pane* p = newPane();
-    p.views ~= ui_take_view(src, index);
-    p.views[0].hex.takeFocus = true;
-
-    if (zone == SplitZone.up || zone == SplitZone.down)
-    {
-        // Half of `dst`, so the column total is unchanged.
-        Column* c = columns[ci];
-        p.weight = dst.weight / 2;
-        dst.weight -= p.weight;
-
-        size_t at = zone == SplitZone.up ? pi : pi + 1;
-        c.panes = c.panes[0 .. at] ~ p ~ c.panes[at .. $];
-    }
-    else
-    {
-        Column* c = new Column;
-        c.panes ~= p;
-        c.weight = columns[ci].weight / 2;
-        columns[ci].weight -= c.weight;
-
-        size_t at = zone == SplitZone.left ? ci : ci + 1;
-        columns = columns[0 .. at] ~ c ~ columns[at .. $];
-    }
-
-    // After insertion: indices were read before.
-    if (src.views.length == 0 && ui_pane_count() > 1)
-        ui_drop_pane(src);
-
-    focused = p;
-}
-
 /// Remove view `index` from `p`, keeping the front tab nearest its old
 /// position. May leave `p` empty; the caller handles it.
 View* ui_take_view(Pane* p, size_t index)
@@ -6309,205 +5737,9 @@ View* ui_take_view(Pane* p, size_t index)
     return v;
 }
 
-/// New index of tab `at` after moving `from` to `to`.
-size_t tab_reindex(size_t at, size_t from, size_t to)
-{
-    if (at == from)
-        return to;
-    if (from < to)
-        return at > from && at <= to ? at - 1 : at;
-    return at >= to && at < from ? at + 1 : at;
-}
-
-unittest
-{
-    // [A B C D], A to 2: B and C shift down, D unchanged.
-    assert(tab_reindex(0, 0, 2) == 2); // moved tab
-    assert(tab_reindex(1, 0, 2) == 0);
-    assert(tab_reindex(2, 0, 2) == 1);
-    assert(tab_reindex(3, 0, 2) == 3);
-
-    // [A B C D], D to 1: B and C shift up, A unchanged.
-    assert(tab_reindex(3, 3, 1) == 1);
-    assert(tab_reindex(1, 3, 1) == 2);
-    assert(tab_reindex(2, 3, 1) == 3);
-    assert(tab_reindex(0, 3, 1) == 0);
-
-    // Single-step swaps (slow drags).
-    assert(tab_reindex(0, 0, 1) == 1);
-    assert(tab_reindex(1, 0, 1) == 0);
-    assert(tab_reindex(2, 0, 1) == 2);
-
-    foreach (size_t i; 0 .. 4)
-        assert(tab_reindex(i, 2, 2) == i);
-}
-
-/// Menubar, using ddui's native menus.
-void ui_menubar(mu_Context* ctx)
-{
-    mu_begin_menubar(ctx);
-
-    // ddui computes item height and inset from style.padding per item, but bar
-    // width and popup margin at mu_begin_menu, so padding only around items
-    // loosens rows without changing the frame.
-    int basePadding = ctx.style.padding;
-    int itemPadding = basePadding + 4;
-
-    // Dropdown width is style.menu_width only; the stock 160px overlaps labels and
-    // shortcuts ("Save As..." / Ctrl+Shift+S). Measured over the command table,
-    // since all items come from it.
-    int itemWidth(const(char)* label, const(char)* shortcut)
-    {
-        // Padding each side plus a two-padding gap.
-        return ctx.text_width(ctx.style.font, label, -1) +
-               ctx.text_width(ctx.style.font, shortcut, -1) + itemPadding * 4;
-    }
-    int baseMenuWidth = ctx.style.menu_width;
-    int menuWidth = baseMenuWidth;
-    foreach (ref immutable Entry e; COMMANDS)
-        menuWidth = mu_max(menuWidth, itemWidth(e.label.ptr, bind_keys(e.id).ptr));
-    ctx.style.menu_width = menuWidth;
-    scope(exit) ctx.style.menu_width = baseMenuWidth;
-
-    if (mu_begin_menu(ctx, "File"))
-    {
-        ctx.style.padding = itemPadding;
-        // Ellipsis: opens a dialog first.
-        if (mu_menu_item_ex(ctx, "New Tab", bind_keys(CMD_NEW_TAB).ptr, 0, 0)) ui_new_tab();
-        if (mu_menu_item_ex(ctx, "Open...", bind_keys(CMD_OPEN).ptr, 0, 0)) ui_open_dialog();
-        if (mu_menu_item_ex(ctx, OPEN_DEVICE_LABEL.ptr, bind_keys(CMD_OPEN_DEVICE).ptr, 0, 0)) ui_open_device_prompt();
-        mu_menu_separator(ctx);
-        if (mu_menu_item_ex(ctx, "Compare With...", bind_keys(CMD_COMPARE).ptr, 0, 0)) ui_compare_dialog();
-        if (mu_menu_item_ex(ctx, "Stop Comparing", bind_keys(CMD_COMPARE_STOP).ptr, 0, 0)) ui_compare_stop();
-        if (mu_menu_item_ex(ctx, "Next Difference", bind_keys(CMD_DIFF_NEXT).ptr, 0, 0)) ui_diff_step(false);
-        if (mu_menu_item_ex(ctx, "Previous Difference", bind_keys(CMD_DIFF_PREV).ptr, 0, 0)) ui_diff_step(true);
-        mu_menu_separator(ctx);
-        if (mu_menu_item_ex(ctx, "Save", bind_keys(CMD_SAVE).ptr, 0, 0)) cast(void)ui_save();
-        if (mu_menu_item_ex(ctx, "Save As...", bind_keys(CMD_SAVE_AS).ptr, 0, 0)) ui_save_as();
-        if (mu_menu_item_ex(ctx, "Refresh", bind_keys(CMD_REFRESH).ptr, 0, 0)) ui_refresh();
-        if (mu_menu_item_ex(ctx, "Reload", bind_keys(CMD_RELOAD).ptr, 0, 0)) ui_reload();
-        mu_menu_separator(ctx);
-        if (mu_menu_item_ex(ctx, "Close Tab", bind_keys(CMD_CLOSE_TAB).ptr, 0, 0)) ui_close_current_tab();
-        // Via SDL's queue; main owns the loop flag.
-        if (mu_menu_item_ex(ctx, "Quit", bind_keys(CMD_QUIT).ptr, 0, 0))
-        {
-            SDL_Event quit; // .init zeroes the union
-            quit.type = SDL_EVENT_QUIT;
-            SDL_PushEvent(&quit);
-        }
-        ctx.style.padding = basePadding;
-        mu_end_menu(ctx);
-    }
-
-    if (mu_begin_menu(ctx, "Edit"))
-    {
-        ctx.style.padding = itemPadding;
-        if (mu_menu_item_ex(ctx, "Read-Only", focusedDoc.restricted ? "On" : "Off", 0, 0)) ui_toggle_readonly();
-        mu_menu_separator(ctx);
-        if (mu_menu_item_ex(ctx, "Undo", bind_keys(CMD_UNDO).ptr, 0, 0)) ui_undo(false);
-        if (mu_menu_item_ex(ctx, "Redo", bind_keys(CMD_REDO).ptr, 0, 0)) ui_undo(true);
-        mu_menu_separator(ctx);
-        if (mu_menu_item_ex(ctx, "Cut", bind_keys(CMD_CUT).ptr, 0, 0)) ui_cut();
-        if (mu_menu_item_ex(ctx, "Cut as Text", bind_keys(CMD_CUT_TEXT).ptr, 0, 0)) ui_cut_text();
-        if (mu_menu_item_ex(ctx, "Copy", bind_keys(CMD_COPY).ptr, 0, 0)) cast(void)ui_copy();
-        if (mu_menu_item_ex(ctx, "Copy as Text", bind_keys(CMD_COPY_TEXT).ptr, 0, 0)) cast(void)ui_copy_text();
-        if (mu_menu_item_ex(ctx, "Paste", bind_keys(CMD_PASTE).ptr, 0, 0)) ui_paste();
-        mu_menu_separator(ctx);
-        if (mu_menu_item_ex(ctx, "Settings", bind_keys(CMD_SETTINGS).ptr, 0, 0)) ui_settings_open();
-        ctx.style.padding = basePadding;
-        mu_end_menu(ctx);
-    }
-
-    // Omnibar-opening items get the ellipsis too (they prompt for input).
-    if (mu_begin_menu(ctx, "Search"))
-    {
-        ctx.style.padding = itemPadding;
-        if (mu_menu_item_ex(ctx, "Find...", bind_keys(CMD_FIND).ptr, 0, 0)) ui_omni_open(OMNI_FIND);
-        if (mu_menu_item_ex(ctx, "Find Backward...", bind_keys(CMD_FIND_BACK).ptr, 0, 0)) ui_find_back_prompt();
-        if (mu_menu_item_ex(ctx, "Find Next", bind_keys(CMD_FIND_NEXT).ptr, 0, 0)) ui_find_repeat(false);
-        if (mu_menu_item_ex(ctx, "Find Previous", bind_keys(CMD_FIND_PREV).ptr, 0, 0)) ui_find_repeat(true);
-        if (mu_menu_item_ex(ctx, "Bookmark All Matches...", bind_keys(CMD_MARK_ALL).ptr, 0, 0)) ui_mark_all_prompt();
-        mu_menu_separator(ctx);
-        if (mu_menu_item_ex(ctx, "Find and Replace...", bind_keys(CMD_FIND_REPLACE).ptr, 0, 0))
-            ui_replace_prompt(false);
-        if (mu_menu_item_ex(ctx, "Replace Next", bind_keys(CMD_FIND_REPLACE_NEXT).ptr, 0, 0)) ui_replace_repeat();
-        if (mu_menu_item_ex(ctx, "Replace All...", bind_keys(CMD_FIND_REPLACE_ALL).ptr, 0, 0)) ui_replace_prompt(true);
-        mu_menu_separator(ctx);
-        if (mu_menu_item_ex(ctx, "Go to Offset...", bind_keys(CMD_GOTO).ptr, 0, 0)) ui_omni_open(OMNI_ADDRESS);
-        if (mu_menu_item_ex(ctx, "Go to Field...", bind_keys(CMD_STRUCTURE).ptr, 0, 0)) ui_omni_open(OMNI_STRUCTURE);
-        mu_menu_separator(ctx);
-        if (mu_menu_item_ex(ctx, "Skip Forward", bind_keys(CMD_SKIP_NEXT).ptr, 0, 0)) ui_skip_element(false);
-        if (mu_menu_item_ex(ctx, "Skip Back", bind_keys(CMD_SKIP_PREV).ptr, 0, 0)) ui_skip_element(true);
-        if (mu_menu_item_ex(ctx, "Select Run Forward", bind_keys(CMD_SKIP_SEL_NEXT).ptr, 0, 0))
-            ui_skip_element(false, true);
-        if (mu_menu_item_ex(ctx, "Select Run Back", bind_keys(CMD_SKIP_SEL_PREV).ptr, 0, 0))
-            ui_skip_element(true, true);
-        if (mu_menu_item_ex(ctx, "Select Range...", bind_keys(CMD_SELECT_RANGE).ptr, 0, 0)) ui_select_prompt();
-        ctx.style.padding = basePadding;
-        mu_end_menu(ctx);
-    }
-
-    if (mu_begin_menu(ctx, "Bookmarks"))
-    {
-        ctx.style.padding = itemPadding;
-        if (mu_menu_item_ex(ctx, "Toggle Bookmark", bind_keys(CMD_MARK).ptr, 0, 0)) ui_mark_toggle();
-        if (mu_menu_item_ex(ctx, "Name Bookmark...", bind_keys(CMD_MARK_NAME).ptr, 0, 0)) ui_mark_name();
-        if (mu_menu_item_ex(ctx, "Next Bookmark", bind_keys(CMD_MARK_NEXT).ptr, 0, 0)) ui_mark_step(1);
-        if (mu_menu_item_ex(ctx, "Previous Bookmark", bind_keys(CMD_MARK_PREV).ptr, 0, 0)) ui_mark_step(-1);
-        mu_menu_separator(ctx);
-        if (mu_menu_item_ex(ctx, "List Bookmarks...", bind_keys(CMD_MARK_LIST).ptr, 0, 0)) ui_omni_open(OMNI_BOOKMARK);
-        if (mu_menu_item_ex(ctx, "Clear Bookmarks", bind_keys(CMD_MARK_CLEAR).ptr, 0, 0)) ui_mark_clear();
-        mu_menu_separator(ctx);
-        if (mu_menu_item_ex(ctx, "Load Bookmarks...", bind_keys(CMD_MARK_LOAD).ptr, 0, 0)) ui_marks_load_dialog();
-        if (mu_menu_item_ex(ctx, "Save Bookmarks...", bind_keys(CMD_MARK_SAVE).ptr, 0, 0)) ui_marks_save_dialog();
-        ctx.style.padding = basePadding;
-        mu_end_menu(ctx);
-    }
-
-    if (mu_begin_menu(ctx, "View"))
-    {
-        ctx.style.padding = itemPadding;
-        if (mu_menu_item_ex(ctx, "Inspect Bytes...", bind_keys(CMD_INSPECT).ptr, 0, 0)) ui_omni_open(OMNI_INSPECT);
-        // Value in the shortcut column, like the toggles below.
-        if (mu_menu_item_ex(ctx, "Byte Order", focusedDoc.endian == Endian.bigEndian ? "Big" : "Little", 0, 0))
-            ui_endian_toggle();
-        // Prompts (ellipsis), with the current value in the shortcut column.
-        if (mu_menu_item_ex(ctx, "Columns...", ui_columns_label(), 0, 0))
-            ui_columns_prompt();
-        if (mu_menu_item_ex(ctx, "Character Set...", focusedDoc.charset.id.ptr, 0, 0))
-            ui_charset_prompt();
-        if (mu_menu_item_ex(ctx, "Offset Format...", ui_address_label(focusedView.hex.offsetBase).ptr, 0, 0))
-            ui_address_prompt();
-        mu_menu_separator(ctx);
-        // No checkmarks in ddui; state goes in the shortcut column.
-        if (mu_menu_item_ex(ctx, "Minimap", prefs.minimap ? "On" : "Off", 0, 0))
-            ui_toggle_minimap();
-        if (mu_menu_item_ex(ctx, "Breadcrumbs", prefs.crumbs ? "On" : "Off", 0, 0))
-            ui_toggle_crumbs();
-        mu_menu_separator(ctx);
-        if (mu_menu_item_ex(ctx, "Zoom In", bind_keys(CMD_ZOOM_IN).ptr, 0, 0)) ui_zoom(1);
-        if (mu_menu_item_ex(ctx, "Zoom Out", bind_keys(CMD_ZOOM_OUT).ptr, 0, 0)) ui_zoom(-1);
-        if (mu_menu_item_ex(ctx, "Reset Zoom", bind_keys(CMD_ZOOM_RESET).ptr, 0, 0)) ui_zoom(0);
-        ctx.style.padding = basePadding;
-        mu_end_menu(ctx);
-    }
-
-    if (mu_begin_menu(ctx, "Help"))
-    {
-        ctx.style.padding = itemPadding;
-        if (mu_menu_item_ex(ctx, "Keyboard Shortcuts...", bind_keys(CMD_KEYS).ptr, 0, 0)) ui_omni_open(OMNI_HELP);
-        mu_menu_separator(ctx);
-        if (mu_menu_item_ex(ctx, "About", bind_keys(CMD_ABOUT).ptr, 0, 0)) about_open();
-        ctx.style.padding = basePadding;
-        mu_end_menu(ctx);
-    }
-
-    mu_end_menubar(ctx);
-}
-
 version (Screenshots)
 {
-    /// State read back by the key driver (keys.d).
+    /// State read back by the key checks (ui.keys).
     public struct Probe
     {
         bool omni;

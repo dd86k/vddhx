@@ -1,13 +1,14 @@
-// Builds static SDL3 and SDL3_ttf for `dub build -c static`.
+// Builds static SDL3, FreeType and HarfBuzz for `dub build -c static`.
 //
 // Windows builds with MSVC (cl) + Ninja: DMD/LDC emit MSVC-ABI objects on
 // win64, so an archive from the mingw gcc that is often on PATH will not link.
-// SDL_ttf vendors freetype/harfbuzz by default, so the binary (and the
-// AppImage built from it) carries no font-stack dependency beyond fontconfig.
+// FreeType and HarfBuzz are built without optional libraries, so the binary
+// (and the AppImage built from it) needs only what SDL and fontconfig load at
+// run time.
 //
-// Usage: dmd -run tools/build-sdl3.d [--help] [--dry-run] [options...]
+// Usage: dmd -run tools/build-libs.d [--help] [--dry-run] [options...]
 // (or ldmd2/gdmd -run; gdc has no -run, so compile it first)
-module build_sdl3;
+module build_libs;
 
 import std.algorithm : canFind, endsWith, filter, map, splitter, startsWith;
 import std.array : array, join, split;
@@ -25,7 +26,8 @@ import std.typecons : Tuple;
 private:
 
 enum SDL_TAG     = "release-3.4.16";
-enum SDL_TTF_TAG = "release-3.2.2"; // matches the SDL_TTF_3_2_2 version in dub.sdl
+enum FREETYPE_TAG = "VER-2-13-3";
+enum HARFBUZZ_TAG = "15.2.0";
 
 version (Windows) enum bool WINDOWS = true;
 else              enum bool WINDOWS = false;
@@ -40,7 +42,8 @@ enum Family { unknown, debian, fedora, el }
 bool dryRun;
 bool enableCrb;
 
-// The fonts are the runtime side, found through fontconfig (see source/render.d).
+// The fonts are fallbacks for characters the built-in font lacks, found
+// through fontconfig.
 immutable string[] DEBIAN_PACKAGES = [
     "build-essential", "cmake", "ninja-build", "git",
     "libx11-dev", "libxext-dev", "libxrandr-dev", "libxcursor-dev", "libxi-dev",
@@ -59,9 +62,6 @@ immutable string[] FEDORA_PACKAGES = [
     // fonts used in packaging
     "google-noto-sans-fonts", "google-noto-sans-mono-fonts", "google-noto-sans-cjk-fonts",
 ];
-// Only needed with --vendored=false.
-immutable string[] DEBIAN_TTF_PACKAGES = ["libfreetype-dev", "libharfbuzz-dev"];
-immutable string[] FEDORA_TTF_PACKAGES = ["freetype-devel", "harfbuzz-devel"];
 
 // RHEL and rebuilds name a few packages differently from Fedora.
 string elPackage(string fedora)
@@ -78,18 +78,16 @@ int main(string[] args)
 {
     string prefix;
     bool noClean, dynamicCrt, skipPackages;
-    bool vendored = true;
     GetoptResult opts = getopt(args,
         "dry-run|n", "Print what would run; only read-only checks execute", &dryRun,
         "skip-packages", "Report missing distro packages instead of installing them", &skipPackages,
-        "vendored", "Build freetype/harfbuzz into SDL_ttf (default: true; Windows and macOS always)", &vendored,
         "enable-crb", "EL: install from the CRB repo without asking (this run only)", &enableCrb,
         "prefix", "Install prefix (default: ~/.local, or <repo>/install on Windows)", &prefix,
         "no-clean", "Keep existing build directories", &noClean,
         "dynamic-crt", "Windows: link SDL against /MD (D side then needs -mscrtlib=msvcrt)", &dynamicCrt);
     if (opts.helpWanted)
     {
-        defaultGetoptPrinter("Build static SDL3 + SDL3_ttf for `dub build -c static`.", opts.options);
+        defaultGetoptPrinter("Build static SDL3, FreeType and HarfBuzz for `dub build -c static`.", opts.options);
         return 0;
     }
 
@@ -101,7 +99,7 @@ int main(string[] args)
 
     try
     {
-        build(root, prefix, noClean == false, dynamicCrt, skipPackages, vendored || WINDOWS || MACOS);
+        build(root, prefix, noClean == false, dynamicCrt, skipPackages);
     }
     catch (Exception ex)
     {
@@ -115,10 +113,11 @@ int main(string[] args)
     return 0;
 }
 
-void build(string root, string prefix, bool clean, bool dynamicCrt, bool skipPackages, bool vendored)
+void build(string root, string prefix, bool clean, bool dynamicCrt, bool skipPackages)
 {
     string sdlDir = buildPath(root, "SDL");
-    string ttfDir = buildPath(root, "SDL_ttf");
+    string ftDir  = buildPath(root, "freetype");
+    string hbDir  = buildPath(root, "harfbuzz");
     string libDir = buildPath(prefix, "lib");
 
     // Pinned so a distro picking lib64 cannot move the archives away from where
@@ -137,6 +136,8 @@ void build(string root, string prefix, bool clean, bool dynamicCrt, bool skipPac
         common ~= "CMAKE_MSVC_RUNTIME_LIBRARY=" ~ (dynamicCrt ? "MultiThreadedDLL" : "MultiThreaded");
         // cl.exe cannot create its .pch on a VM shared folder (C1083).
         common ~= "CMAKE_DISABLE_PRECOMPILE_HEADERS=ON";
+        // FreeType and HarfBuzz predate the policy that reads the CRT setting.
+        common ~= "CMAKE_POLICY_DEFAULT_CMP0091=NEW";
         writeln("CRT: ", dynamicCrt ? "dynamic (/MD)" : "static (/MT)");
     }
     else if (MACOS)
@@ -148,8 +149,11 @@ void build(string root, string prefix, bool clean, bool dynamicCrt, bool skipPac
     }
     else
     {
-        installPackages(skipPackages, vendored);
+        installPackages(skipPackages);
     }
+    // D links position-independent executables on most Posix targets.
+    if (WINDOWS == false)
+        common ~= "CMAKE_POSITION_INDEPENDENT_CODE=ON";
 
     foreach (string tool; WINDOWS ? ["cl", "cmake", "ninja", "git"] : ["cmake", "ninja", "git"])
     {
@@ -162,7 +166,7 @@ void build(string root, string prefix, bool clean, bool dynamicCrt, bool skipPac
             writeln(format("  %-6s %s", tool, path));
     }
 
-    checkout(sdlDir, "https://github.com/libsdl-org/SDL.git", SDL_TAG, false);
+    checkout(sdlDir, "https://github.com/libsdl-org/SDL.git", SDL_TAG);
     cmakeBuild(sdlDir, clean, common ~ [
         "SDL_SHARED=OFF",
         "SDL_STATIC=ON",
@@ -170,19 +174,38 @@ void build(string root, string prefix, bool clean, bool dynamicCrt, bool skipPac
         "SDL_TEST_LIBRARY=OFF",
     ]);
 
-    if (vendored == false)
-        environment["PKG_CONFIG_PATH"] = buildPath(libDir, "pkgconfig") ~
-            pathSeparator ~ environment.get("PKG_CONFIG_PATH", "");
-    checkout(ttfDir, "https://github.com/libsdl-org/SDL_ttf.git", SDL_TTF_TAG, vendored);
-    cmakeBuild(ttfDir, clean, common ~ [
-        "CMAKE_PREFIX_PATH=" ~ prefix,
+    // FreeType without HarfBuzz, HarfBuzz on this FreeType (dentrite uses hb-ft).
+    checkout(ftDir, "https://github.com/freetype/freetype.git", FREETYPE_TAG);
+    cmakeBuild(ftDir, clean, common ~ [
         "BUILD_SHARED_LIBS=OFF",
-        "SDLTTF_VENDORED=" ~ (vendored ? "ON" : "OFF"),
-        "SDLTTF_HARFBUZZ=ON",
-        "SDLTTF_SAMPLES=OFF",
+        "FT_DISABLE_ZLIB=ON",
+        "FT_DISABLE_BZIP2=ON",
+        "FT_DISABLE_PNG=ON",
+        "FT_DISABLE_HARFBUZZ=ON",
+        "FT_DISABLE_BROTLI=ON",
     ]);
-    if (vendored)
-        copyVendored(buildPath(ttfDir, "build"), libDir);
+
+    checkout(hbDir, "https://github.com/harfbuzz/harfbuzz.git", HARFBUZZ_TAG);
+    cmakeBuild(hbDir, clean, common ~ [
+        "BUILD_SHARED_LIBS=OFF",
+        "CMAKE_PREFIX_PATH=" ~ prefix,
+        "HB_HAVE_FREETYPE=ON",
+        "HB_HAVE_CORETEXT=OFF",
+        "HB_BUILD_SUBSET=OFF",
+        "HB_BUILD_RASTER=OFF",
+        "HB_BUILD_VECTOR=OFF",
+        "HB_BUILD_GPU=OFF",
+        "HB_BUILD_UTILS=OFF",
+    ]);
+
+    // dentrite links SDL3 by name, the static archive is SDL3-static.lib.
+    if (WINDOWS)
+    {
+        string from = buildPath(libDir, "SDL3-static.lib");
+        writeln(dryRun ? "(dry) copy " : "Copying ", from, " -> SDL3.lib");
+        if (dryRun == false)
+            copy(from, buildPath(libDir, "SDL3.lib"));
+    }
 
     if (dryRun)
     {
@@ -192,14 +215,17 @@ void build(string root, string prefix, bool clean, bool dynamicCrt, bool skipPac
         return;
     }
 
-    string sdlLib = buildPath(libDir, WINDOWS ? "SDL3-static.lib" : "libSDL3.a");
     writeln();
     writeln("Installed to ", prefix);
-    writeln("  static libs : ", libDir, vendored ? " (+ vendored freetype/harfbuzz)" : "");
+    writeln("  static libs : ", libDir);
     writeln("  headers     : ", buildPath(prefix, "include"));
     writeln("  pkg-config  : ", buildPath(libDir, "pkgconfig"));
-    if (exists(sdlLib) == false)
-        writeln("warning: expected ", sdlLib, " but it is missing; check the install output above");
+    foreach (string name; ["SDL3", "freetype", "harfbuzz"])
+    {
+        string lib = buildPath(libDir, WINDOWS ? name ~ ".lib" : "lib" ~ name ~ ".a");
+        if (exists(lib) == false)
+            writeln("warning: expected ", lib, " but it is missing; check the install output above");
+    }
 
     checkDubLibs(root, libDir);
     if (MACOS && ("MACOSX_DEPLOYMENT_TARGET" in environment) == false)
@@ -307,7 +333,7 @@ bool isRoot()
         return false;
 }
 
-void installPackages(bool skip, bool vendored)
+void installPackages(bool skip)
 {
     string[string] osr = readOsRelease();
     Family family = detectFamily(osr);
@@ -316,15 +342,11 @@ void installPackages(bool skip, bool vendored)
         writeln("warning: no package list for '", osr.get("ID", "?"), "'; install the headers for:");
         writeln("  X11 (Xext Xrandr Xcursor Xi Xfixes XScrnSaver Xtst), Wayland + protocols,");
         writeln("  xkbcommon, libdecor, EGL, GLES2, PulseAudio, ALSA, D-Bus;");
-        if (vendored == false)
-            writeln("  FreeType, HarfBuzz;");
         writeln("  plus a C compiler, cmake, ninja, git, and Noto fonts");
         return;
     }
 
-    const(string)[] wanted = family == Family.debian
-        ? DEBIAN_PACKAGES ~ (vendored ? [] : DEBIAN_TTF_PACKAGES)
-        : FEDORA_PACKAGES ~ (vendored ? [] : FEDORA_TTF_PACKAGES);
+    const(string)[] wanted = family == Family.debian ? DEBIAN_PACKAGES : FEDORA_PACKAGES;
     if (family == Family.el)
         wanted = wanted.map!elPackage.array;
     string[] missing = missingPackages(family, wanted);
@@ -500,21 +522,15 @@ A mingw gcc is not a substitute: DMD/LDC produce MSVC-ABI objects on win64.`);
     environment["CXX"] = "cl";
 }
 
-void checkout(string dir, string url, string tag, bool submodules)
+void checkout(string dir, string url, string tag)
 {
     if (exists(dir) == false)
     {
-        string[] cmd = ["git", "clone", "--depth", "1", "--branch", tag];
-        if (submodules)
-            cmd ~= "--recurse-submodules";
-        run(cmd ~ [url, dir]);
+        run(["git", "clone", "--depth", "1", "--branch", tag, url, dir]);
         return;
     }
 
     writeln("Reusing existing checkout at ", dir);
-    // A checkout from a --vendored=false run lacks the vendored sources.
-    if (submodules)
-        run(["git", "-C", dir, "submodule", "update", "--init", "--depth", "1"]);
     // Informational only: a network-share checkout can trip git's "dubious
     // ownership" guard, which must not abort the build.
     try
@@ -544,46 +560,16 @@ void cmakeBuild(string src, bool clean, string[] defines)
     run(["cmake", "--install", dir]);
 }
 
-// SDL_ttf installs only its own archive: the vendored freetype/harfbuzz stay
-// in the build tree, where the final static link cannot find them.
-void copyVendored(string buildDir, string libDir)
-{
-    if (dryRun)
-    {
-        writeln("(dry) copy vendored freetype/harfbuzz archives -> ", libDir);
-        return;
-    }
-    foreach (string name; ["freetype", "harfbuzz"])
-    {
-        string[] wanted = [name ~ ".lib", "lib" ~ name ~ ".a"];
-        string hit;
-        foreach (DirEntry entry; dirEntries(buildDir, SpanMode.depth))
-        {
-            if (entry.isFile && wanted.canFind(baseName(entry.name)))
-            {
-                hit = entry.name;
-                break;
-            }
-        }
-        if (hit is null)
-        {
-            writeln("warning: no built ", name, " archive under ", buildDir, "; the link will fail");
-            continue;
-        }
-        copy(hit, buildPath(libDir, baseName(hit)));
-        writeln("  vendored ", baseName(hit), " -> ", libDir);
-    }
-}
-
 // Flags drift instead of reprinting the list, so an SDL upgrade that adds a
 // system dependency does not surface later as a confusing link error.
 void checkDubLibs(string root, string libDir)
 {
-    // druntime already links these.
-    immutable string[] implicit = WINDOWS ? [] : ["c", "m", "dl", "pthread", "rt"];
+    // druntime links the C ones, dentrite the three built here.
+    static immutable string[] linked = ["SDL3", "SDL3-static", "freetype", "harfbuzz"];
+    static immutable string[] implicit = WINDOWS ? linked : linked ~ ["c", "m", "dl", "pthread", "rt"];
 
     string[] libs;
-    foreach (string pc; ["sdl3.pc", "sdl3-ttf.pc"])
+    foreach (string pc; ["sdl3.pc", "freetype2.pc", "harfbuzz.pc"])
     {
         string path = buildPath(libDir, "pkgconfig", pc);
         if (exists(path) == false)
@@ -618,5 +604,5 @@ void checkDubLibs(string root, string libDir)
     if (missing.length)
         writeln("warning: dub.sdl's static configuration is missing: ", missing.join(" "));
     else
-        writeln("dub.sdl already links all ", libs.length, " libs SDL reports.");
+        writeln("dub.sdl already links all ", libs.length, " libs SDL, FreeType and HarfBuzz report.");
 }

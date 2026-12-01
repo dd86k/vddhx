@@ -1,9 +1,9 @@
 // Builds vddhx and wraps it into .deb, .rpm, AppImage, and/or macOS .dmg packages.
 //
-// dpkg-shlibdeps and rpmbuild only see NEEDED entries. SDL itself (loader.d,
-// unless --static), its video backends, and render.d's fontconfig are all
-// dlopened, so they are listed by hand. Build each format on its own distro
-// family so that glibc requirements match what users have.
+// dpkg-shlibdeps and rpmbuild only see NEEDED entries. SDL's video backends
+// and dentrite's fontconfig are dlopened, so they are listed by hand. Build
+// each format on its own distro family so that glibc requirements match what
+// users have.
 // The AppImage is always static and built on the oldest distro CI covers.
 // The .dmg is always static, its app bundle signed ad hoc.
 //
@@ -38,17 +38,10 @@ immutable uint[] ICON_SIZES = [16, 32, 48, 64, 128, 256];
 enum BUNDLE_ID = "moe.dax.vddhx";
 
 /// Oldest macOS the .dmg supports, unless MACOSX_DEPLOYMENT_TARGET is set.
-/// Matches MACOS_TARGET in tools/build-sdl3.d.
+/// Matches MACOS_TARGET in tools/build-libs.d.
 enum MACOS_TARGET = "11.0";
 
-// The dynamic build's SDL: soname, Debian package, and the floor dub.sdl sets
-// (bindbc-sdl's 3.2.0 baseline, SDL_TTF_3_2_2). rpm sonames carry no version.
-immutable string[3][] SDL_LIBS = [
-    ["libSDL3.so.0",     "libsdl3-0",    "3.2.0"],
-    ["libSDL3_ttf.so.0", "libsdl3-ttf0", "3.2.2"],
-];
-
-// Sonames dlopened at runtime: SDL's video backends and render.d's fontconfig.
+// Sonames dlopened at runtime: SDL's video backends and dentrite's fontconfig.
 // Mapped to Debian package names; rpm can recommend the sonames directly.
 immutable string[2][] RUNTIME_LIBS = [
     ["libwayland-client.so.0", "libwayland-client0"],
@@ -68,8 +61,8 @@ immutable string[2][] RUNTIME_LIBS = [
     ["libfontconfig.so.1",     "libfontconfig1"],
 ];
 
-// Fonts render.d asks for first. Fontconfig falls back to anything installed,
-// so none are hard requirements. Fedora and openSUSE generate font() provides.
+// Fallbacks for characters the built-in font lacks. Fontconfig falls back to
+// anything installed, so none are hard requirements. Fedora and openSUSE generate font() provides.
 immutable string[] DEB_FONTS = ["fonts-noto-core", "fonts-noto-mono", "fonts-noto-cjk"];
 immutable string[] RPM_FONTS = ["font(notosans)", "font(notosansmono)", "font(notosanscjksc)"];
 
@@ -77,7 +70,6 @@ struct Meta
 {
     string version_;
     string release;
-    bool linkStatic;
     string maintainer;
     string homepage;
     string license;
@@ -93,7 +85,7 @@ int main(string[] args)
         "appimage", "Build an AppImage (implies --static; needs appimagetool)", &appimage,
         "dmg", "Build a macOS .app in a .dmg (implies --static)", &dmg,
         "runtime", "AppImage runtime passed to appimagetool (default: it downloads one)", &runtime,
-        "static", "Link SDL3 in rather than depend on the distro's", &linkStatic,
+        "static", "Link SDL3, FreeType and HarfBuzz in rather than depend on the distro's", &linkStatic,
         "compiler", "D compiler passed to dub (default: dub's choice)", &compiler,
         "release", "Package release/revision number (default: 1)", &release,
         "out", "Output directory (default: <repo>/dist)", &outDir,
@@ -137,7 +129,6 @@ int main(string[] args)
     {
         Meta meta = readMeta(root);
         meta.release = release;
-        meta.linkStatic = linkStatic;
         string binary = buildPath(root, NAME);
         if (noBuild == false)
         {
@@ -224,8 +215,8 @@ void stageCommon(string root, string dir, string binary)
         buildPath(icons, "scalable/apps", NAME ~ ".svg"), octal!644);
 
     // The window icon, which source/icon.d looks up under XDG_DATA_DIRS.
-    install(buildPath(root, "assets/icon", NAME ~ "-256.bmp"),
-        buildPath(dir, "usr/share", NAME, "icons", NAME ~ "-256.bmp"), octal!644);
+    install(buildPath(root, "assets/icon", NAME ~ "-256.png"),
+        buildPath(dir, "usr/share", NAME, "icons", NAME ~ "-256.png"), octal!644);
 }
 
 void install(string from, string to, uint mode)
@@ -269,10 +260,7 @@ string packageDeb(string root, string outDir, string binary, Meta meta)
         md5sums ~= toHexString!(LetterCase.lower)(md5Of(read(path))) ~ "  " ~ f ~ "\n";
     }
 
-    string[] depends = [shlibDepends(outDir, buildPath(stage, "usr/bin", NAME))];
-    if (meta.linkStatic == false)
-        foreach (immutable string[3] lib; SDL_LIBS)
-            depends ~= format("%s (>= %s)", lib[1], lib[2]);
+    string depends = shlibDepends(outDir, buildPath(stage, "usr/bin", NAME));
     string[] recommends = RUNTIME_LIBS.map!(l => l[1]).array ~ DEB_FONTS.dup;
 
     string control = format(
@@ -289,7 +277,7 @@ string packageDeb(string root, string outDir, string binary, Meta meta)
         "Description: %s\n" ~
         " %s\n",
         NAME, meta.version_, meta.release, arch, meta.maintainer, (bytes + 1023) / 1024,
-        depends.join(", "), recommends.join(", "), meta.homepage, SUMMARY, DESCRIPTION);
+        depends, recommends.join(", "), meta.homepage, SUMMARY, DESCRIPTION);
 
     string debian = buildPath(stage, "DEBIAN");
     mkdirRecurse(debian);
@@ -331,10 +319,6 @@ string packageRpm(string root, string outDir, string binary, string arch, Meta m
 
     // Matches the soname provides rpm generates on 64-bit targets.
     string suffix = ["x86_64", "aarch64", "ppc64le", "riscv64", "s390x"].canFind(arch) ? "()(64bit)" : "";
-    string requires;
-    if (meta.linkStatic == false)
-        foreach (immutable string[3] lib; SDL_LIBS)
-            requires ~= "Requires: " ~ lib[0] ~ suffix ~ "\n";
     string recommends;
     foreach (immutable string[2] lib; RUNTIME_LIBS)
         recommends ~= "Recommends: " ~ lib[0] ~ suffix ~ "\n";
@@ -362,7 +346,7 @@ string packageRpm(string root, string outDir, string binary, string arch, Meta m
         "\n%%install\ncp -a %s/. %%{buildroot}/\n" ~
         "\n%%files\n%s",
         NAME, meta.version_, meta.release, SUMMARY, meta.license, meta.homepage,
-        meta.maintainer, requires ~ recommends, DESCRIPTION, stage, files);
+        meta.maintainer, recommends, DESCRIPTION, stage, files);
 
     string top = buildPath(outDir, "rpmbuild");
     mkdirRecurse(top);

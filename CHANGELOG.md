@@ -18,6 +18,17 @@ Rules:
 - **Inspector**: type a value after a type (`=u32 1234`) and Enter writes it at
   the caret, in the document's byte order.
 
+### Changed
+
+- **UI**: Built on [dentrite](https://github.com/dd86k/dentrite) instead of ddui.
+- **Packaging**: The .deb and .rpm depend on the distro's SDL3, FreeType and
+  HarfBuzz. SDL3_ttf is no longer used.
+
+### Removed
+
+- `Ctrl+Shift+F12` frame capture in screenshots builds. `--shot FILE` writes a
+  headless frame instead.
+
 ## v0.2.0
 
 "Make it yours" update: Customizable font, colors, and many QOL enhancements.

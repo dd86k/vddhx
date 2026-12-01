@@ -43,14 +43,36 @@ jobs:
           ~/.dub
           ~/AppData/Local/dub
         key: dub-test-${{ matrix.os }}-${{ matrix.dc }}-${{ hashFiles('dub.sdl') }}
+    # SDL3, FreeType and HarfBuzz: distro and Homebrew packages, built from
+    # source on Windows (the static configuration, as the release builds).
+    - name: Install libraries (Linux)
+      if: runner.os == 'Linux'
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libsdl3-dev libfreetype-dev libharfbuzz-dev
+    # clang reads LIBRARY_PATH, Homebrew's prefix is not searched otherwise.
+    - name: Install libraries (macOS)
+      if: runner.os == 'macOS'
+      run: |
+        brew install sdl3 freetype harfbuzz
+        echo "LIBRARY_PATH=$(brew --prefix)/lib" >> "$GITHUB_ENV"
+    - id: libs
+      if: runner.os == 'Windows'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: install
+        key: libs-${{ matrix.os }}-${{ hashFiles('tools/build-libs.d') }}
+    - name: Build libraries (Windows)
+      if: runner.os == 'Windows' && steps.libs.outputs.cache-hit != 'true'
+      run: ${{ matrix.dc == 'dmd' && 'dmd' || 'ldc2' }} -run tools/build-libs.d
     # Verbose to log the HTTP status when a registry fetch fails.
     - name: Fetch dependencies
       run: dub upgrade --missing-only -v
     - name: Unit tests
-      run: dub test
+      run: dub test -c ${{ runner.os == 'Windows' && 'static' || 'application' }}
     # Makes sure binary runs even if tests are passing
     - name: Compile and run
-      run: dub run -- --version
+      run: dub run -c ${{ runner.os == 'Windows' && 'static' || 'application' }} -- --version
 
   # Each format is built on its own distro family so dpkg-shlibdeps and rpmbuild
   # pick up glibc requirements users actually have (see tools/package.d).
@@ -65,11 +87,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-    # The default configuration dlopens SDL3, so no SDL dev packages needed.
-    - name: Install packaging tools
+    # The default configuration links the distro's SDL3, FreeType and HarfBuzz.
+    - name: Install libraries and packaging tools
       run: |
         sudo apt-get update
-        sudo apt-get install -y dpkg-dev
+        sudo apt-get install -y dpkg-dev libsdl3-dev libfreetype-dev libharfbuzz-dev
     - uses: dlang-community/setup-dlang@a6f7969b8b5dc3ff448c30f2c6749150795814f3 # v2 branch
       with:
         compiler: ldc
@@ -97,9 +119,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     container: fedora:latest
     steps:
-    # git for dub's git dependencies, tar for actions/cache, binutils for strip.
-    - name: Install toolchain and packaging tools
-      run: dnf install -y ldc dub git tar binutils rpm-build
+    # git for dub's git dependencies, tar for actions/cache, binutils for strip,
+    # and the libraries the default configuration links.
+    - name: Install toolchain, libraries and packaging tools
+      run: dnf install -y ldc dub git tar binutils rpm-build SDL3-devel freetype-devel harfbuzz-devel
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
@@ -141,7 +164,7 @@ jobs:
       # No FUSE in the container; appimagetool is an AppImage itself.
       APPIMAGE_EXTRACT_AND_RUN: 1
     steps:
-    # git for dub, gcc to link build-sdl3.d before it installs the rest, file
+    # git for dub, gcc to link build-libs.d before it installs the rest, file
     # for appimagetool, binutils for strip.
     - name: Install bootstrap tools
       run: dnf install -y git tar xz gcc binutils file
@@ -167,14 +190,14 @@ jobs:
         path: ~/.dub
         key: dub-rocky9-${{ matrix.arch }}-${{ hashFiles('dub.sdl') }}
     # The static link needs only the archives, so a hit skips the dev packages.
-    - id: sdl3
+    - id: libs
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.local
-        key: sdl3-rocky9-${{ matrix.arch }}-${{ hashFiles('tools/build-sdl3.d') }}
-    - name: Build SDL3
-      if: steps.sdl3.outputs.cache-hit != 'true'
-      run: ldc2 -run tools/build-sdl3.d --enable-crb
+        key: libs-rocky9-${{ matrix.arch }}-${{ hashFiles('tools/build-libs.d') }}
+    - name: Build libraries
+      if: steps.libs.outputs.cache-hit != 'true'
+      run: ldc2 -run tools/build-libs.d --enable-crb
     - name: Build AppImage
       run: ldc2 -run tools/package.d --appimage --compiler=ldc2 "--runtime=$RUNNER_TEMP/runtime"
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -183,7 +206,8 @@ jobs:
         path: dist/*.AppImage
         if-no-files-found: error
 
-  # Static: SDL3 and SDL3_ttf are linked in, so the artifact is the exe alone.
+  # Static: SDL3, FreeType and HarfBuzz are linked in, so the artifact is the
+  # exe alone.
   windows:
     strategy:
       fail-fast: false
@@ -202,15 +226,15 @@ jobs:
       with:
         path: ~/AppData/Local/dub
         key: dub-${{ matrix.os }}-${{ hashFiles('dub.sdl') }}
-    # The script pins the SDL tags, so its hash decides when to rebuild.
-    - id: sdl3
+    # The script pins the library tags, so its hash decides when to rebuild.
+    - id: libs
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: install
-        key: sdl3-${{ matrix.os }}-${{ hashFiles('tools/build-sdl3.d') }}
-    - name: Build SDL3
-      if: steps.sdl3.outputs.cache-hit != 'true'
-      run: ldc2 -run tools/build-sdl3.d
+        key: libs-${{ matrix.os }}-${{ hashFiles('tools/build-libs.d') }}
+    - name: Build libraries
+      if: steps.libs.outputs.cache-hit != 'true'
+      run: ldc2 -run tools/build-libs.d
     - name: Build vddhx
       run: dub build -c static -b release --compiler=ldc2
     - name: Stage artifact
@@ -234,7 +258,8 @@ jobs:
           - { os: macos-26-intel, arch: x86_64 }
     needs: test
     runs-on: ${{ matrix.os }}
-    # Read by build-sdl3.d, LDC, and the Info.plist. SDL and vddhx must agree.
+    # Read by build-libs.d, LDC, and the Info.plist. The libraries and vddhx
+    # must agree.
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
@@ -247,16 +272,16 @@ jobs:
         path: ~/.dub
         key: dub-${{ matrix.os }}-${{ hashFiles('dub.sdl') }}
     # Only the install, so other tools in ~/.local stay out of the cache.
-    - id: sdl3
+    - id: libs
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
           ~/.local/lib
           ~/.local/include
-        key: sdl3-${{ matrix.os }}-${{ env.MACOSX_DEPLOYMENT_TARGET }}-${{ hashFiles('tools/build-sdl3.d') }}
-    - name: Build SDL3
-      if: steps.sdl3.outputs.cache-hit != 'true'
-      run: ldc2 -run tools/build-sdl3.d
+        key: libs-${{ matrix.os }}-${{ env.MACOSX_DEPLOYMENT_TARGET }}-${{ hashFiles('tools/build-libs.d') }}
+    - name: Build libraries
+      if: steps.libs.outputs.cache-hit != 'true'
+      run: ldc2 -run tools/build-libs.d
     - name: Build .dmg
       run: ldc2 -run tools/package.d --dmg --compiler=ldc2
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

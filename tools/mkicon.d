@@ -2,13 +2,13 @@
 ///
 // The mark is vector geometry in a 64-unit design space: a rounded plate with a
 // 3x3 of rounded cells on it. `vddhx.svg` is that geometry written out directly;
-// the PNGs and BMPs are the same numbers rasterized here with 4x4 supersampling,
+// the PNGs are the same numbers rasterized here with 4x4 supersampling,
 // so every output comes from one source and no external converter is needed.
 ///
 // Colors are copied from hex_classify and ui.d
 module mkicon;
 
-import std.bitmanip : nativeToBigEndian, nativeToLittleEndian;
+import std.bitmanip : nativeToBigEndian;
 import std.conv : text;
 import std.file : write, mkdirRecurse;
 import std.format : format;
@@ -210,49 +210,6 @@ void write_png(string path, const ref Image img)
     write(path, encode_png(img));
 }
 
-// 32-bit bottom-up BMP with a BITMAPV4HEADER, which is what the app loads.
-//
-// The rounded plate needs transparent corners, and SDL only reads an alpha
-// channel out of a BMP when the masks are spelled out: BI_BITFIELDS plus a
-// header of at least 56 bytes (SDL_bmp.c). V4 is the first standard header
-// that size.
-void write_bmp(string path, const ref Image img)
-{
-    const uint pixels = img.size * img.size * 4;
-    enum uint OFFSET = 14 + 108;
-
-    ubyte[] o = ['B', 'M'];
-    o ~= nativeToLittleEndian(OFFSET + pixels)[];
-    o ~= nativeToLittleEndian(cast(uint)0)[];
-    o ~= nativeToLittleEndian(OFFSET)[];
-
-    o ~= nativeToLittleEndian(cast(uint)108)[];
-    o ~= nativeToLittleEndian(img.size)[];
-    o ~= nativeToLittleEndian(img.size)[];
-    o ~= nativeToLittleEndian(cast(ushort)1)[];
-    o ~= nativeToLittleEndian(cast(ushort)32)[];
-    o ~= nativeToLittleEndian(cast(uint)3)[];  // BI_BITFIELDS
-    o ~= nativeToLittleEndian(pixels)[];
-    o ~= nativeToLittleEndian(2835)[];         // 72 DPI, in pixels per metre
-    o ~= nativeToLittleEndian(2835)[];
-    o ~= nativeToLittleEndian(cast(uint)0)[];
-    o ~= nativeToLittleEndian(cast(uint)0)[];
-    o ~= nativeToLittleEndian(0x00ff0000u)[];  // red
-    o ~= nativeToLittleEndian(0x0000ff00u)[];  // green
-    o ~= nativeToLittleEndian(0x000000ffu)[];  // blue
-    o ~= nativeToLittleEndian(0xff000000u)[];  // alpha
-    o ~= nativeToLittleEndian(0x57696e20u)[];  // 'Win ', LCS_WINDOWS_COLOR_SPACE
-    o.length += 36 + 12;                       // endpoints and gamma, unused
-
-    for (int y = img.size - 1; y >= 0; --y)
-        for (int x; x < img.size; ++x)
-        {
-            const RGBA c = img.px[y * img.size + x];
-            o ~= [c.b, c.g, c.r, c.a];
-        }
-    write(path, o);
-}
-
 // icns entry types and their pixel sizes. The @2x types are the Retina
 // variants of the point size below them. Every type takes a PNG payload.
 immutable string[] ICNS_TYPES = [
@@ -287,8 +244,7 @@ void write_icns(string path)
 }
 
 // Every size gets a PNG, for the desktop's own icon lookup and the Windows
-// .ico. Only the one size source/icon.d hands to SDL gets a BMP.
-enum int WINDOW_ICON_SIZE = 256;
+// .ico. source/icon.d hands the 256 one to the window.
 immutable int[] SIZES = [256, 128, 64, 48, 32, 16];
 
 void emit_icon()
@@ -305,12 +261,6 @@ void emit_icon()
 
         writeln("write: ", stem, ".png");
         write_png(stem ~ ".png", img);
-
-        if (size != WINDOW_ICON_SIZE)
-            continue;
-
-        writeln("write: ", stem, ".bmp");
-        write_bmp(stem ~ ".bmp", img);
     }
 
     writeln("write: assets/icon/vddhx.icns");

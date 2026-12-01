@@ -17,24 +17,11 @@
 /// omni_prompt opens a prefix-less mode for caller questions (bookmark name,
 /// columns); the whole text is the answer. Its hint replaces the prefix sheet.
 ///
-/// The widget owns the box, matching and selection; the caller rebuilds rows
-/// for omni_mode each frame. Rows are matched against the query from the start
-/// of the frame, so the list lags the text by one frame.
+/// Matching and selection live here, `ui.omnibox` draws the box. The caller
+/// rebuilds rows for omni_mode each frame. Rows are matched against the query
+/// from the start of the frame, so the list lags the text by one frame.
 /// Authors: dd86k <dd@dax.moe>
 module omnibar;
-
-import ddui;
-import uitext : ui_elide;
-
-/// List navigation key bits, mapped by main.d. Above MU_KEY_* (to 1 << 14) and
-/// HEX_KEY_* (to 1 << 17) so a mapping mistake can't alias.
-enum
-{
-    OMNI_KEY_UP   = (1 << 18),      // @suppress(dscanner.style.undocumented_declaration)
-    OMNI_KEY_DOWN = (1 << 19),      // @suppress(dscanner.style.undocumented_declaration)
-    OMNI_KEY_PAGEUP   = (1 << 20),  // @suppress(dscanner.style.undocumented_declaration)
-    OMNI_KEY_PAGEDOWN = (1 << 21),  // @suppress(dscanner.style.undocumented_declaration)
-}
 
 // Mode prefix characters.
 enum char OMNI_COMMAND = '>';   // @suppress(dscanner.style.undocumented_declaration)
@@ -65,7 +52,7 @@ enum OmniAction
     none,    /// Still open.
     accept,  /// Row taken (Enter or click); box closed.
     /// Tab: fill the row into the query (omni_refill), keep the box up. Ignored by
-    /// modes without completion; never closes the box (unlike ddui focus nav).
+    /// modes without completion; never closes the box.
     complete,
     /// Shift+accept: "bring it here" instead of "go to it". Meaning is per mode.
     transfer,
@@ -91,33 +78,11 @@ struct OmniItem
 }
 
 /// Persistent state; keep across frames.
-/// Omnibar colors. Text and the query box use the ddui style.
-struct OmniColors
-{
-    mu_Color list     = mu_Color( 30,  30,  38, 255); /// List background.
-    mu_Color selected = mu_Color( 52,  72, 110, 255); /// Selected row.
-    mu_Color hover    = mu_Color( 62,  62,  74, 255); /// Hovered row.
-    mu_Color accent   = mu_Color(110, 170, 255, 255); /// Selected row edge, unsaved dot.
-    mu_Color detail   = mu_Color(150, 150, 165, 255); /// Detail column, mode tag.
-    mu_Color hint     = mu_Color(120, 120, 135, 255); /// Placeholder, empty notice.
-    mu_Color track    = mu_Color( 44,  44,  54, 255); /// Scrollbar track.
-    mu_Color thumb    = mu_Color( 90, 110, 150, 255); /// Scrollbar thumb.
-}
-
 struct Omnibar
 {
-    /// Max visible rows; the list scrolls past this.
-    int maxRows = 10;
-    /// Preferred width, shrunk for narrow windows.
-    int width = 560;
-    /// Offset from the window top.
-    int top = 12;
-    /// Read per frame.
-    OmniColors colors;
-
     private:
 
-    // Synced to the container's open flag every frame.
+    // Open, set by omni_show and omni_hide.
     bool shown;
     // Set by omni_prompt: text is an answer, not a query.
     bool prompting;
@@ -125,24 +90,19 @@ struct Omnibar
     string hint;
     // Dimmed word at the box's right end, set per frame by omni_tag. Empty for none.
     string tag;
-    // Take focus on the frame it opens.
+    // Take focus with the caret at the end on the next frame.
     bool focusWanted;
-    // Text was written behind ddui; move its caret to the end.
-    bool recaret;
-    // Query including prefix, NUL-terminated. Edited by ddui's textbox.
+    // Query including prefix, NUL-terminated.
     char[TEXT_MAX] text = 0;
     // Highlighted row and first visible row. Scroll follows selection moves, but
     // the wheel doesn't move the selection.
     int selected;
     int scroll;
-    // Sub-row wheel remainder, so slow wheels still advance.
-    int wheelAccum;
     // Matches, best first, and scores. Only grows, so steady lists don't allocate.
     OmniItem[] matches;
     int[] scores;
-    // Highlighted id and box rect as of the last draw. See omni_current, omni_rect.
+    // Highlighted id as of the last draw. See omni_current.
     int current = -1;
-    mu_Rect rect;
 }
 
 /// Whether the box is open (and owns the keyboard).
@@ -158,10 +118,8 @@ void omni_show(ref Omnibar o, char prefix = 0)
     o.prompting = false;
     o.tag = null;
     o.focusWanted = true;
-    o.recaret = true;
     o.selected = 0;
     o.scroll = 0;
-    o.wheelAccum = 0;
     o.text[0] = prefix;
     o.text[prefix ? 1 : 0] = 0;
 }
@@ -213,10 +171,8 @@ void omni_refill(ref Omnibar o, const(char)[] query)
 {
     o.shown = true;
     o.focusWanted = true;
-    o.recaret = true;
     o.selected = 0;
     o.scroll = 0;
-    o.wheelAccum = 0;
 
     size_t at = omni_start(o);
     size_t n = query.length;
@@ -232,12 +188,6 @@ void omni_refill(ref Omnibar o, const(char)[] query)
 int omni_current(ref const(Omnibar) o)
 {
     return o.current;
-}
-
-/// Last drawn rect; empty when closed.
-mu_Rect omni_rect(ref const(Omnibar) o)
-{
-    return o.shown ? o.rect : mu_Rect.init;
 }
 
 /// Open `prefix`'s mode, or close if already in it. Another mode's key switches.
@@ -271,243 +221,103 @@ const(char)[] omni_query(ref const(Omnibar) o)
     return o.text[at .. end];
 }
 
-/// Draw and handle the box. Call once per frame after the main window ends, so
-/// it's a root container on top.
-///
-/// `items`: rows for omni_mode, in natural order; filtered and ranked here.
-/// Returns: The action (one per frame), with `chosen` the accepted id, else -1.
-OmniAction omni_frame(mu_Context* ctx, ref Omnibar o, const(OmniItem)[] items,
-    int width, int height, out int chosen)
+/// Whole box text, prefix included. Slices the box's buffer.
+const(char)[] omni_text(ref const(Omnibar) o)
 {
-    chosen = -1;
-
-    // The container outlives the hidden box; sync its open flag.
-    mu_Container* cnt = mu_get_container(ctx, TITLE);
-    cnt.open = o.shown;
-    if (o.shown == false)
-        return OmniAction.none;
-
-    const(OmniItem)[] rows = omni_filter(o, items);
-    int count = cast(int) rows.length;
-
-    mu_Font font = ctx.style.font;
-    int pad  = ctx.style.padding;
-    int th   = ctx.text_height(font);
-    int boxH = th + BOX_PAD * 2;
-    int rowH = th + ROW_PAD * 2;
-    // Keep one row for the "no matches" notice so the box doesn't look broken.
-    int visible = count ? mu_min(count, o.maxRows) : 1;
-
-    // Apply last frame's wheel as whole rows before the window opens: ddui folds
-    // the scroll offset into the layout and would shift the box for a frame.
-    if (cnt.scroll.y != 0)
-    {
-        o.wheelAccum += cnt.scroll.y;
-        cnt.scroll.y = 0;
-    }
-    cnt.scroll.x = 0; // no horizontal scroll; ddui doesn't clamp x
-    int wheelRows = o.wheelAccum / rowH;
-    if (wheelRows != 0)
-    {
-        o.scroll += wheelRows;
-        o.wheelAccum -= wheelRows * rowH;
-    }
-
-    int w = mu_clamp(width - MARGIN * 2, MIN_WIDTH, o.width);
-    int h = pad * 2 + boxH + ctx.style.spacing + visible * rowH;
-
-    // Every frame: list size and window size change.
-    cnt.rect = mu_Rect((width - w) / 2, o.top, w, h);
-    o.rect = cnt.rect;
-    if (o.focusWanted)
-        mu_bring_to_front(ctx, cnt);
-
-    if (mu_begin_window_ex(ctx, TITLE, cnt.rect,
-            MU_OPT_NOTITLE | MU_OPT_NORESIZE | MU_OPT_NOSCROLL | MU_OPT_CLOSED) == 0)
-        return OmniAction.none;
-
-    static immutable int[1] full = [ -1 ];
-
-    // Id taken manually (not via mu_textbox) so focus can be set on the opening
-    // frame, before mu_update_control.
-    mu_layout_row(ctx, 1, full.ptr, boxH);
-    mu_Rect box = mu_layout_next(ctx);
-    mu_Id qid = mu_get_id(ctx, QUERY.ptr, cast(int) QUERY.length);
-    // ddui only repositions the caret on focus change; move it after external
-    // writes.
-    if (o.recaret)
-    {
-        o.recaret = false;
-        ctx.caret_id = qid;
-        ctx.caret = ctx.select_anchor = omni_textlen(o);
-    }
-    bool raised = o.focusWanted;
-    if (raised)
-    {
-        o.focusWanted = false;
-        mu_set_focus(ctx, qid);
-    }
-    int res = mu_textbox_raw(ctx, o.text.ptr, cast(int) o.text.length, qid, box, 0);
-    // Opened by a click (menu item): ddui drops focus from controls clicked
-    // outside, which would read as a dismissal below and close the box instantly.
-    if (raised && ctx.focus != qid)
-        mu_set_focus(ctx, qid);
-    if (res & MU_RES_CHANGE)
-    {
-        // New list: reset the highlight to the best row.
-        o.selected = 0;
-        o.scroll   = 0;
-        o.wheelAccum = 0;
-    }
-
-    // Prompts show their own hint instead of the prefix sheet.
-    string hint = o.prompting ? o.hint : HINT;
-    if (o.text[0] == 0 && hint.length)
-        mu_draw_text(ctx, font, hint,
-            mu_Vec2(box.x + pad + HINT_INSET, box.y + (box.h - th) / 2), o.colors.hint);
-    if (o.tag.length)
-    {
-        int tw = ctx.text_width(font, o.tag.ptr, cast(int) o.tag.length);
-        int qw = ctx.text_width(font, o.text.ptr, cast(int) omni_textlen(o));
-        if (pad + qw + ROW_GAP + tw + pad <= box.w)
-            mu_draw_text(ctx, font, o.tag,
-                mu_Vec2(box.x + box.w - pad - tw, box.y + (box.h - th) / 2), o.colors.detail);
-    }
-
-    // Clamp the selection to a shrunken list, then step. Arrows wrap.
-    if (o.selected >= count)
-        o.selected = count ? count - 1 : 0;
-    bool moved;
-    if (count && ctx.key_pressed & (OMNI_KEY_UP | OMNI_KEY_DOWN))
-    {
-        int step = (ctx.key_pressed & OMNI_KEY_UP) ? count - 1 : 1;
-        o.selected = (o.selected + step) % count;
-        moved = true;
-    }
-    // Paging clamps instead of wrapping.
-    if (count && ctx.key_pressed & (OMNI_KEY_PAGEUP | OMNI_KEY_PAGEDOWN))
-    {
-        int step = (ctx.key_pressed & OMNI_KEY_PAGEUP) ? -visible : visible;
-        o.selected = mu_clamp(o.selected + step, 0, count - 1);
-        moved = true;
-    }
-    o.current = count ? rows[o.selected].id : -1;
-
-    mu_layout_row(ctx, 1, full.ptr, visible * rowH);
-    mu_Rect list = mu_layout_next(ctx);
-    mu_draw_rect(ctx, list, o.colors.list);
-
-    // NOSCROLL box isn't a wheel target; set it manually while hovered so the
-    // grid below doesn't scroll. Applied at frame end, read above.
-    if (mu_mouse_over(ctx, cnt.body_))
-        ctx.scroll_target = cnt;
-
-    // Scroll minimally to follow the selection, only when it moved; wheel
-    // scrolling is left alone.
-    if (moved)
-    {
-        if (o.scroll > o.selected)
-            o.scroll = o.selected;
-        if (o.scroll < o.selected - visible + 1)
-            o.scroll = o.selected - visible + 1;
-    }
-    o.scroll = mu_clamp(o.scroll, 0, mu_max(0, count - visible));
-
-    // Scrollbar room only when the list overflows.
-    int barW = count > visible ? BAR_W + BAR_INSET * 2 : 0;
-
-    // Shift chooses accept vs transfer, for Enter and click alike.
-    OmniAction taken = (ctx.key_down & MU_KEY_SHIFT) ? OmniAction.transfer : OmniAction.accept;
-    OmniAction action = (res & MU_RES_SUBMIT) && count ? taken : OmniAction.none;
-
-    // Swallow Tab: ddui focus nav would leave the box and dismiss it.
-    if (ctx.key_pressed & MU_KEY_TAB)
-    {
-        ctx.key_pressed &= ~MU_KEY_TAB;
-        if (count && action == OmniAction.none)
-            action = OmniAction.complete;
-    }
-
-    if (count == 0)
-    {
-        mu_draw_text(ctx, font, EMPTY,
-            mu_Vec2(list.x + ROW_INSET, list.y + (rowH - th) / 2), o.colors.hint);
-    }
-    else foreach (int k; 0 .. visible)
-    {
-        int i = o.scroll + k;
-        mu_Rect r = mu_Rect(list.x, list.y + k * rowH, list.w, rowH);
-
-        // Control only for hover and click.
-        mu_Id rid = mu_get_id(ctx, &i, i.sizeof);
-        mu_update_control(ctx, rid, r, 0);
-        if (ctx.mouse_pressed == MU_MOUSE_LEFT && ctx.focus == rid)
-        {
-            o.selected = i;
-            action = taken;
-        }
-
-        bool active = i == o.selected;
-        if (active)
-        {
-            mu_draw_rect(ctx, r, o.colors.selected);
-            mu_draw_rect(ctx, mu_Rect(r.x, r.y, ACCENT_W, r.h), o.colors.accent);
-        }
-        else if (ctx.hover == rid)
-            mu_draw_rect(ctx, r, o.colors.hover);
-
-        // Text stops before the scrollbar; the row stays full width for clicks.
-        omni_row(ctx, o.colors, rows[i], mu_Rect(r.x, r.y, r.w - barW, r.h));
-    }
-
-    if (barW)
-        omni_scrollbar(ctx, o.colors, mu_Rect(list.x + list.w - BAR_INSET - BAR_W, list.y,
-            BAR_W, list.h), o.scroll, visible, count);
-
-    // Losing focus (click elsewhere, menu) dismisses. Enter is handled above.
-    if (action == OmniAction.none && ctx.focus != qid)
-        action = OmniAction.dismiss;
-
-    if (action != OmniAction.none)
-    {
-        if (action != OmniAction.dismiss)
-            chosen = rows[o.selected].id;
-        // Complete keeps the box open.
-        if (action != OmniAction.complete)
-            omni_hide(o);
-    }
-
-    mu_end_window(ctx);
-    return action;
+    return o.text[0 .. omni_textlen(o)];
 }
+
+/// Replace the box text with what the user typed: the list starts over at the
+/// best row. Cut to the buffer size.
+void omni_type(ref Omnibar o, const(char)[] s)
+{
+    size_t n = s.length < o.text.length ? s.length : o.text.length - 1;
+    o.text[0 .. n] = s[0 .. n];
+    o.text[n] = 0;
+    o.selected = 0;
+    o.scroll = 0;
+}
+
+/// Placeholder for an empty box: the prompt's hint, else the prefix sheet.
+string omni_hint(ref const(Omnibar) o)
+{
+    return o.prompting ? o.hint : HINT;
+}
+
+/// Tag set by omni_tag, null for none.
+string omni_tag_text(ref const(Omnibar) o)
+{
+    return o.tag;
+}
+
+/// Whether the box asked for focus with the caret at the end since the last
+/// call (opened, refilled).
+bool omni_take_focus(ref Omnibar o)
+{
+    bool wanted = o.focusWanted;
+    o.focusWanted = false;
+    return wanted;
+}
+
+/// Highlighted row index into `rows` (from omni_filter), clamped to them.
+/// Also sets the id omni_current reports.
+int omni_highlight(ref Omnibar o, const(OmniItem)[] rows)
+{
+    if (o.selected >= rows.length)
+        o.selected = rows.length ? cast(int) rows.length - 1 : 0;
+    o.current = rows.length ? rows[o.selected].id : -1;
+    return o.selected;
+}
+
+/// Move the highlight `delta` rows of `count`, `visible` at once. Steps wrap,
+/// pages (`wrap` false) stop at the ends. The list scrolls to follow.
+void omni_move(ref Omnibar o, int count, int delta, bool wrap, int visible)
+{
+    if (count <= 0)
+        return;
+    int at = o.selected + delta;
+    if (wrap)
+        at = ((at % count) + count) % count;
+    else
+        at = at < 0 ? 0 : at >= count ? count - 1 : at;
+    o.selected = at;
+    if (o.scroll > at)
+        o.scroll = at;
+    if (o.scroll < at - visible + 1)
+        o.scroll = at - visible + 1;
+}
+
+/// Highlight row `index`, as for a click.
+void omni_pick(ref Omnibar o, int index)
+{
+    o.selected = index > 0 ? index : 0;
+}
+
+/// First visible row, clamped for `count` rows with `visible` shown.
+int omni_scroll(ref Omnibar o, int count, int visible)
+{
+    int last = count > visible ? count - visible : 0;
+    o.scroll = o.scroll < 0 ? 0 : o.scroll > last ? last : o.scroll;
+    return o.scroll;
+}
+
+/// Scroll the list `rows` rows, the highlight stays. See omni_scroll.
+void omni_wheel(ref Omnibar o, int rows)
+{
+    o.scroll += rows;
+}
+
+/// Notice shown in place of rows when nothing matches.
+enum string OMNI_EMPTY = "no matches";
+
 
 private:
 
-/// Window title and container key. Not drawn (MU_OPT_NOTITLE).
-enum string TITLE = "omnibar";
-/// Query box id, scoped under the window.
-enum string QUERY = "query";
-
 /// Placeholder, also shown when nothing matches.
-enum string HINT  = "tabs   >  commands   :  go to   /  find   =  inspect   @  bookmarks   ?  keys";
-enum string EMPTY = "no matches";
+enum string HINT  = "tabs, > commands, : go to, / find, = inspect, @ bookmarks, ? keys";
 
 /// Query buffer size; fits long paths.
 enum size_t TEXT_MAX = 192;
-
-enum int MARGIN     = 40; // either side of the box
-enum int MIN_WIDTH  = 240;
-enum int BOX_PAD    = 6;    /// query box padding around one line
-enum int ROW_PAD    = 4;    /// per list row
-enum int ROW_INSET  = 10;   /// row left/right inset
-enum int ROW_GAP    = 10;   /// between label and detail
-enum int ACCENT_W   = 2;    /// selected row left edge
-enum int ROW_DOT    = 6;    /// unsaved dot size
-enum int HINT_INSET = 4;    /// placeholder offset past the caret
-enum int BAR_W      = 3;    /// scrollbar width
-enum int BAR_INSET  = 3;    /// either side of the scrollbar
-enum int BAR_MIN    = 12;   /// min thumb height
-enum int DETAIL_SHARE = 2;  /// Detail column may take up to 1/n of the row before eliding.
 
 /// Query start: past the prefix, if the mode has one.
 size_t omni_start(ref const(Omnibar) o)
@@ -544,7 +354,7 @@ OmniMode omni_prefix_mode(char prefix)
 
 /// Filter `items` by the query, best first; stable for equal scores.
 /// Returns: A slice of the box's storage, valid until the next call.
-const(OmniItem)[] omni_filter(ref Omnibar o, const(OmniItem)[] items)
+public const(OmniItem)[] omni_filter(ref Omnibar o, const(OmniItem)[] items)
 {
     const(char)[] query = omni_query(o);
     if (o.matches.length < items.length)
@@ -703,52 +513,4 @@ unittest
     assert(got.length == 1);
     type("zzz");
     assert(omni_filter(o, bare).length == 0);
-}
-
-/// Read-only scrollbar (the list is keyboard-driven).
-void omni_scrollbar(mu_Context* ctx, ref const(OmniColors) c, mu_Rect track,
-    int scroll, int visible, int count)
-{
-    mu_draw_rect(ctx, track, c.track);
-
-    // Min height so long lists still show a thumb.
-    int thumbH = mu_clamp(visible * track.h / count, BAR_MIN, track.h);
-    int travel = track.h - thumbH;
-    int last   = count - visible;
-    int y = track.y + (last > 0 ? scroll * travel / last : 0);
-    mu_draw_rect(ctx, mu_Rect(track.x, y, track.w, thumbH), c.thumb);
-}
-
-/// Draw a row: label left, elided after the detail column and dot.
-void omni_row(mu_Context* ctx, ref const(OmniColors) c, ref const(OmniItem) it, mu_Rect r)
-{
-    mu_Font font = ctx.style.font;
-    int th = ctx.text_height(font);
-    int y  = r.y + (r.h - th) / 2;
-    int right = r.x + r.w - ROW_INSET;
-
-    // Detail is elided first so long paths don't crowd out the label.
-    char[256] dscratch = void;
-    string detail = ui_elide(ctx, it.detail, r.w / DETAIL_SHARE, dscratch);
-    int detailW = detail.length ?
-        ctx.text_width(font, detail.ptr, cast(int) detail.length) : 0;
-    if (detailW)
-    {
-        mu_draw_text(ctx, font, detail, mu_Vec2(right - detailW, y), c.detail);
-        right -= detailW + ROW_GAP;
-    }
-
-    if (it.marked)
-    {
-        mu_draw_rect(ctx, mu_Rect(right - ROW_DOT, y + (th - ROW_DOT) / 2,
-            ROW_DOT, ROW_DOT), c.accent);
-        right -= ROW_DOT + ROW_GAP;
-    }
-
-    char[256] lscratch = void;
-    int labelX = r.x + ROW_INSET;
-    string label = ui_elide(ctx, it.label, right - labelX, lscratch);
-    if (label.length)
-        mu_draw_text(ctx, font, label, mu_Vec2(labelX, y),
-            ctx.style.colors[MU_COLOR_TEXT]);
 }

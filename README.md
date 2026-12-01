@@ -1,7 +1,8 @@
 # <img src="assets/icon/vddhx-64.png" width="28" alt=""> vddhx
 
 A graphical port of the [ddhx](https://github.com/dd86k/ddhx) hex editor on
-SDL3 and [ddui](https://github.com/dd86k/ddui), while using the same robust document core as ddhx.
+[dentrite](https://github.com/dd86k/dentrite) and SDL3, while using the same
+robust document core as ddhx.
 
 Tabs and splits, byte-class coloring, a minimap, ddhx's find and goto syntax,
 bookmarks, byte-for-byte compare, and an omnibar over the lot.
@@ -13,48 +14,41 @@ Currently supports Windows, macOS, and Linux.
 ## Building
 
 Requirements:
-- A D compiler with front-end 2.103 or newer (bindbc-sdl uses named arguments)
-  - DMD: 2.103 or newer
-  - GDC: 14 or newer (13 has the front-end, but its back-end crashes on bindbc-sdl)
-  - LDC: 1.33 or newer
+- A D compiler with front-end 2.108 or newer
+  - DMD: 2.108 or newer
+  - GDC: 14 or newer
+  - LDC: 1.38 or newer
 - DUB: Available via dlang.org (bundled with dmd) or your distro's package manager
+- SDL3, FreeType and HarfBuzz
 
-The default configuration opens SDL3 dynamically at startup, so you'll need the
-SDL3 and SDL3_ttf shared libraries installed (`libsdl3-0` and `libsdl3-ttf-0` on
-Debian/Ubuntu, `SDL3.dll` and `SDL3_ttf.dll` beside the executable on Windows).
+The default configuration links the system's libraries (`libsdl3-dev`,
+`libfreetype-dev`, `libharfbuzz-dev` on Debian/Ubuntu, `SDL3-devel`,
+`freetype-devel`, `harfbuzz-devel` on Fedora, `sdl3 freetype harfbuzz` from
+Homebrew):
 
 ```
 dub build
 ```
 
-The `static` configuration links SDL3 in instead, for a binary that runs with
-nothing installed, and needs the libraries built first:
+The `static` configuration links all three in instead, for a binary that runs
+with nothing installed. This is the way to build on Windows. It needs the
+libraries built first, which `tools/build-libs.d` does, into `~/.local` or
+`.\install` on Windows:
 
 ```
+dmd -run tools/build-libs.d       # or: rdmd tools/build-libs.d
+gdmd -run tools/build-libs.d      # or: gdc -o build-libs tools/build-libs.d && ./build-libs
+ldmd2 -run tools/build-libs.d     # or: ldc2 -run tools/build-libs.d
 dub build -c static
 ```
 
-There are SDL3 static libraries build scripts available if SDL3 dynamic libraries
-are unavailable. This makes building SDL3 static libraries easier.
-
-These defaults to installing the libraries in `~/.local` or `.\install` on Windows:
-
-```
-dmd -run tools/build-sdl3.d       # or: rdmd tools/build-sdl3.d
-gdmd -run tools/build-sdl3.d      # or: gdc -o build-sdl3 tools/build-sdl3.d && ./build-sdl3
-ldmd2 -run tools/build-sdl3.d     # or: ldc2 -run tools/build-sdl3.d
-```
-
-Options go after the file name, e.g. `dmd -run tools/build-sdl3.d --help`.
+Options go after the file name, e.g. `dmd -run tools/build-libs.d --help`.
 
 ## Variables
 
-SDL reads a few environment variables of its own, useful for diagnostics or
-preference.
+vddhx draws with OpenGL 3.3, or in software when that fails to start. SDL reads
+a few environment variables of its own, useful for diagnostics or preference.
 
-- `SDL_RENDER_DRIVER`: Renderer, or a comma-separated list to try in order
-  (`vulkan`, `opengl`, `software`, ...). Unset, SDL picks the first that works.
-  If none of the listed ones work, vddhx warns and lets SDL pick.
 - `SDL_VIDEO_DRIVER`: Video backend (`wayland`, `x11`, `windows`, ...).
 
 ## Files
@@ -112,8 +106,7 @@ Options that help narrow a problem down:
   fontconfig. If text renders badly without it and fine with it, the system
   fonts are at fault.
 
-For rendering or window problems, see [Variables](#variables) to pick another
-renderer or video backend.
+For window problems, see [Variables](#variables) to pick another video backend.
 
 ## Hacking
 
@@ -125,11 +118,11 @@ MIT, see [LICENSE](LICENSE). Copyright (c) 2026, dd86k <dd@dax.moe>.
 
 Dependencies:
 - [ddhx](https://github.com/dd86k/ddhx) (MIT),
-- [ddui](https://github.com/dd86k/ddui) (BSD-3-Clause),
+- [dentrite](https://github.com/dd86k/dentrite),
 - [ddlogger](https://github.com/dd86k/ddlogger) (BSL-1.0),
-- [bindbc-sdl](https://github.com/BindBC/bindbc-sdl) (BSL-1.0),
-- and [SDL3](https://github.com/libsdl-org/SDL) with SDL3_ttf (zlib).
+- [SDL3](https://github.com/libsdl-org/SDL) (zlib),
+- [FreeType](https://freetype.org) (FTL),
+- and [HarfBuzz](https://harfbuzz.github.io) (MIT).
 
-The `static` configuration also links FreeType and HarfBuzz into the binary:
-portions of that build are copyright (c) The FreeType Project
+Portions of this software are copyright (c) The FreeType Project
 (<https://freetype.org>), all rights reserved.

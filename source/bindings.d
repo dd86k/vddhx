@@ -14,9 +14,56 @@ import std.conv : to;
 import std.uni : toLower;
 import std.utf : decode, UTFException;
 
-import bindbc.sdl;
-
 import ui;
+
+/// SDL3 key codes the bindings name: characters as their code point, other
+/// keys as scan code with bit 30 set. Same values as dentrite's Key.
+enum : uint
+{
+    KEY_BACKSPACE = 0x08,           /// Backspace.
+    KEY_TAB       = 0x09,           /// Tab.
+    KEY_RETURN    = 0x0d,           /// Enter.
+    KEY_ESCAPE    = 0x1b,           /// Esc.
+    KEY_SPACE     = 0x20,           /// Space bar.
+    KEY_PLUS      = 0x2b,           /// `+`.
+    KEY_MINUS     = 0x2d,           /// `-`.
+    KEY_0         = 0x30,           /// `0`, `1` .. `9` follow.
+    KEY_1         = 0x31,           /// `1`.
+    KEY_EQUALS    = 0x3d,           /// `=`.
+    KEY_BACKSLASH = 0x5c,           /// `\`.
+    KEY_B         = 0x62,           /// Letters are lowercase code points.
+    KEY_H         = 0x68,           /// Ditto.
+    KEY_S         = 0x73,           /// Ditto.
+    KEY_DELETE    = 0x7f,           /// Delete.
+    KEY_F1        = 0x4000_003a,    /// F1.
+    KEY_F2        = 0x4000_003b,    /// F2.
+    KEY_F3        = 0x4000_003c,    /// F3.
+    KEY_F4        = 0x4000_003d,    /// F4.
+    KEY_F5        = 0x4000_003e,    /// F5.
+    KEY_F6        = 0x4000_003f,    /// F6.
+    KEY_F7        = 0x4000_0040,    /// F7.
+    KEY_F8        = 0x4000_0041,    /// F8.
+    KEY_F9        = 0x4000_0042,    /// F9.
+    KEY_F10       = 0x4000_0043,    /// F10.
+    KEY_F11       = 0x4000_0044,    /// F11.
+    KEY_F12       = 0x4000_0045,    /// F12.
+    KEY_INSERT    = 0x4000_0049,    /// Insert.
+    KEY_HOME      = 0x4000_004a,    /// Home.
+    KEY_PAGEUP    = 0x4000_004b,    /// Page Up.
+    KEY_END       = 0x4000_004d,    /// End.
+    KEY_PAGEDOWN  = 0x4000_004e,    /// Page Down.
+    KEY_RIGHT     = 0x4000_004f,    /// Right arrow.
+    KEY_LEFT      = 0x4000_0050,    /// Left arrow.
+    KEY_DOWN      = 0x4000_0051,    /// Down arrow.
+    KEY_UP        = 0x4000_0052,    /// Up arrow.
+    KEY_KP_MINUS  = 0x4000_0056,    /// Keypad `-`.
+    KEY_KP_PLUS   = 0x4000_0057,    /// Keypad `+`.
+    KEY_KP_ENTER  = 0x4000_0058,    /// Keypad Enter.
+    KEY_KP_1      = 0x4000_0059,    /// Keypad `1`, `2` .. `9` follow.
+    KEY_KP_9      = 0x4000_0061,    /// Keypad `9`.
+    KEY_KP_0      = 0x4000_0062,    /// Keypad `0`.
+    KEY_KP_EQUALS = 0x4000_0067,    /// Keypad `=`.
+}
 
 /// Chord modifier bits.
 enum : ubyte
@@ -63,6 +110,7 @@ immutable Command[] BINDABLE = [
     Command("save",             CMD_SAVE,           "ctrl+s"),
     Command("save-as",          CMD_SAVE_AS,        "ctrl+shift+s"),
     Command("close-tab",        CMD_CLOSE_TAB,      "ctrl+w"),
+    Command("close-others",     CMD_CLOSE_OTHERS,   ""),
     Command("tab-next",         CMD_TAB_NEXT,       "ctrl+tab",             false, "Next Tab"),
     Command("tab-prev",         CMD_TAB_PREV,       "ctrl+shift+tab",       false, "Previous Tab"),
     Command("toggle-readonly",  CMD_READONLY,       ""),
@@ -115,6 +163,7 @@ immutable Command[] BINDABLE = [
     Command("zoom-reset",       CMD_ZOOM_RESET,     "ctrl+0",               true),
     Command("toggle-minimap",   CMD_MINIMAP,        ""),
     Command("toggle-breadcrumbs", CMD_CRUMBS,       ""),
+    Command("toggle-field-tooltips", CMD_FIELD_TIPS, ""),
     Command("toggle-endian",    CMD_ENDIAN,         ""),
     Command("columns",          CMD_COLUMNS,        ""),
     Command("charset",          CMD_CHARSET,        ""),
@@ -259,23 +308,20 @@ string bind_label(Chord c)
     return s ~ to!string(ch < 0x80 ? cast(dchar) toUpper(cast(char) ch) : ch);
 }
 
-/// Chord for an SDL key event, keypad keys folded into their main ones.
-Chord bind_chord(SDL_Keycode key, SDL_Keymod mod)
+/// Chord for key code `key` with MOD_* bits `mods`, keypad keys folded into
+/// their main ones.
+Chord bind_chord(uint key, ubyte mods)
 {
-    ubyte mods;
-    if (mod & SDL_KMOD_CTRL)  mods |= MOD_CTRL;
-    if (mod & SDL_KMOD_ALT)   mods |= MOD_ALT;
-    if (mod & SDL_KMOD_SHIFT) mods |= MOD_SHIFT;
 
     switch (key)
     {
-    case SDLK_KP_ENTER:  key = SDLK_RETURN; break;
-    case SDLK_KP_PLUS:   key = SDLK_PLUS;   break;
-    case SDLK_KP_MINUS:  key = SDLK_MINUS;  break;
-    case SDLK_KP_EQUALS: key = SDLK_EQUALS; break;
-    case SDLK_KP_0:      key = SDLK_0;      break;
-    case SDLK_KP_1: .. case SDLK_KP_9:
-        key = cast(SDL_Keycode)(SDLK_1 + (key - SDLK_KP_1));
+    case KEY_KP_ENTER:  key = KEY_RETURN; break;
+    case KEY_KP_PLUS:   key = KEY_PLUS;   break;
+    case KEY_KP_MINUS:  key = KEY_MINUS;  break;
+    case KEY_KP_EQUALS: key = KEY_EQUALS; break;
+    case KEY_KP_0:      key = KEY_0;      break;
+    case KEY_KP_1: .. case KEY_KP_9:
+        key = KEY_1 + (key - KEY_KP_1);
         break;
     default:
     }
@@ -470,32 +516,32 @@ struct KeyName
 
 /// Named keys. Esc stays the omnibar's and the job cancel's.
 immutable KeyName[] KEY_NAMES = [
-    KeyName("left-arrow",  SDLK_LEFT,      "Left"),
-    KeyName("right-arrow", SDLK_RIGHT,     "Right"),
-    KeyName("up-arrow",    SDLK_UP,        "Up"),
-    KeyName("down-arrow",  SDLK_DOWN,      "Down"),
-    KeyName("home",        SDLK_HOME,      "Home"),
-    KeyName("end",         SDLK_END,       "End"),
-    KeyName("page-up",     SDLK_PAGEUP,    "PgUp"),
-    KeyName("page-down",   SDLK_PAGEDOWN,  "PgDn"),
-    KeyName("insert",      SDLK_INSERT,    "Insert"),
-    KeyName("delete",      SDLK_DELETE,    "Delete"),
-    KeyName("tab",         SDLK_TAB,       "Tab"),
-    KeyName("backspace",   SDLK_BACKSPACE, "Backspace"),
-    KeyName("enter",       SDLK_RETURN,    "Enter"),
-    KeyName("spacebar",    SDLK_SPACE,     "Space"),
-    KeyName("f1",          SDLK_F1,        "F1"),
-    KeyName("f2",          SDLK_F2,        "F2"),
-    KeyName("f3",          SDLK_F3,        "F3"),
-    KeyName("f4",          SDLK_F4,        "F4"),
-    KeyName("f5",          SDLK_F5,        "F5"),
-    KeyName("f6",          SDLK_F6,        "F6"),
-    KeyName("f7",          SDLK_F7,        "F7"),
-    KeyName("f8",          SDLK_F8,        "F8"),
-    KeyName("f9",          SDLK_F9,        "F9"),
-    KeyName("f10",         SDLK_F10,       "F10"),
-    KeyName("f11",         SDLK_F11,       "F11"),
-    KeyName("f12",         SDLK_F12,       "F12"),
+    KeyName("left-arrow",  KEY_LEFT,      "Left"),
+    KeyName("right-arrow", KEY_RIGHT,     "Right"),
+    KeyName("up-arrow",    KEY_UP,        "Up"),
+    KeyName("down-arrow",  KEY_DOWN,      "Down"),
+    KeyName("home",        KEY_HOME,      "Home"),
+    KeyName("end",         KEY_END,       "End"),
+    KeyName("page-up",     KEY_PAGEUP,    "PgUp"),
+    KeyName("page-down",   KEY_PAGEDOWN,  "PgDn"),
+    KeyName("insert",      KEY_INSERT,    "Insert"),
+    KeyName("delete",      KEY_DELETE,    "Delete"),
+    KeyName("tab",         KEY_TAB,       "Tab"),
+    KeyName("backspace",   KEY_BACKSPACE, "Backspace"),
+    KeyName("enter",       KEY_RETURN,    "Enter"),
+    KeyName("spacebar",    KEY_SPACE,     "Space"),
+    KeyName("f1",          KEY_F1,        "F1"),
+    KeyName("f2",          KEY_F2,        "F2"),
+    KeyName("f3",          KEY_F3,        "F3"),
+    KeyName("f4",          KEY_F4,        "F4"),
+    KeyName("f5",          KEY_F5,        "F5"),
+    KeyName("f6",          KEY_F6,        "F6"),
+    KeyName("f7",          KEY_F7,        "F7"),
+    KeyName("f8",          KEY_F8,        "F8"),
+    KeyName("f9",          KEY_F9,        "F9"),
+    KeyName("f10",         KEY_F10,       "F10"),
+    KeyName("f11",         KEY_F11,       "F11"),
+    KeyName("f12",         KEY_F12,       "F12"),
 ];
 
 /// Active bindings.
@@ -628,28 +674,28 @@ unittest
 unittest
 {
     Chord c;
-    assert(bind_parse("ctrl+shift+s", c) && c == Chord(SDLK_S, MOD_CTRL | MOD_SHIFT));
-    assert(bind_parse("Shift+Ctrl+S", c) && c == Chord(SDLK_S, MOD_CTRL | MOD_SHIFT));
-    assert(bind_parse("H", c) && c == Chord(SDLK_H, 0));
-    assert(bind_parse("page-up", c) && c == Chord(SDLK_PAGEUP, 0));
+    assert(bind_parse("ctrl+shift+s", c) && c == Chord(KEY_S, MOD_CTRL | MOD_SHIFT));
+    assert(bind_parse("Shift+Ctrl+S", c) && c == Chord(KEY_S, MOD_CTRL | MOD_SHIFT));
+    assert(bind_parse("H", c) && c == Chord(KEY_H, 0));
+    assert(bind_parse("page-up", c) && c == Chord(KEY_PAGEUP, 0));
     assert(bind_parse("]", c) && c == Chord(']', 0, true));
-    assert(bind_parse("ctrl++", c) && c == Chord(SDLK_PLUS, MOD_CTRL));
-    assert(bind_parse("ctrl+\\", c) && c == Chord(SDLK_BACKSLASH, MOD_CTRL));
+    assert(bind_parse("ctrl++", c) && c == Chord(KEY_PLUS, MOD_CTRL));
+    assert(bind_parse("ctrl+\\", c) && c == Chord(KEY_BACKSLASH, MOD_CTRL));
     assert(bind_parse("€", c) && c == Chord('€', 0, true));
     assert(bind_parse("ctrl+", c) == false);
     assert(bind_parse("ab", c) == false);
     assert(bind_parse("escape", c) == false);
 
-    assert(bind_name(Chord(SDLK_PAGEUP, MOD_CTRL)) == "ctrl+page-up");
-    assert(bind_label(Chord(SDLK_S, MOD_CTRL | MOD_SHIFT)) == "Ctrl+Shift+S");
+    assert(bind_name(Chord(KEY_PAGEUP, MOD_CTRL)) == "ctrl+page-up");
+    assert(bind_label(Chord(KEY_S, MOD_CTRL | MOD_SHIFT)) == "Ctrl+Shift+S");
     assert(bind_label(Chord(']', 0, true)) == "]");
-    assert(bind_chord(SDLK_KP_PLUS, SDL_KMOD_LCTRL) == Chord(SDLK_PLUS, MOD_CTRL));
+    assert(bind_chord(KEY_KP_PLUS, MOD_CTRL) == Chord(KEY_PLUS, MOD_CTRL));
 }
 
 unittest
 {
     bind_defaults();
-    Chord ctrlB = Chord(SDLK_B, MOD_CTRL);
+    Chord ctrlB = Chord(KEY_B, MOD_CTRL);
     assert(bind_find(ctrlB) == CMD_MARK);
     assert(bind_keys(CMD_REDO) == "Ctrl+Y");
     assert(bind_keys_all(CMD_REDO) == "Ctrl+Y, Ctrl+Shift+Z");
@@ -660,7 +706,7 @@ unittest
     assert(bind_find(ctrlB) == CMD_LEFT);
     assert(bind_keys(CMD_MARK) == "");
     assert(unbind_key("ctrl+b") && bind_find(ctrlB) == CMD_MARK);
-    assert(unbind_key("h") && bind_find(Chord(SDLK_H, 0)) == -1);
+    assert(unbind_key("h") && bind_find(Chord(KEY_H, 0)) == -1);
     assert(bind_key("h", "nope") == false);
     assert(bind_key("ctrl+b", "left"));
     assert(bind_key("h", "left"));

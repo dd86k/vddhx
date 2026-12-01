@@ -11,7 +11,9 @@
 /// which name no bytes.
 ///
 /// The inspector writes one scalar at the caret: a type name then its value,
-/// `u32 1234` or `f64 -0.5`, encoded as find would encode `u32:1234`.
+/// `u32 1234` or `f64 -0.5`, encoded as find would encode `u32:1234`. Integers
+/// also take an offset's 0x, 0b, and leading 0 (octal) prefixes, as ddhx's uscan
+/// reads them, and are checked by value: `i8 0xff` is too large, `u8 0xff` fits.
 ///
 /// Find-replace takes ddhx's `NEEDLE -- REPLACEMENT`: each match is overwritten
 /// with the replacement, repeated or cut to the match length, so sizes hold.
@@ -23,10 +25,11 @@ import std.string : icmp, indexOf, strip, stripLeft;
 import std.system : Endian;
 
 import ddhx.inspector : InspectorType;
+import messages : MSG_INVALID_NUMBER, MSG_VALUE_OUT_OF_RANGE;
 import patterns : pattern, Pattern, PATTERN_NOT_BYTES;
 import ranges : range, Range, RangeSentinel, RANGE_RELATIVE;
 import search : Needle, search_parse_args, search_prefixed;
-import utils : Argument, arguments;
+import utils : Argument, arguments, uscan;
 
 /// Parsed write: where, how far, and the repeated bytes.
 struct EditRequest
@@ -115,6 +118,19 @@ bool edit_scalar_split(const(char)[] text, out InspectorType type, out const(cha
 /// Returns: null, or what's wrong.
 string edit_scalar(InspectorType type, const(char)[] value, Endian endian, out ubyte[] data)
 {
+    // 0x, 0b, octal: the pattern takes decimal only.
+    if (type != InspectorType.f32 && type != InspectorType.f64 &&
+        value.length > 1 && value[0] == '0')
+    {
+        ulong number;
+        try number = uscan(value.idup);
+        catch (Exception)
+            return format("%s%s %s", MSG_INVALID_NUMBER, type, value);
+        // As decimal, so the pattern checks the range and encodes it.
+        if (edit_bytes([ Argument(format("%s:%d", type, number)) ], endian, data))
+            return format("%s%s %s", MSG_VALUE_OUT_OF_RANGE, type, value);
+        return null;
+    }
     return edit_bytes([ Argument(format("%s:%s", type, value)) ], endian, data);
 }
 
@@ -263,4 +279,26 @@ unittest
     assert(edit_scalar(InspectorType.u16, "-1", Endian.littleEndian, data) !is null);
     assert(edit_scalar(InspectorType.u32, "1..5", Endian.littleEndian, data) !is null);
     assert(edit_scalar(InspectorType.u32, "abc", Endian.littleEndian, data) !is null);
+
+    // Offset prefixes, checked by value.
+    assert(edit_scalar(InspectorType.u32, "0x11223344", Endian.littleEndian, data) is null);
+    assert(data == [ 0x44, 0x33, 0x22, 0x11 ]);
+    assert(edit_scalar(InspectorType.u16, "0b101", Endian.bigEndian, data) is null);
+    assert(data == [ 0, 5 ]);
+    assert(edit_scalar(InspectorType.u8, "010", Endian.littleEndian, data) is null);
+    assert(data == [ 8 ]);
+    assert(edit_scalar(InspectorType.u8, "09", Endian.littleEndian, data) is null);
+    assert(data == [ 9 ]);
+    assert(edit_scalar(InspectorType.u64, "0xffffffffffffffff", Endian.littleEndian, data) is null);
+    assert(data == [ 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff ]);
+    assert(edit_scalar(InspectorType.i16, "0x7fff", Endian.littleEndian, data) is null);
+    assert(data == [ 0xff, 0x7f ]);
+    assert(edit_scalar(InspectorType.i8, "0xff", Endian.littleEndian, data) ==
+        MSG_VALUE_OUT_OF_RANGE ~ "i8 0xff");
+    assert(edit_scalar(InspectorType.u8, "0x100", Endian.littleEndian, data) !is null);
+    assert(edit_scalar(InspectorType.u32, "0x", Endian.littleEndian, data) ==
+        MSG_INVALID_NUMBER ~ "u32 0x");
+    assert(edit_scalar(InspectorType.u32, "0x1g", Endian.littleEndian, data) !is null);
+    assert(edit_scalar(InspectorType.u32, "019", Endian.littleEndian, data) !is null);
+    assert(edit_scalar(InspectorType.f32, "0x1", Endian.littleEndian, data) !is null);
 }

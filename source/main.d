@@ -1,381 +1,305 @@
-/// Main loop.
+/// Entry point: command line, logging, preferences, then the window.
+/// Authors: dd86k <dd@dax.moe>
 module main;
 
-import core.stdc.errno : errno;
-import core.stdc.stdlib : malloc;
-import core.stdc.string : strerror;
-import core.time : MonoTime, Duration, nsecs;
-import std.format : format;
-import std.stdio : write;
-import std.string : fromStringz, toStringz;
+import core.time : MonoTime, Duration;
+import std.algorithm.sorting : sort;
+import std.conv : to;
+import std.getopt : getopt, GetoptResult;
+import std.stdio : writefln;
+import std.string : split;
 
-import bindbc.sdl;
-
-import about : VERSION, COMPILER, HOMEPAGE, LICENSE;
 import ddlogger;
-import ddui;
+import dentrite.backend.software : SoftwareRenderer;
+import dentrite.draw : DrawList;
+import dentrite.geom : Point;
+import dentrite.headless : HeadlessPlatform;
+import dentrite.host : Host, LibraryStyles;
+import dentrite.node : PaintContext;
+import dentrite.signals;
+import dentrite.text : FontFile;
+import dentrite.theme : Theme;
+import dentrite.window;
+
+import cli : HELP, VERSION_TEXT, cli_print;
+version (Windows) import cli : console_attach;
 import elevate : ELEVATE_ARG, elevate_helper;
+import hexgrid;
+import hexview;
 import icon : icon_apply;
-import input : input_event;
-import loader;
 import logging : logging_init, logging_sdl;
 import preferences : prefs_load;
-import render;
+import bindings : bind_defaults;
+import theme : theme_defaults, theme_use;
 import ui;
+import ui.crumbs : CrumbStyle;
+import ui.host : hostFont, host_builtin, host_init, host_set_builtin;
+import ui.shell : shell_build, shell_grid;
+version (Screenshots)
+{
+    import ui.keys : keys_run;
+    import ui.shots : shots_run;
+}
 
-version (Screenshots) import screenshots;
-version (FrameStats) import framestats;
+/// Embedded font for every slot until fonts come from preferences.
+private immutable ubyte[] embeddedFont = cast(immutable(ubyte)[]) import("DejaVuSansMono.ttf");
 
-private enum VERSION_TEXT =
-    "vddhx " ~ VERSION ~ "\n" ~
-    "Built with " ~ COMPILER ~ "\n" ~
-    "License: " ~ LICENSE ~ "\n" ~
-    HOMEPAGE ~ "\n";
+/// Window options shared by the window and the headless host.
+WindowOptions options(int width, int height)
+{
+    WindowOptions o;
+    o.title = "vddhx";
+    o.width = width;
+    o.height = height;
+    o.minWidth = 640;
+    o.minHeight = 480;
+    o.fontFiles = FontFile(data: embeddedFont);
+    o.systemFallbacks = host_builtin() == false;
+    o.popupWindows = false; // NOTE: see DENTRITE.md, popup windows on Wayland
+    o.accessibility = false; // TODO: default on later
+    o.checkTheme = (Theme t) { t.check!(LibraryStyles, HexStyle, CrumbStyle)(); };
+    return o;
+}
 
-private enum HELP =
-    "Graphical hex editor\n" ~
+/// Headless host of `w` by `h` drawing in software, for shots and timings.
+Host headless(int w, int h)
+{
+    return new Host(new HeadlessPlatform(w, h), new SoftwareRenderer, options(w, h));
+}
+
+/// Prefs, theme and the first tabs on `host`: `paths`, or a scratch buffer.
+/// `themeName` replaces the prefs' theme when set.
+void start(Host host, string[] paths, string themeName)
+{
+    hostFont = embeddedFont;
+    host_init(host);
+    ui_theme_apply();
+    if (themeName.length && theme_use(themeName) == false)
+        logWarn("no theme %s", themeName);
+    ui_zoom(0);
+    ui_fonts(false);
+    ui_init();
+    foreach (string path; paths)
+        ui_open(path);
+}
+
+/// Writes one headless frame of the shell to `path`.
+void shot(string path, int w, int h, string[] paths, string themeName)
+{
+    Host host = headless(w, h);
+    scope (exit)
+        host.close();
+    hexMapWait = true; // complete minimap, independent of disk timing
+    start(host, paths, themeName);
+    scope Scope root = effectScope(() { host.setRoot(shell_build(host)); });
+    host.setFocus(shell_grid());
+    host.frame();
+    host.screenshotPath = path;
+    host.requestFrame();
+    host.frame();
+    writefln("%s: %dx%d", path, w, h);
+}
+
+version (Screenshots)
+/// Runs the key checks, or writes the screenshot set to `shots` (the readme
+/// pose if `readme`), on a headless host of `w` by `h`. 1 if a step failed.
+int scripted(int w, int h, string shots, bool readme)
+{
+    Host host = headless(w, h);
+    scope (exit)
+        host.close();
+    hexMapWait = true; // complete minimap, independent of disk timing
+    uiConfirmAuto = ConfirmAuto.discard; // the native prompt would block
+    bind_defaults();
+    theme_defaults();
+    start(host, null, null);
+    scope Scope root = effectScope(() { host.setRoot(shell_build(host)); });
+    host.setFocus(shell_grid());
+    host.frame();
+    return shots.length ? shots_run(host, shots, readme) : keys_run(host);
+}
+
+/// Prints hex panel paint and full headless frame times while scrolling, at
+/// 1080p and 4K.
+void bench(string[] paths)
+{
+    enum int FRAMES = 120;
+    bool started;
+    foreach (int[2] wh; [[1920, 1080], [3840, 2160]])
+    {
+        Host host = headless(wh[0], wh[1]);
+        scope (exit)
+            host.close();
+        if (started)
+            host_init(host);
+        else
+            start(host, paths, null);
+        started = true;
+        scope Scope root = effectScope(() { host.setRoot(shell_build(host)); });
+        host.setFocus(shell_grid());
+        host.frame();
+        HexGrid grid = shell_grid();
+        HexView* v = grid.view;
+
+        // Paint alone: the draw list the UI thread builds per changed frame.
+        Duration[] paints, frames;
+        DrawList list;
+        foreach (int i; 0 .. FRAMES)
+        {
+            hex_set_top(*v, i * 3);
+            list.clear();
+            PaintContext ctx = { list: &list, clip: grid.bounds, tree: grid.tree };
+            MonoTime t0 = MonoTime.currTime;
+            grid.paint(ctx, grid.bounds.pos);
+            paints ~= MonoTime.currTime - t0;
+        }
+        size_t cmds = list.cmds.length;
+
+        // Whole frames: layout, paint, software raster.
+        foreach (int i; 0 .. FRAMES / 4)
+        {
+            host.injectWheel(grid.bounds.pos + Point(100, 100), 48);
+            MonoTime t0 = MonoTime.currTime;
+            host.frame();
+            frames ~= MonoTime.currTime - t0;
+        }
+
+        writefln("%dx%d: %s columns, %s draw commands", wh[0], wh[1], v.columns, cmds);
+        writefln("  paint    median %s  p95 %s", median(paints), p95(paints));
+        writefln("  frame    median %s  p95 %s (software renderer)", median(frames), p95(frames));
+    }
+}
+
+/// Middle of `t`, sorted in place.
+Duration median(Duration[] t)
+{
+    sort(t);
+    return t[$ / 2];
+}
+
+/// 95th percentile of `t`, sorted in place.
+Duration p95(Duration[] t)
+{
+    sort(t);
+    return t[t.length * 95 / 100];
+}
+
+/// Options of this build past the shared ones, for `--help`.
+private enum DEV_HELP =
     "\n" ~
-    "Usage: vddhx [OPTIONS] [FILE...]\n" ~
-    "\n" ~
-    "Options:\n" ~
-    "  --builtin-font  Use only the built-in font: monospace UI, no CJK or\n" ~
-    "                  symbol glyphs, font settings ignored\n" ~
-    "  --console       Windows: attach a console for logs\n" ~
-    "  --verbose       Log debugging messages\n" ~
-    "  --trace         Log everything, SDL's verbose messages included\n" ~
-    "  -h, --help      Print this help and exit\n" ~
-    "  --version       Print version information and exit\n";
+    "Development options:\n" ~
+    "  --size WxH      Window or shot size (800x640)\n" ~
+    "  --theme NAME    Theme for this run, built-in or a user file\n" ~
+    "  --shot FILE     Write one headless frame to this PNG and exit\n" ~
+    "  --bench         Print scroll paint times at 1080p and 4K and exit\n" ~
+    "  --keys          Run the key checks and exit (screenshots build)\n" ~
+    "  --shots DIR     Write the screenshot set to this folder and exit\n" ~
+    "                  (screenshots build)\n" ~
+    "  --readme        With --shots, the README pose at 1280x800 instead\n";
 
+/// Opens the window, or writes a shot or timings, and runs until done.
 int main(string[] args)
 {
     // Elevated helper (elevate.d): one open, no window.
     if (args.length > 1 && args[1] == ELEVATE_ARG)
         return elevate_helper(args[2 .. $]);
 
-    bool console;
-    LogLevel loglevel = LogLevel.info;
-    string[] paths;
-    foreach (string arg; args[1 .. $])
+    string shotPath, shotsDir;
+    string size = "800x640";
+    string themeName;
+    bool timings, keyChecks, readme, verbose, trace, console, builtinFont, showVersion;
+    GetoptResult opts;
+    try
     {
-        switch (arg)
-        {
-        case "-h", "--help":    return cli_print(HELP);
-        case "--version":       return cli_print(VERSION_TEXT);
-        case "--builtin-font":  render_set_builtin(true); break;
-        case "--console":       console = true; break;
-        case "--verbose":       loglevel = LogLevel.debugging; break;
-        case "--trace":         loglevel = LogLevel.trace; break;
-        default:                paths ~= arg;
-        }
+        opts = getopt(args,
+            "builtin-font", &builtinFont,
+            "console", &console,
+            "verbose", &verbose,
+            "trace", &trace,
+            "version", &showVersion,
+            "shot", &shotPath,
+            "size", &size,
+            "theme", &themeName,
+            "bench", &timings,
+            "keys", &keyChecks,
+            "shots", &shotsDir,
+            "readme", &readme);
     }
+    catch (Exception e)
+    {
+        cli_print(e.msg ~ "\n");
+        return 1;
+    }
+    if (opts.helpWanted)
+        return cli_print(HELP ~ DEV_HELP);
+    if (showVersion)
+        return cli_print(VERSION_TEXT);
+    string[] paths = args[1 .. $];
 
     version (Windows)
     {
-        // GUI subsystem has no stderr; attach a console only on request.
+        // GUI subsystem has no stderr, attach a console only on request.
         if (console && console_attach())
             logAddAppender(new ConsoleAppender());
     }
     else
         logAddAppender(new ConsoleAppender());
 
-    // Don't let screenshot runs rotate out a real session's log.
-    bool logfile = true;
-    version (Screenshots)
+    // Headless runs don't rotate out a real session's log.
+    bool headlessRun = keyChecks || shotsDir.length || shotPath.length || timings;
+    LogLevel level = trace ? LogLevel.trace : verbose ? LogLevel.debugging : LogLevel.info;
+    logging_init(level, headlessRun == false);
+    logging_sdl(level);
+    host_set_builtin(builtinFont);
+
+    string[] wh = size.split("x");
+    int w = wh[0].to!int;
+    int h = wh.length > 1 ? wh[1].to!int : w;
+
+    // Before prefs_load: scripted runs use the defaults and never save.
+    if (keyChecks || shotsDir.length)
     {
-        import std.algorithm.searching : canFind;
-        logfile = args.canFind("--screenshot") == false;
-    }
-    logging_init(loglevel, logfile);
-
-    // Dynamic config: no SDL_*/TTF_* call before this, screenshot driver included.
-    if (loader_init() == false)
-        return 1;
-    scope(exit) loader_quit();
-    logging_sdl(loglevel);
-
-    version (Screenshots)
-    {
-        if (args.canFind("--screenshot"))
-            return screenshot_run(args);
-    }
-
-    if (SDL_Init(SDL_INIT_VIDEO) == false)
-        return fatal(null, format("SDL_Init: %s", SDL_GetError().fromStringz));
-    scope(exit) SDL_Quit();
-    logInfo("video driver: %s", SDL_GetCurrentVideoDriver().fromStringz);
-
-    SDL_Window* window = SDL_CreateWindow("vddhx", 800, 600, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
-    if (window is null)
-        return fatal(null, format("SDL_CreateWindow: %s", SDL_GetError().fromStringz));
-    scope(exit) SDL_DestroyWindow(window);
-
-    icon_apply(window);
-
-    if (SDL_SetWindowMinimumSize(window, 640, 480) == false)
-        return fatal(window, format("SDL_SetWindowMinimumSize: %s", SDL_GetError().fromStringz));
-
-    SDL_Renderer* renderer = render_create(window);
-    if (renderer is null)
-        return fatal(window, format("SDL_CreateRenderer: %s", SDL_GetError().fromStringz));
-    scope(exit) SDL_DestroyRenderer(renderer);
-
-    // Cap the loop to the display refresh instead of a manual frame delay.
-    if (SDL_SetRenderVSync(renderer, SDL_RENDERER_VSYNC_ADAPTIVE) == false)
-    {
-        logInfo("SDL_SetRenderVSync(SDL_RENDERER_VSYNC_ADAPTIVE) -> false, falling back to 1");
-        if (SDL_SetRenderVSync(renderer, 1) == false)
-            logInfo("no vsync on this renderer: %s", SDL_GetError().fromStringz);
-    }
-
-    string reason = render_init(renderer);
-    if (reason.length)
-        return fatal(window, reason);
-    scope(exit) render_quit();
-    render_set_density(SDL_GetWindowPixelDensity(window));
-
-    SDL_StartTextInput(window);
-
-    // mu_Context is (or was?) too large for the default MSVC stack, which is 1 MiB.
-    mu_Context *ctx = cast(mu_Context*) malloc(mu_Context.sizeof);
-    if (ctx == null)
-    {
-        logCritical("malloc: %s", strerror(errno).fromStringz);
-        return 1;
-    }
-    
-    // Set up the ddui context
-    mu_init(ctx);
-    ctx.text_width  = &render_text_width;
-    ctx.text_height = &render_text_height;
-    ctx.style.font  = render_font_ui();
-    ctx.get_clipboard = &clipboardGet;  // omnibar Ctrl+C/X/V
-    ctx.set_clipboard = &clipboardSet;
-
-    // Before ui_init: the first tab uses the defaults.
-    prefs_load();
-    ui_theme_apply();
-    ui_zoom(0);
-    ui_fonts(false);
-
-    // Window is the parent for native file dialogs.
-    ui_init(window);
-
-    // One tab per path; the first reuses the initial blank tab. Failures are
-    // skipped (ui_open logs them).
-    foreach (string path; paths)
-        ui_open(path);
-
-    logDebugging("Starting loop");
-
-    // Frames to draw after input. A click opening a popup or moving focus takes
-    // effect a frame later, so 1 isn't enough.
-    enum FRAMES_PER_INPUT = 3;
-
-    bool running = true;
-    int frames = FRAMES_PER_INPUT; // draw the first frame
-    Duration interval = frameInterval(window);
-    MonoTime frameStart;
-    bool skipped;
-    version (Screenshots) bool wantShot;
-    while (running)
-    {
-        // Idle: block in SDL instead of redrawing identical frames. All screen
-        // changes arrive as events (file dialogs push via ui_wakeup). null leaves
-        // the event queued for the drain below. While ui_animating, run on vsync.
-        if (frames <= 0 && ui_animating() == false && SDL_WaitEvent(null) == false)
-        {
-            // Only fails on error; retrying would busy-loop.
-            logCritical("SDL_WaitEvent: %s", SDL_GetError().fromStringz);
-            break;
-        }
-
-        // Nothing presented last frame, so no vsync wait happened: throttle to the
-        // refresh rate here. Before the drain so events during the wait make it in.
-        if (skipped)
-        {
-            Duration left = interval - (MonoTime.currTime - frameStart);
-            if (left > Duration.zero)
-                SDL_DelayPrecise(left.total!"nsecs");
-        }
-
-        SDL_Event event = void;
-        while (SDL_PollEvent(&event))
-        {
-            frames = FRAMES_PER_INPUT;
-            version (FrameStats) stats_event();
-
-            switch (event.type)
-            {
-            case SDL_EVENT_QUIT:
-                // All quit routes (window close, File > Quit, Ctrl+Q) go through this check.
-                if (ui_may_quit())
-                    running = false;
-                break;
-            case SDL_EVENT_WINDOW_FIRST: .. case SDL_EVENT_WINDOW_LAST:
-            case SDL_EVENT_RENDER_TARGETS_RESET, SDL_EVENT_RENDER_DEVICE_RESET:
-                // Back buffer is stale or lost.
-                mu_invalidate(ctx);
-                if (event.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED)
-                    interval = frameInterval(window);
-                if (event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED)
-                    render_set_density(SDL_GetWindowPixelDensity(window));
-                break;
-            case SDL_EVENT_SYSTEM_THEME_CHANGED:
-                // `theme auto` follows the OS.
-                ui_theme_apply();
-                mu_invalidate(ctx);
-                break;
-            default:
-                version (Screenshots)
-                {
-                    if (shotChord(event))
-                    {
-                        wantShot = true;
-                        mu_invalidate(ctx);
-                        break;
-                    }
-                }
-                input_event(ctx, event);
-            }
-        }
-
-        int width, height;
-        SDL_GetWindowSize(window, &width, &height);
-        frameStart = MonoTime.currTime;
-        version (FrameStats) stats_begin();
-        mu_begin(ctx);
-        ui_frame(ctx, width, height);
-        mu_end(ctx);
-        version (FrameStats) stats_end(Phase.build);
-
-        bool dirty = mu_frame_dirty(ctx);
-        skipped = dirty == false;
-        version (FrameStats) stats_dirty(ctx, dirty);
-        if (dirty == false)
-        {
-            --frames;
-            version (FrameStats) stats_frame_done();
-            continue;
-        }
-
-        SDL_SetRenderDrawColor(renderer, 30, 30, 46, 255);
-        SDL_RenderClear(renderer);
-        render_commands(renderer, ctx);
-        version (FrameStats) stats_end(Phase.render);
-
-        // Capture from the finished backbuffer, before presenting.
         version (Screenshots)
         {
-            if (wantShot)
-            {
-                wantShot = false;
-                enum SHOT = SCREENSHOT_DIR ~ "/vddhx.bmp";
-                if (screenshot_mkdir(SCREENSHOT_DIR) == false)
-                    logWarn("screenshot: cannot create " ~ SCREENSHOT_DIR);
-                else if (screenshot_save(renderer, SHOT))
-                    logInfo("screenshot: wrote " ~ SHOT);
-                else
-                    logWarn("screenshot: %s", SDL_GetError().fromStringz);
-            }
+            if (shotsDir.length == 0)
+                return scripted(w, h, null, false);
+            return readme ? scripted(1280, 800, shotsDir, true) : scripted(800, 600, shotsDir, false);
         }
-
-        SDL_RenderPresent(renderer);
-        version (FrameStats)
+        else
         {
-            stats_end(Phase.present);
-            stats_frame_done();
-        }
-        --frames;
-    }
-
-    return 0;
-}
-
-/// Display refresh interval, 60 Hz if unknown.
-Duration frameInterval(SDL_Window* window)
-{
-    const(SDL_DisplayMode)* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
-    float hz = mode && mode.refresh_rate > 0 ? mode.refresh_rate : 60;
-    return nsecs(cast(long)(1_000_000_000 / hz));
-}
-
-// No window or console (desktop launch) to report startup failures, so use
-// SDL's message box, which uses platform fonts.
-private int fatal(SDL_Window* window, string message)
-{
-    logCritical("%s", message);
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "vddhx", message.toStringz, window);
-    return 1;
-}
-
-/// ddui clipboard hooks for the omnibar (hex panel has its own in ui.d).
-/// SDL returns an owned copy but ddui expects a borrowed pointer, hence the
-/// static buffer. Overlong text is cut on a UTF-8 boundary.
-extern (C) private const(char)* clipboardGet(mu_Context* ctx) nothrow
-{
-    __gshared char[4096] buffer;
-
-    char* text = SDL_GetClipboardText(); // empty string if none
-    if (text is null)
-        return null;
-    scope(exit) SDL_free(text);
-
-    size_t n;
-    while (text[n] && n + 1 < buffer.length)
-    {
-        buffer[n] = text[n];
-        ++n;
-    }
-    if (text[n]) // truncated: back off partial character
-        while (n > 0 && (buffer[n] & 0xc0) == 0x80)
-            --n;
-    buffer[n] = 0;
-    return buffer.ptr;
-}
-
-/// Ditto.
-extern (C) private void clipboardSet(mu_Context* ctx, const(char)* str) nothrow
-{
-    SDL_SetClipboardText(str);
-}
-
-// Ctrl+Shift+F12 captures the frame; avoids PrintScreen and Linux's
-// Ctrl+Alt+F* VT switch. Checked before input_event so it always works.
-version (Screenshots)
-private bool shotChord(ref const(SDL_Event) event)
-{
-    return event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F12 &&
-        event.key.mod & SDL_KMOD_CTRL && event.key.mod & SDL_KMOD_SHIFT;
-}
-
-version (Windows)
-private bool console_attach()
-{
-    import core.sys.windows.windef : FALSE;
-    import core.sys.windows.wincon : AttachConsole, AllocConsole, ATTACH_PARENT_PROCESS;
-    import std.stdio : stdout, stderr;
-
-    // Alloc for shortcut launches with no parent console.
-    if (AttachConsole(ATTACH_PARENT_PROCESS) == FALSE && AllocConsole() == FALSE)
-        return false;
-    try
-    {
-        stdout.reopen("CONOUT$", "w");
-        stderr.reopen("CONOUT$", "w");
-    }
-    catch (Exception)
-        return false;
-    return true;
-}
-
-// GUI subsystem has no stdout, this tries attach the console on Windows before printing.
-private int cli_print(string text)
-{
-    version (Windows)
-    {
-        if (console_attach() == false)
+            logCritical("--keys and --shots need the screenshots build (-b screenshots)");
             return 1;
+        }
     }
-    write(text);
+    prefs_load();
+
+    if (timings)
+    {
+        bench(paths);
+        return 0;
+    }
+    if (shotPath.length)
+    {
+        shot(shotPath, w, h, paths, themeName);
+        return 0;
+    }
+
+    Window win;
+    try
+        win = new Window(options(w, h));
+    catch (Exception e)
+    {
+        // Desktop launches have no console to read the reason in.
+        alert(Severity.critical, "vddhx", e.msg);
+        return 1;
+    }
+    scope (exit)
+        win.close();
+    icon_apply(win);
+    start(win, paths, themeName);
+    scope Scope root = effectScope(() { win.setRoot(shell_build(win)); });
+    win.setFocus(shell_grid());
+    win.run();
     return 0;
 }
+
