@@ -16,16 +16,31 @@ Rules:
 - **File**: "Reload" reopens the file, picking up size changes and files
   replaced on disk. Drops edits and undo, after asking.
 - **Inspector**: type a value after a type (`=u32 1234`) and Enter writes it at
-  the caret, in the document's byte order.
+  the caret, in the document's byte order. Integers take ddhx's `0x`, `0b` and
+  leading `0` (octal) prefixes.
+- **Structure**: hovering a byte names its field in a tooltip. View > Field
+  Tooltips, Settings > Appearance, or `field-tooltips off` turn it off.
+- **Tabs**: right-click a tab for Close, Close Others, Split Right, Split Down
+  and Copy Path.
+- **Tabs**: "Close Other Tabs" command (`close-others`).
+- **Tabs**: double-click the empty part of a tab bar for a new tab.
 
 ### Changed
 
 - **UI**: Built on [dentrite](https://github.com/dd86k/dentrite) instead of ddui.
+  Panes and tabs sit in a dock: drag a tab onto a pane's drop buttons to split
+  it.
+- Drawn with OpenGL 3.3, or in software when that fails to start.
+  `SDL_RENDER_DRIVER` no longer applies.
+- The pointer turns into a text cursor over the bytes.
+- The unsaved changes prompt marks "Don't Save" in red.
 - **Packaging**: The .deb and .rpm depend on the distro's SDL3, FreeType and
   HarfBuzz. SDL3_ttf is no longer used.
 
 ### Removed
 
+- The default build no longer loads SDL3 at startup, it links SDL3, FreeType
+  and HarfBuzz when built.
 - `Ctrl+Shift+F12` frame capture in screenshots builds. `--shot FILE` writes a
   headless frame instead.
 
