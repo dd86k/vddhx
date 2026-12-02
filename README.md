@@ -61,34 +61,49 @@ Settings live in `.vddhxrc`, the first found of:
 
 The settings tab saves to the first two, never to the system file.
 
-Key bindings use ddhx's lines and names, also editable in Settings > Keys:
+### Key bindings
+
+Same lines and names as ddhx, also editable in Settings > Keys:
 ```
 bind h left
 bind ctrl+k find-next
 unbind ctrl+b
 ```
 
-Colors come from a theme: `theme dark` (default), `theme light`, a user theme
-file, or `theme auto` to follow the system's dark or light mode (`theme-dark`
-and `theme-light` name the two). Settings > Appearance picks them. Settings >
-Colors edits user themes, and saves a copy of a built-in one to start from. A
-theme file lives in the config folder as `themes/NAME.theme`
-(`~/.config/vddhx/themes/` on Linux) and holds its base theme plus ddhx's
-`color SCHEME FG:BG` lines:
+### Themes
+
+Pick one in Settings > Appearance, or in `.vddhxrc`:
+- `theme dark`: Default.
+- `theme light`
+- `theme NAME`: A user theme file.
+- `theme auto`: Follow the system's dark or light mode, using the themes set
+  by `theme-dark` and `theme-light`.
+
+A user theme is `themes/NAME.theme` in the config folder
+(`~/.config/vddhx/themes/` on Linux): a base theme, then `color` lines.
+Settings > Colors edits them, and can copy a built-in theme to start from.
 ```
 base light
 color zero gray
 color bookmark black:#d0a020
 color selection :#304060
 ```
-Values are ddhx's names (`red`, `brightblue`...) or `#rrggbb`. `color` lines in
-`.vddhxrc` still work, as in ddhx, and win over any theme.
 
-Schemes are ddhx's (`normal`, `zero`, `cursor`, `mirror`, `selection`, `bookmark`,
-`diff-changed`, `diff-missing`) plus the byte classes `whitespace`, `control` and
-`unmapped`. `normal` is printable bytes. The offset column, header, scrollbar,
-minimap, structure fields (`structure-magic`...) and the UI (`ui-accent`,
-`ui-tab`...) have schemes too: Settings > Colors lists them all.
+### Colors
+
+The line is `color SCHEME FG:BG`, as in ddhx. Either side can be omitted.
+- Values: ddhx's names (`red`, `brightblue`...) or `#rrggbb`.
+- In `.vddhxrc`, `color` lines win over the theme.
+
+Schemes:
+- ddhx's: `normal` (printable bytes), `zero`, `cursor`, `mirror`, `selection`,
+  `bookmark`, `diff-changed`, `diff-missing`
+- Byte classes: `whitespace`, `control`, `unmapped`
+- Hex view parts: `offset`, `header`, `scrollbar`, `minimap`...
+- Structure fields: `structure-magic`...
+- UI: `ui-accent`, `ui-tab`...
+
+Settings > Colors lists them all.
 
 ## Diagnostics
 
@@ -118,7 +133,7 @@ MIT, see [LICENSE](LICENSE). Copyright (c) 2026, dd86k <dd@dax.moe>.
 
 Dependencies:
 - [ddhx](https://github.com/dd86k/ddhx) (MIT),
-- [dentrite](https://github.com/dd86k/dentrite),
+- [dentrite](https://github.com/dd86k/dentrite) (MIT-0),
 - [ddlogger](https://github.com/dd86k/ddlogger) (BSL-1.0),
 - [SDL3](https://github.com/libsdl-org/SDL) (zlib),
 - [FreeType](https://freetype.org) (FTL),
