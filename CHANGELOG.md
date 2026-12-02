@@ -32,6 +32,8 @@ features.
 - **Tabs**: double-click the empty part of a tab bar for a new tab.
 - **Tabs**: `Ctrl+Shift+M` moves the tab by keyboard: arrow keys pick where,
   Enter docks it, Esc cancels. Also Move in the tab menu.
+- **Tabs**: `Ctrl+Shift+PgUp` and `Ctrl+Shift+PgDn` move the tab along its
+  tab bar.
 
 ### Changed
 

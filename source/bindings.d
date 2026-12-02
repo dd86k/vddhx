@@ -158,6 +158,8 @@ immutable Command[] BINDABLE = [
     Command("pane-next",        CMD_PANE_NEXT,      ""),
     Command("pane-prev",        CMD_PANE_PREV,      ""),
     Command("tab-move",         CMD_TAB_MOVE,       "ctrl+shift+m"),
+    Command("tab-move-left",    CMD_TAB_LEFT,       "ctrl+shift+page-up"),
+    Command("tab-move-right",   CMD_TAB_RIGHT,      "ctrl+shift+page-down"),
     // Ctrl+Shift+= is Ctrl++ on US layouts. Keypad keys arrive as their main ones.
     Command("zoom-in",          CMD_ZOOM_IN,        "ctrl+= ctrl+shift+= ctrl++", true),
     Command("zoom-out",         CMD_ZOOM_OUT,       "ctrl+-",               true),

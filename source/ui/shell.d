@@ -107,6 +107,13 @@ package void shell_move_tab()
     cast(void) dock.startMove(shell_id(&focusedView()));
 }
 
+/// Move the focused tab `by` places along its tab bar, stopping at the ends.
+package void shell_shift_tab(int by)
+{
+    if (dock.shiftTab(by, shell_id(&focusedView())))
+        shell_adopt();
+}
+
 /// Hex panel of the focused view, null on the settings tab. For tests and
 /// timings.
 public HexGrid shell_grid()

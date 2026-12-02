@@ -201,6 +201,13 @@ void keys_tabs()
     p = ui_probe();
     expect(p.tabs == tabs + 1 && p.tab == tabs, "Ctrl+T opens a tab and selects it");
 
+    press(Key.pageUp, CTRL | SHIFT);
+    p = ui_probe();
+    expect(p.tabs == tabs + 1 && p.tab == tabs - 1, "Ctrl+Shift+PgUp moves the tab left, still selected");
+    press(Key.pageDown, CTRL | SHIFT);
+    press(Key.pageDown, CTRL | SHIFT);
+    expect(ui_probe().tab == tabs, "Ctrl+Shift+PgDn moves it back and stops at the end");
+
     press(Key.tab, CTRL);
     expect(ui_probe().tab == 0, "Ctrl+Tab wraps to the first tab");
     press(Key.tab, CTRL | SHIFT);

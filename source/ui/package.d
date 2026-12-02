@@ -40,6 +40,7 @@ import structures.png : PngStructure, png_detect;
 import theme : Scheme, theme_bg, theme_edge, theme_fg, theme_hex, theme_role,
     theme_stamp, theme_use;
 import ui.host;
+import ui.shell : shell_move_tab, shell_shift_tab;
 import worker : BackgroundWorker, worker_pump, worker_wake;
 
 // NOTE: Use ref locals once DMD 2.111 is the minimum; until then, pointers.
@@ -2546,7 +2547,8 @@ public enum
     CMD_SKIP_NEXT, CMD_SKIP_PREV, CMD_SKIP_SEL_NEXT, CMD_SKIP_SEL_PREV,
     CMD_MARK, CMD_MARK_NAME, CMD_MARK_NEXT, CMD_MARK_PREV, CMD_MARK_LIST, CMD_MARK_CLEAR,
     CMD_MARK_LOAD, CMD_MARK_SAVE,
-    CMD_SPLIT, CMD_SPLIT_DOWN, CMD_CLOSE_PANE, CMD_PANE_NEXT, CMD_PANE_PREV, CMD_TAB_MOVE,
+    CMD_SPLIT, CMD_SPLIT_DOWN, CMD_CLOSE_PANE, CMD_PANE_NEXT, CMD_PANE_PREV,
+    CMD_TAB_MOVE, CMD_TAB_LEFT, CMD_TAB_RIGHT,
     CMD_ZOOM_IN, CMD_ZOOM_OUT, CMD_ZOOM_RESET,
     CMD_MINIMAP, CMD_CRUMBS, CMD_FIELD_TIPS, CMD_ENDIAN, CMD_COLUMNS, CMD_CHARSET, CMD_ADDRESS,
     CMD_SETTINGS, CMD_KEYS, CMD_ABOUT, CMD_QUIT,
@@ -2621,6 +2623,8 @@ public immutable Entry[] COMMANDS = [
     Entry("Next Pane",              "", CMD_PANE_NEXT,     "forward switch go"),
     Entry("Previous Pane",          "", CMD_PANE_PREV,     "back backward switch go"),
     Entry("Move Tab",               "", CMD_TAB_MOVE,      "dock drag pane arrow keys place relocate"),
+    Entry("Move Tab Left",          "", CMD_TAB_LEFT,      "reorder shift order earlier previous"),
+    Entry("Move Tab Right",         "", CMD_TAB_RIGHT,     "reorder shift order later next"),
     Entry("Zoom In",                "", CMD_ZOOM_IN,       "font text size bigger larger increase magnify"),
     Entry("Zoom Out",               "", CMD_ZOOM_OUT,      "font text size smaller decrease shrink"),
     Entry("Reset Zoom",             "", CMD_ZOOM_RESET,    "font text size default normal actual restore"),
@@ -5622,6 +5626,8 @@ public void ui_omni_run(int id)
     case CMD_PANE_PREV:  ui_cycle_pane(-1);    break;
     case CMD_TAB_NEXT:   ui_cycle_tab(1);      break;
     case CMD_TAB_PREV:   ui_cycle_tab(-1);     break;
+    case CMD_TAB_LEFT:   shell_shift_tab(-1);  break;
+    case CMD_TAB_RIGHT:  shell_shift_tab(1);   break;
     case CMD_MARK_CLEAR: ui_mark_clear();      break;
     case CMD_MARK_LOAD:  ui_marks_load_dialog(); break;
     case CMD_MARK_SAVE:  ui_marks_save_dialog(); break;
@@ -5651,7 +5657,6 @@ public void ui_omni_run(int id)
     case CMD_OMNIBAR:   ui_omni_toggle();            return;
     case CMD_MENU:      ui_omni_toggle(OMNI_COMMAND); return;
     case CMD_TAB_MOVE:
-        import ui.shell : shell_move_tab;
         shell_move_tab();
         return; // the dock keeps the focus until the move ends
     case CMD_LEFT: .. case CMD_SELECT_PAGE_DOWN:
