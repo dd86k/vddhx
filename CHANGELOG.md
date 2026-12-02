@@ -11,15 +11,21 @@ Rules:
 
 ## Upcoming
 
+Quality of life enhancements.
+
+Migrated from ddui (immediate-mode UI) to dentrite (signal-based retained-mode
+hybrid UI), featuring support for AccessKit, dead accent keys, and font
+features.
+
 ### Added
 
 - **File**: "Reload" reopens the file, picking up size changes and files
   replaced on disk. Drops edits and undo, after asking.
 - **Inspector**: type a value after a type (`=u32 1234`) and Enter writes it at
-  the caret, in the document's byte order. Integers take ddhx's `0x`, `0b` and
+  the caret, in the document's byte order. Supports ddhx's `0x`, `0b` and
   leading `0` (octal) prefixes.
-- **Structure**: hovering a byte names its field in a tooltip. View > Field
-  Tooltips, Settings > Appearance, or `field-tooltips off` turn it off.
+- **Structure**: Tooltips in fields.
+  To disable: View > Field Tooltips, Settings > Appearance, or `field-tooltips off`.
 - **Tabs**: right-click a tab for Close, Close Others, Split Right, Split Down
   and Copy Path.
 - **Tabs**: "Close Other Tabs" command (`close-others`).
