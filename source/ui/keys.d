@@ -236,6 +236,21 @@ void keys_panes()
         press('w', CTRL);
     }
     expect(ui_probe().pane == 0, "back to one pane");
+
+    press('t', CTRL);
+    size_t cursor = ui_probe().cursor;
+    press('m', CTRL | SHIFT);
+    press(Key.right);
+    press(Key.escape);
+    p = ui_probe();
+    expect(p.panes == 1 && p.cursor == cursor, "Esc cancels a Ctrl+Shift+M move, the arrow left the caret");
+    press('m', CTRL | SHIFT);
+    press(Key.right);
+    press(Key.enter);
+    p = ui_probe();
+    expect(p.panes == 2 && p.pane == 1, "Ctrl+Shift+M, Right, Enter docks the tab in a new pane on the right");
+    press('w', CTRL);
+    expect(ui_probe().panes == 1, "closing the moved tab empties its pane");
 }
 
 /// Text size shortcuts: a point per press, Ctrl+0 back to the setting.

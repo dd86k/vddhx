@@ -101,6 +101,12 @@ package void shell_elite()
     elite_show(dock);
 }
 
+/// Start moving the focused tab by the arrow keys, Enter docks it, Esc cancels.
+package void shell_move_tab()
+{
+    cast(void) dock.startMove(shell_id(&focusedView()));
+}
+
 /// Hex panel of the focused view, null on the settings tab. For tests and
 /// timings.
 public HexGrid shell_grid()
@@ -685,6 +691,7 @@ Menu shell_tab_menu(string id)
         menuSeparator(),
         menuItem("Split Right", on(&ui_split), bind_keys(CMD_SPLIT)),
         menuItem("Split Down", on(&ui_split_down), bind_keys(CMD_SPLIT_DOWN)),
+        menuItem("Move", () { cast(void) dock.startMove(id); }, bind_keys(CMD_TAB_MOVE)),
         menuSeparator(),
         menuItem("Copy Path", () {
             if (View** v = id in views)

@@ -2546,7 +2546,7 @@ public enum
     CMD_SKIP_NEXT, CMD_SKIP_PREV, CMD_SKIP_SEL_NEXT, CMD_SKIP_SEL_PREV,
     CMD_MARK, CMD_MARK_NAME, CMD_MARK_NEXT, CMD_MARK_PREV, CMD_MARK_LIST, CMD_MARK_CLEAR,
     CMD_MARK_LOAD, CMD_MARK_SAVE,
-    CMD_SPLIT, CMD_SPLIT_DOWN, CMD_CLOSE_PANE, CMD_PANE_NEXT, CMD_PANE_PREV,
+    CMD_SPLIT, CMD_SPLIT_DOWN, CMD_CLOSE_PANE, CMD_PANE_NEXT, CMD_PANE_PREV, CMD_TAB_MOVE,
     CMD_ZOOM_IN, CMD_ZOOM_OUT, CMD_ZOOM_RESET,
     CMD_MINIMAP, CMD_CRUMBS, CMD_FIELD_TIPS, CMD_ENDIAN, CMD_COLUMNS, CMD_CHARSET, CMD_ADDRESS,
     CMD_SETTINGS, CMD_KEYS, CMD_ABOUT, CMD_QUIT,
@@ -2620,6 +2620,7 @@ public immutable Entry[] COMMANDS = [
     Entry("Close Pane",             "", CMD_CLOSE_PANE,    "unsplit remove"),
     Entry("Next Pane",              "", CMD_PANE_NEXT,     "forward switch go"),
     Entry("Previous Pane",          "", CMD_PANE_PREV,     "back backward switch go"),
+    Entry("Move Tab",               "", CMD_TAB_MOVE,      "dock drag pane arrow keys place relocate"),
     Entry("Zoom In",                "", CMD_ZOOM_IN,       "font text size bigger larger increase magnify"),
     Entry("Zoom Out",               "", CMD_ZOOM_OUT,      "font text size smaller decrease shrink"),
     Entry("Reset Zoom",             "", CMD_ZOOM_RESET,    "font text size default normal actual restore"),
@@ -5649,6 +5650,10 @@ public void ui_omni_run(int id)
     case CMD_KEYS:      ui_omni_open(OMNI_HELP);     return;
     case CMD_OMNIBAR:   ui_omni_toggle();            return;
     case CMD_MENU:      ui_omni_toggle(OMNI_COMMAND); return;
+    case CMD_TAB_MOVE:
+        import ui.shell : shell_move_tab;
+        shell_move_tab();
+        return; // the dock keeps the focus until the move ends
     case CMD_LEFT: .. case CMD_SELECT_PAGE_DOWN:
         ui_caret(id);
         return;

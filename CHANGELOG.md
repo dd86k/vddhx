@@ -26,10 +26,12 @@ features.
   leading `0` (octal) prefixes.
 - **Structure**: Tooltips in fields.
   To disable: View > Field Tooltips, Settings > Appearance, or `field-tooltips off`.
-- **Tabs**: right-click a tab for Close, Close Others, Split Right, Split Down
-  and Copy Path.
+- **Tabs**: right-click a tab for Close, Close Others, Split Right, Split Down,
+  Move and Copy Path.
 - **Tabs**: "Close Other Tabs" command (`close-others`).
 - **Tabs**: double-click the empty part of a tab bar for a new tab.
+- **Tabs**: `Ctrl+Shift+M` moves the tab by keyboard: arrow keys pick where,
+  Enter docks it, Esc cancels. Also Move in the tab menu.
 
 ### Changed
 
