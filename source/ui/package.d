@@ -36,7 +36,7 @@ import preferences : prefs, prefs_save, prefs_theme_name, WriteMode,
     FONT_SIZE_MAX, FONT_SIZE_MIN;
 import search;
 import structure;
-import structures : structure_detect;
+import structures : STRUCTURE_FORMATS, structure_detect;
 import theme : Scheme, theme_bg, theme_edge, theme_fg, theme_hex, theme_role,
     theme_stamp, theme_use;
 import ui.host;
@@ -2951,7 +2951,7 @@ const(OmniItem)[] ui_omni_items()
         {
             put(structure_name(focusedDoc.structure).length ?
                     "nothing parsed in this document" : "no structure for this document",
-                "PNG is the only format read so far", -1, false, true);
+                "reads " ~ STRUCTURE_FORMATS, -1, false, true);
             break;
         }
         // Role as a hidden keyword ("#checksum" finds CRC); the color already shows

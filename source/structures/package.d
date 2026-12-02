@@ -10,6 +10,9 @@ import structures.png;
 import structures.riff;
 import structures.zip;
 
+/// Formats `structure_detect` reads, for messages.
+immutable string STRUCTURE_FORMATS = "PNG, JPEG, GIF, ZIP, RIFF, BMP";
+
 /// Parser for the format `head` starts with, or null. Needs at least 18 bytes
 /// to tell them all apart.
 IStructure structure_detect(const(ubyte)[] head)

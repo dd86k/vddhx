@@ -342,33 +342,32 @@ void drop(string path, Point p)
     frame();
 }
 
-/// Readme pose from the repo's files (run from the repo root). Extra tabs go
-/// in the left pane, the omnibar covers the right pane's strip.
+/// Readme pose from the repo's files (run from the repo root). Panes split
+/// top and bottom so both views keep every column, the icon's structure on
+/// top under the `#` omnibar, the ELF below for byte colors.
 void shots_readme()
 {
-    ui_open("vddhx");
-    ui_open("source/ui/package.d");
-    ui_select_tab(0);
-    frame();
-
-    foreach (int i; 0 .. 3)
-        key(Key.down);
-    ui_mark_toggle();
-    foreach (int i; 0 .. 2)
-        key(Key.down);
-    foreach (int i; 0 .. 3)
-        key(Key.right);
-    foreach (int i; 0 .. 5)
-        key(Key.right, Mod.shift);
-
-    ui_split();
+    prefs.columns = 16; // flush with the 710 wide window
     ui_open("README.md");
+    ui_open("assets/icon/vddhx-256.png");
     frame();
+
+    ui_split_down();
+    ui_open("vddhx");
+    frame();
+    foreach (int i; 0 .. 4)
+        key(Key.down);
+    foreach (int i; 0 .. 2)
+        key(Key.right);
+    foreach (int i; 0 .. 9)
+        key(Key.right, Mod.shift);
     ui_focus_pane(0);
 
-    ui_omni_toggle(OMNI_COMMAND);
+    ui_omni_toggle(OMNI_STRUCTURE);
     frame();
-    text("book");
+    text("iend");
+    foreach (int i; 0 .. 2)
+        key(Key.down);
     shot("readme");
 }
 

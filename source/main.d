@@ -194,7 +194,7 @@ private enum DEV_HELP =
     "  --keys          Run the key checks and exit (screenshots build)\n" ~
     "  --shots DIR     Write the screenshot set to this folder and exit\n" ~
     "                  (screenshots build)\n" ~
-    "  --readme        With --shots, the README pose at 1280x800 instead\n";
+    "  --readme        With --shots, the README pose at 710x800 instead\n";
 
 /// Opens the window, or writes a shot or timings, and runs until done.
 int main(string[] args)
@@ -262,7 +262,7 @@ int main(string[] args)
         {
             if (shotsDir.length == 0)
                 return scripted(w, h, null, false);
-            return readme ? scripted(1280, 800, shotsDir, true) : scripted(800, 600, shotsDir, false);
+            return readme ? scripted(710, 800, shotsDir, true) : scripted(800, 600, shotsDir, false);
         }
         else
         {
