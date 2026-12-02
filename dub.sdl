@@ -6,7 +6,7 @@ license "MIT"
 
 dependency "ddlogger" repository="git+https://github.com/dd86k/ddlogger.git" version="dcab663a80d496c1d3c7fee4c406ed7f763e5fdb"
 dependency "ddhx" repository="git+https://github.com/dd86k/ddhx.git" version="cd53dfd5a2c5216632977df917b40e1295876b9a"
-dependency "dentrite" repository="git+https://github.com/dd86k/dentrite.git" version="78144e9b37c91c16b44c95c8feb88f6308d53d90"
+dependency "dentrite" repository="git+https://github.com/dd86k/dentrite.git" version="5aa9e850ddbaaf017398546faf4a55b92dcf95cd"
 
 targetType "executable"
 mainSourceFile "source/main.d"
@@ -20,11 +20,13 @@ lflags "/ENTRY:mainCRTStartup" platform="windows-dmd"
 # Embedded last-resort font (source/main.d)
 stringImportPaths "assets/fonts"
 
+# Default, empty to take defaults (even if dscanner yells, it's fine), and
+# first to be the default configuration
 # dub build             # SDL3, FreeType and HarfBuzz from the system
-# dub build -c static   # all three linked in, from tools/build-libs.d
 configuration "application" {
 }
 
+# dub build -c static   # all three linked in, from tools/build-libs.d
 configuration "static" {
 	// Posix: from tools/build-libs.d, in ~/.local, which wins over system
 	// libs since it holds only archives. dentrite links SDL3, FreeType and
