@@ -20,7 +20,7 @@ import dentrite.theme : Theme;
 import dentrite.widgets.label : Label, label;
 import dentrite.widgets.menu : Menu, MenuItem, menu, menuBar, menuItem, menuSeparator,
     popupMenu;
-import dentrite.widgets.tabs : TabInfo;
+import dentrite.widgets.tabs : TabInfo, TabProgress;
 
 import bindings;
 import hexgrid;
@@ -663,7 +663,7 @@ TabInfo shell_marks_of(string id)
     t.locked = d.restricted && d.settingsPage == false; // nothing to unlock
     int progress = ui_job_progress(v);
     if (progress >= 0)
-        t.progress = progress / 100.0f;
+        t.progress = TabProgress.done(progress / 100.0f);
     return t;
 }
 
