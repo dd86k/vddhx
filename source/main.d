@@ -55,8 +55,7 @@ WindowOptions options(int width, int height)
     o.minHeight = 480;
     o.fontFiles = FontFile(data: embeddedFont);
     o.systemFallbacks = host_builtin() == false;
-    o.popupWindows = false; // NOTE: see DENTRITE.md, popup windows on Wayland
-    o.accessibility = false; // TODO: default on later
+    o.accessibility = true;
     o.checkTheme = (Theme t) { t.check!(LibraryStyles, HexStyle, CrumbStyle)(); };
     return o;
 }
