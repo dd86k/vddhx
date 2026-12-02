@@ -1,4 +1,4 @@
-# <img src="assets/icon/vddhx-64.png" width="28" alt=""> vddhx
+# <img src="assets/icon/vddhx-64.png" width="28" alt="3x3 colored squares, logo of vddhx"> vddhx
 
 A graphical port of the [ddhx](https://github.com/dd86k/ddhx) hex editor on
 [dentrite](https://github.com/dd86k/dentrite) and SDL3, while using the same
@@ -6,6 +6,8 @@ robust document core as ddhx.
 
 Tabs and splits, byte-class coloring, a minimap, ddhx's find and goto syntax,
 bookmarks, byte-for-byte compare, and an omnibar over the lot.
+
+For a TUI hex editor, there's [ddhx](https://github.com/dd86k/ddhx).
 
 ![vddhx: two panes and the omnibar](assets/screenshot.png)
 

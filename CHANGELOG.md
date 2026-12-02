@@ -11,7 +11,7 @@ Rules:
 
 ## Upcoming
 
-Quality of life enhancements.
+Quality of life enhancements and additional Structure definitions.
 
 Migrated from ddui (immediate-mode UI) to dentrite (signal-based retained-mode
 hybrid UI), featuring support for AccessKit, dead accent keys, and font
@@ -26,6 +26,8 @@ features.
   leading `0` (octal) prefixes.
 - **Structure**: Tooltips in fields.
   To disable: View > Field Tooltips, Settings > Appearance, or `field-tooltips off`.
+- **Structure**: ZIP, JPEG, GIF, BMP and RIFF (WAV, AVI, WebP) files, alongside
+  PNG. Bytes past a format's end show as "trailing data".
 - **Tabs**: right-click a tab for Close, Close Others, Split Right, Split Down,
   Move and Copy Path.
 - **Tabs**: "Close Other Tabs" command (`close-others`).

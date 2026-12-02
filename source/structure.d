@@ -13,6 +13,7 @@
 module structure;
 
 import std.conv : to;
+import std.format : format;
 import std.system : Endian;
 
 import ddhx.charset : Charset, ASCII;
@@ -155,6 +156,9 @@ alias StructureReadFn = ubyte[] delegate(long at, ubyte[] buf);
 
 /// Document parser. The cache calls `parse` repeatedly with increasing targets;
 /// the builder keeps the resume position between calls.
+///
+/// A span may depend on bytes before it and up to STRUCTURE_LOOKAHEAD bytes
+/// past its end, no further, so an edit only reparses spans near it.
 interface IStructure
 {
     /// Format name, for the status bar and tab.
@@ -169,6 +173,10 @@ interface IStructure
     void forget();
 }
 
+/// Bytes past a span's end a parser may read to decide it (e.g. a signature
+/// that follows it). See structure_invalidate.
+enum STRUCTURE_LOOKAHEAD = 8;
+
 /// Max nesting depth; deeper open() calls are dropped.
 private enum STRUCTURE_MAX_DEPTH = 8;
 
@@ -181,21 +189,46 @@ struct StructureBuilder
     /// Document size in bytes, updated by structure_resize() after edits.
     long size;
 
-    /// Read `buf.length` bytes from `from`, short at end of document.
+    /// Read `buf.length` bytes from `from`, short at end of document. Counts
+    /// toward the look-ahead check.
     ubyte[] read(long from, ubyte[] buf)
     {
+        ubyte[] got = scanRead(from, buf);
+        if (got.length)
+            examined(from + cast(long) got.length);
+        return got;
+    }
+
+    /// Ditto, for scans reading ahead in blocks: only what examined() reports
+    /// counts toward the look-ahead check.
+    ubyte[] scanRead(long from, ubyte[] buf)
+    {
         return readFn ? readFn(from, buf) : null;
+    }
+
+    /// Note bytes up to `end` were used to decide the current top-level span,
+    /// which must end at most STRUCTURE_LOOKAHEAD bytes before it.
+    void examined(long end)
+    {
+        if (end > reach)
+            reach = end;
     }
 
     /// Unsigned scalar of `width` bytes at the cursor, without advancing.
     /// Returns: 0 if the document ends inside it.
     ulong peek(size_t width, Endian endian = Endian.littleEndian)
     {
+        return peekAt(at, width, endian);
+    }
+
+    /// Ditto, at `from`.
+    ulong peekAt(long from, size_t width, Endian endian = Endian.littleEndian)
+    {
         if (width == 0 || width > 8)
             return 0;
 
         ubyte[8] buf = void;
-        ubyte[] got = read(at, buf[0 .. width]);
+        ubyte[] got = read(from, buf[0 .. width]);
         if (got.length < width)
             return 0;
 
@@ -209,8 +242,33 @@ struct StructureBuilder
         return value;
     }
 
+    /// Bytes from the cursor to the end of the document, 0 past it.
+    long left() const
+    {
+        return at < size ? size - at : 0;
+    }
+
+    /// `length` cut to what's left of the document.
+    long fit(ulong length) const
+    {
+        long rest = left();
+        return length < cast(ulong) rest ? cast(long) length : rest;
+    }
+
+    /// Register a leaf of `length` bytes cut at the end of the document, none
+    /// if nothing is left. Returns false if cut.
+    bool fieldFit(StructureRole role, string name, ulong length)
+    {
+        long n = fit(length);
+        if (n > 0)
+            field(role, name, n);
+        return n == length;
+    }
+
     /// Register a leaf of `length` bytes at the cursor and advance past it.
     void field(StructureRole role, string name, long length)
+    in (length > 0, "empty field")
+    in (at >= 0 && at + length <= size, "field past the document end")
     {
         // Leaves only, so containers between same-role fields don't break the run.
         bool shade = role == lastRole && at == lastEnd && !lastShade;
@@ -220,6 +278,8 @@ struct StructureBuilder
         lastShade = shade;
         lastEnd = at + length;
         at += length;
+        if (depth == 0 && dropped == 0)
+            reached(at);
     }
 
     /// Open a container at the cursor; the cursor doesn't move. `length` -1: close()
@@ -228,6 +288,7 @@ struct StructureBuilder
     /// No role: color belongs to the leaves. A role per record would color the
     /// whole file one way.
     void open(string name, long length = -1)
+    in (length == -1 || (length > 0 && at >= 0 && at + length <= size), "container past the document end")
     {
         if (depth >= STRUCTURE_MAX_DEPTH)
         {
@@ -254,6 +315,10 @@ struct StructureBuilder
         StructureSpan* s = &(*spans)[stack[--depth]];
         if (s.length < 0)
             s.length = at - s.at;
+        assert(s.length > 0, "empty container");
+        assert(at <= s.at + s.length, "children past their container");
+        if (depth == 0)
+            reached(s.at + s.length);
     }
 
     private:
@@ -264,6 +329,18 @@ struct StructureBuilder
     int depth;
     int dropped; // opens dropped past the cap, for close() to match
 
+    /// End of the furthest byte examined since the last top-level span.
+    long reach;
+
+    /// Check a top-level span ending at `end` didn't depend on bytes past the
+    /// look-ahead, then start over for the next one.
+    void reached(long end)
+    {
+        assert(reach <= end + STRUCTURE_LOOKAHEAD,
+            format("span ending at %s decided by bytes up to %s, past STRUCTURE_LOOKAHEAD", end, reach));
+        reach = 0;
+    }
+
     // Last leaf, for shading.
     long lastEnd = long.min;
     StructureRole lastRole;
@@ -272,9 +349,52 @@ struct StructureBuilder
     size_t emit(StructureRole role, string name, long length, bool shade = false)
     {
         int parent = depth > 0 ? stack[depth - 1] : -1;
+        assert(spans.length == 0 || (*spans)[$ - 1].at <= at, "spans out of order");
+        assert(parent < 0 || length < 0 || (*spans)[parent].length < 0 ||
+            at + length <= (*spans)[parent].at + (*spans)[parent].length, "span past its container");
         (*spans) ~= StructureSpan(at, length, role, name, depth, parent, shade);
         return spans.length > 0 ? spans.length - 1 : 0; // @suppress(dscanner.suspicious.length_subtraction)
     }
+}
+
+/// Interned names for tags of up to 4 bytes (chunk types, markers), so repeats
+/// allocate once. Non-printable bytes become dots, keeping the width.
+struct StructureTags
+{
+    /// Name for `raw`, cut to 4 bytes.
+    string get(const(ubyte)[] raw)
+    {
+        if (raw.length > 4)
+            raw = raw[0 .. 4];
+
+        ulong key = cast(ulong) raw.length << 32; // tell "\0A" from "A"
+        foreach (size_t i, ubyte c; raw)
+            key |= cast(ulong) c << (i * 8);
+        if (string* found = key in names)
+            return *found;
+
+        char[4] chars = void;
+        foreach (size_t i, ubyte c; raw)
+            chars[i] = c >= 0x20 && c < 0x7f ? cast(char) c : '.';
+
+        string name = chars[0 .. raw.length].idup;
+        names[key] = name;
+        return name;
+    }
+
+    private string[ulong] names;
+}
+
+unittest
+{
+    StructureTags tags;
+    string a = tags.get(cast(const(ubyte)[]) "IDAT");
+    assert(a == "IDAT");
+    assert(tags.get(cast(const(ubyte)[]) "IDAT") is a);
+    assert(tags.get([ 0x00, 'A', 0xff, 'B' ]) == ".A.B");
+    assert(tags.get(cast(const(ubyte)[]) "A") == "A");
+    assert(tags.get([ 0x00, 'A' ]) == ".A");
+    assert(tags.get(cast(const(ubyte)[]) "LISTx") == "LIST");
 }
 
 /// A structure bound to a document, with its spans parsed so far.
@@ -375,12 +495,14 @@ const(StructureSpan)[] structure_spans(ref StructureCache c, size_t budget, out 
 
 /// Drop spans covering `from` onwards and reparse from the outermost span over
 /// it, whose registration may depend on changed bytes. Spans are dropped, not
-/// shifted like bookmarks.
+/// shifted like bookmarks. Spans ending up to STRUCTURE_LOOKAHEAD bytes before
+/// `from` are reparsed too, as they may have read it, or been cut short by
+/// the end of the document.
 void structure_invalidate(ref StructureCache c, long from)
 {
     long resume = from;
     foreach (ref const(StructureSpan) s; c.spans)
-        if (s.at + s.length > from && s.at < resume)
+        if (s.at + s.length + STRUCTURE_LOOKAHEAD > from && s.at < resume)
             resume = s.at;
 
     size_t keep;
@@ -394,6 +516,7 @@ void structure_invalidate(ref StructureCache c, long from)
     c.builder.at = resume;
     c.builder.depth = 0;
     c.builder.dropped = 0;
+    c.builder.reach = 0;
 
     // Resume the shade run from the surviving leaf so fields don't flip color.
     c.builder.lastEnd = long.min;
@@ -515,6 +638,108 @@ version (unittest)
     private StructureReadFn zeroReader()
     {
         return delegate(long at, ubyte[] buf) { buf[] = 0; return buf; };
+    }
+
+    /// Reader over `doc`, short at its end. For parser tests.
+    StructureReadFn structure_reader_for(ubyte[] doc)
+    {
+        return delegate(long at, ubyte[] buf)
+        {
+            if (at < 0 || at >= doc.length)
+                return buf[0 .. 0];
+            size_t n = cast(size_t)(doc.length - at);
+            if (n > buf.length)
+                n = buf.length;
+            buf[0 .. n] = doc[cast(size_t) at .. cast(size_t) at + n];
+            return buf[0 .. n];
+        };
+    }
+
+    /// Bind `impl` to `doc` and parse it all. For parser tests.
+    StructureCache structure_test_bind(IStructure impl, ubyte[] doc)
+    {
+        StructureCache c = structure_bind(impl, structure_reader_for(doc), doc.length);
+        bool whole;
+        structure_spans(c, size_t.max, whole);
+        assert(whole);
+        return c;
+    }
+
+    /// Whether spans of `c` cover every byte of `doc`. For parser tests.
+    bool structure_test_tiles(ref StructureCache c, ubyte[] doc)
+    {
+        return structure_test_hole(c, doc) < 0;
+    }
+
+    /// First byte of `doc` no span of `c` covers, or -1. For parser tests.
+    long structure_test_hole(ref StructureCache c, ubyte[] doc)
+    {
+        StructureSpan s;
+        foreach (long at; 0 .. cast(long) doc.length)
+            if (structure_at(c, at, s) == false)
+                return at;
+        return -1;
+    }
+
+    /// Parse `rounds` mutations of `seed`, each a few changed bytes and maybe a
+    /// cut, with parsers from `make`. Each must cover every byte, then reparse
+    /// after an edit (overwrite, insert or delete) the same as a fresh parse.
+    /// Seeded, so failures repeat. For parser tests.
+    void structure_test_fuzz(IStructure delegate() make, const(ubyte)[] seed, uint rounds)
+    {
+        import std.format : format;
+        import std.random : Random, uniform;
+
+        Random rng = Random(cast(uint) seed.length);
+        foreach (uint round; 0 .. rounds)
+        {
+            ubyte[] doc = seed.dup;
+            foreach (int i; 0 .. uniform(1, 4, rng))
+                doc[uniform(0, doc.length, rng)] = cast(ubyte) uniform(0, 256, rng);
+            if (uniform(0, 4, rng) == 0)
+                doc = doc[0 .. uniform(0, doc.length, rng)];
+            if (doc.length == 0)
+                continue;
+
+            // Live: the reader sees doc as edited below.
+            StructureReadFn live = (long at, ubyte[] buf) => structure_reader_for(doc)(at, buf);
+            StructureCache c = structure_bind(make(), live, doc.length);
+            bool whole;
+            structure_spans(c, size_t.max, whole);
+            assert(whole);
+            long hole = structure_test_hole(c, doc);
+            assert(hole < 0, format("fuzz round %s: byte %s uncovered in %(%02x %)", round, hole, doc));
+
+            size_t at = uniform(0, doc.length, rng);
+            size_t n = uniform(1, 5, rng);
+            switch (uniform(0, 3, rng))
+            {
+            case 0:
+                doc[at] = cast(ubyte) uniform(0, 256, rng);
+                break;
+            case 1:
+                ubyte[] add = new ubyte[n];
+                foreach (ref ubyte v; add)
+                    v = cast(ubyte) uniform(0, 256, rng);
+                doc = doc[0 .. at] ~ add ~ doc[at .. $];
+                break;
+            default:
+                doc = doc[0 .. at] ~ doc[at + n < doc.length ? at + n : doc.length .. $];
+                break;
+            }
+            structure_resize(c, doc.length);
+            structure_invalidate(c, at);
+            const(StructureSpan)[] edited = structure_spans(c, size_t.max, whole);
+            StructureCache fresh = structure_test_bind(make(), doc);
+            if (edited == fresh.spans)
+                continue;
+            size_t i;
+            while (i < edited.length && i < fresh.spans.length && edited[i] == fresh.spans[i])
+                ++i;
+            assert(false, format("fuzz round %s: edit at %s reparses span %s as %s, fresh %s, in %(%02x %)",
+                round, at, i, i < edited.length ? edited[i].to!string : "none",
+                i < fresh.spans.length ? fresh.spans[i].to!string : "none", doc));
+        }
     }
 }
 
@@ -651,6 +876,12 @@ unittest
     assert(structure_ancestor(c, 4 + 8 + 5, 1, s));
     assert(s.role == StructureRole.none && s.at == 4 + 8);
 
+    // Edit at a record's end: that record too.
+    structure_invalidate(c, 4 + 8 + STRUCTURE_LOOKAHEAD - 1);
+    foreach (ref const(StructureSpan) sp; c.spans)
+        assert(sp.at < 4);
+    assert(structure_at(c, 4 + 8 * 3, s));
+
     // Edit past the parsed range: nothing dropped.
     structure_invalidate(c, long.max);
     assert(c.spans.length > 0);
@@ -691,6 +922,7 @@ unittest
     StructureSpan[] spans;
     StructureBuilder b;
     b.spans = &spans;
+    b.size = 64;
 
     b.field(StructureRole.magic, "signature", 8);
     b.open("IHDR");
@@ -713,6 +945,7 @@ unittest
     spans = null;
     b = StructureBuilder.init;
     b.spans = &spans;
+    b.size = 64;
     b.field(StructureRole.data, "a", 4);
     b.open("record");
     b.field(StructureRole.data, "b", 4);
@@ -759,6 +992,7 @@ unittest
     StructureSpan[] spans;
     StructureBuilder b;
     b.spans = &spans;
+    b.size = 64;
 
     b.open("chunk"); // length unknown
     b.field(StructureRole.magic, "tag", 4);
@@ -774,6 +1008,7 @@ unittest
     spans = null;
     b = StructureBuilder.init;
     b.spans = &spans;
+    b.size = 64;
     foreach (i; 0 .. STRUCTURE_MAX_DEPTH + 4)
         b.open("deep");
     b.field(StructureRole.data, "leaf", 1);
@@ -784,4 +1019,38 @@ unittest
     assert(spans[$ - 1].depth == STRUCTURE_MAX_DEPTH);
     assert(b.depth == 0);
     assert(b.dropped == 0);
+}
+
+/// Look-ahead check: a span decided by bytes past STRUCTURE_LOOKAHEAD asserts,
+/// a block scan counts only what it examined.
+unittest
+{
+    import core.exception : AssertError;
+    import std.exception : assertThrown, assertNotThrown;
+
+    static final class PeekStructure : IStructure
+    {
+        long ahead; // peek this far past the field's end
+        bool scan;  // read 64 bytes, examined up to the field's end only
+        this(long ahead, bool scan) { this.ahead = ahead; this.scan = scan; }
+        string name() { return "peek"; }
+        void forget() {}
+        bool parse(ref StructureBuilder b, long until)
+        {
+            ubyte[64] buf;
+            if (scan)
+            {
+                b.scanRead(b.at, buf);
+                b.examined(b.at + 4);
+            }
+            else
+                b.peekAt(b.at + 4 + ahead - 1, 1);
+            b.field(StructureRole.data, "n", 4);
+            return b.at + 4 <= b.size;
+        }
+    }
+
+    assertNotThrown!AssertError(structure_test_bind(new PeekStructure(STRUCTURE_LOOKAHEAD, false), new ubyte[64]));
+    assertThrown!AssertError(structure_test_bind(new PeekStructure(STRUCTURE_LOOKAHEAD + 1, false), new ubyte[64]));
+    assertNotThrown!AssertError(structure_test_bind(new PeekStructure(0, true), new ubyte[64]));
 }

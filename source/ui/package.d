@@ -36,7 +36,7 @@ import preferences : prefs, prefs_save, prefs_theme_name, WriteMode,
     FONT_SIZE_MAX, FONT_SIZE_MIN;
 import search;
 import structure;
-import structures.png : PngStructure, png_detect;
+import structures : structure_detect;
 import theme : Scheme, theme_bg, theme_edge, theme_fg, theme_hex, theme_role,
     theme_stamp, theme_use;
 import ui.host;
@@ -1201,12 +1201,9 @@ void detectStructure(Document* d)
     catch (Exception e)
         return;
 
-    // TODO: Table of detectors.
-    if (png_detect(got))
-    {
-        d.structure = structure_bind(new PngStructure(), documentReader(d), d.editor.size());
-        return;
-    }
+    IStructure impl = structure_detect(got);
+    if (impl)
+        d.structure = structure_bind(impl, documentReader(d), d.editor.size());
 }
 
 /// Invalidate spans after an edit at `pos` and update the size. Cheap per

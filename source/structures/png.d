@@ -3,8 +3,6 @@
 /// Authors: dd86k <dd@dax.moe>
 module structures.png;
 
-import std.system : Endian;
-
 import structure;
 
 immutable ubyte[8] PNG_SIGNATURE = [ 0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a ];
@@ -15,6 +13,9 @@ bool png_detect(const(ubyte)[] head)
     return head.length >= PNG_SIGNATURE.length && head[0 .. PNG_SIGNATURE.length] == PNG_SIGNATURE;
 }
 
+/// Largest chunk length the specification allows (2^31 - 1).
+private enum PNG_MAX_LENGTH = 0x7fff_ffffL;
+
 final class PngStructure : IStructure
 {
     string name()
@@ -23,75 +24,111 @@ final class PngStructure : IStructure
     }
 
     bool parse(ref StructureBuilder b, long until)
+    in (b.at >= 0 && b.at < until, "parse past its target")
     {
-        if (b.at == 0)
+        // Past IEND: an edit there stays trailing data.
+        if (endAt >= 0)
         {
-            if (b.size < PNG_SIGNATURE.length)
-                return false;
-            b.field(StructureRole.magic, "signature", PNG_SIGNATURE.length);
+            if (b.at < endAt)
+                endAt = -1;
+            else
+                return trailing(b);
         }
 
-        while (ended == false && b.at < until)
+        if (b.at == 0)
+        {
+            if (b.fieldFit(StructureRole.magic, "signature", PNG_SIGNATURE.length) == false)
+                return false;
+        }
+
+        while (b.at < until && b.at < b.size)
             if (chunk(b) == false)
                 return false;
-
-        return ended == false;
+        return b.at < b.size;
     }
 
-    void forget()
-    {
-        ended = false; // keep interned tags
-    }
+    void forget() {} // keeps endAt and interned tags
 
     private:
 
-    bool ended;
+    invariant (endAt >= -1);
 
-    // Interned chunk type names keyed by the 4 bytes, so many IDATs allocate once.
-    string[uint] tags;
+    /// End of IEND, -1 until seen. Kept across edits past it.
+    long endAt = -1;
 
-    // Length, type, payload, CRC. Registered at the declared length even if the
-    // file is truncated, so a short last chunk shows as such.
-    // Returns: false at IEND or end of file.
+    /// Interned chunk type names, so many IDATs allocate once.
+    StructureTags tags;
+
+    /// Bytes past IEND as one span. Returns false (done).
+    bool trailing(ref StructureBuilder b)
+    {
+        b.fieldFit(StructureRole.data, "trailing data", b.size - b.at);
+        return false;
+    }
+
+    /// Chunk at the cursor: length, type, payload, CRC. A chunk past the end
+    /// of the document or with a length over PNG_MAX_LENGTH is cut there, so
+    /// a short last chunk shows as such.
+    /// Returns: false at IEND, a cut chunk, or a read failure.
     bool chunk(ref StructureBuilder b)
+    in (b.at < b.size)
     {
         long head = b.at;
-        if (head + 8 > b.size) // no room for length and type
+        if (b.left() < 8)
+        {
+            header(b, "chunk", b.left());
             return false;
+        }
 
-        ulong declared = b.peek(4, Endian.bigEndian);
-
-        ubyte[4] raw = void;
-        if (b.read(head + 4, raw).length < 4)
+        ubyte[8] raw = void;
+        if (b.read(head, raw).length < raw.length)
             return false;
-        string tag = tagName(raw);
+        ulong declared = (cast(ulong) raw[0] << 24) | (raw[1] << 16) | (raw[2] << 8) | raw[3];
+        string tag = tags.get(raw[4 .. 8]);
 
         long total = 12 + cast(long) declared;
-        bool whole  = head + total <= b.size;
+        bool whole = declared <= PNG_MAX_LENGTH && total <= b.left();
+        long length = whole ? total : b.left();
 
-        b.open(tag, whole ? total : b.size - head);
-        b.field(StructureRole.length, "length", 4);
-        b.field(StructureRole.magic, "type", 4);
-
-        long payload = whole ? cast(long) declared : b.size - b.at;
-        if (tag == "IHDR" && payload == 13)
+        b.open(tag, length);
+        header(b, null, 8);
+        long payload = whole ? cast(long) declared : b.left();
+        if (tag == "IHDR" && whole && declared == 13)
             ihdr(b);
         else if (payload > 0)
             b.field(StructureRole.data, "data", payload);
-
         if (whole)
             b.field(StructureRole.checksum, "crc", 4);
         b.close();
+        assert(b.at == head + length, "chunk misplaced the cursor");
 
         if (whole == false)
             return false;
-
-        ended = tag == "IEND";
+        if (tag == "IEND")
+        {
+            endAt = b.at;
+            return trailing(b);
+        }
         return true;
     }
 
-    // IHDR's 13 bytes, the only payload split into fields.
+    /// Length and type fields over `size` bytes (8 or less), in a container
+    /// named `name` if given.
+    void header(ref StructureBuilder b, string name, long size)
+    in (size > 0 && size <= 8 && size <= b.left())
+    {
+        if (name)
+            b.open(name, size);
+        b.field(StructureRole.length, "length", size < 4 ? size : 4);
+        if (size > 4)
+            b.field(StructureRole.magic, "type", size - 4);
+        if (name)
+            b.close();
+    }
+
+    /// IHDR's 13 bytes, the only payload split into fields.
     void ihdr(ref StructureBuilder b)
+    in (b.left() >= 13 + 4)
     {
         b.field(StructureRole.scalar, "width", 4);
         b.field(StructureRole.scalar, "height", 4);
@@ -100,22 +137,6 @@ final class PngStructure : IStructure
         b.field(StructureRole.flags, "compression", 1);
         b.field(StructureRole.flags, "filter", 1);
         b.field(StructureRole.flags, "interlace", 1);
-    }
-
-    // Interned chunk type name. Non-printable bytes become dots, keeping it 4 wide.
-    string tagName(ref const(ubyte[4]) raw)
-    {
-        uint key = (raw[0] << 24) | (raw[1] << 16) | (raw[2] << 8) | raw[3];
-        if (string* found = key in tags)
-            return *found;
-
-        char[4] chars = void;
-        foreach (size_t i, ubyte c; raw)
-            chars[i] = c >= 0x20 && c < 0x7f ? cast(char) c : '.';
-
-        string name = chars.idup;
-        tags[key] = name;
-        return name;
     }
 }
 
@@ -151,20 +172,6 @@ version (unittest)
         doc ~= pngChunk("IEND", null);
         return doc;
     }
-
-    private StructureReadFn readerFor(ubyte[] doc)
-    {
-        return delegate(long at, ubyte[] buf)
-        {
-            if (at < 0 || at >= doc.length)
-                return buf[0 .. 0];
-            size_t n = cast(size_t)(doc.length - at);
-            if (n > buf.length)
-                n = buf.length;
-            buf[0 .. n] = doc[cast(size_t) at .. cast(size_t) at + n];
-            return buf[0 .. n];
-        };
-    }
 }
 
 unittest
@@ -181,7 +188,7 @@ unittest
     ubyte[] doc = pngFile();
     assert(doc.length == 61);
 
-    StructureCache c = structure_bind(new PngStructure(), readerFor(doc), doc.length);
+    StructureCache c = structure_bind(new PngStructure(), structure_reader_for(doc), doc.length);
     assert(structure_name(c) == "PNG");
 
     StructureSpan s;
@@ -223,7 +230,7 @@ unittest
 {
     ubyte[] doc = pngFile();
 
-    StructureCache c = structure_bind(new PngStructure(), readerFor(doc), doc.length);
+    StructureCache c = structure_bind(new PngStructure(), structure_reader_for(doc), doc.length);
 
     StructureSpan s;
     assert(structure_at(c, 16, s) && s.name == "width");
@@ -237,18 +244,25 @@ unittest
 {
     ubyte[] doc = pngFile()[0 .. 45]; // inside IDAT, CRC lost
 
-    StructureCache c = structure_bind(new PngStructure(), readerFor(doc), doc.length);
+    StructureCache c = structure_bind(new PngStructure(), structure_reader_for(doc), doc.length);
 
     StructureSpan s;
     assert(structure_ancestor(c, 41, 1, s));
     assert(s.name == "IDAT" && s.at == 33 && s.length == 12); // 16 declared, 12 left
     assert(structure_at(c, 41, s) && s.role == StructureRole.data && s.length == 4);
 
-    // Cut inside a chunk header: nothing registered for it.
-    doc = pngFile()[0 .. 12];
-    c = structure_bind(new PngStructure(), readerFor(doc), doc.length);
-    assert(structure_at(c, 0, s) && s.name == "signature");
-    assert(structure_at(c, 8, s) == false);
+    // Cut inside a chunk header: what's left of it.
+    doc = pngFile()[0 .. 14];
+    c = structure_test_bind(new PngStructure(), doc);
+    assert(structure_test_tiles(c, doc));
+    assert(structure_at(c, 8, s) && s.name == "length" && s.length == 4);
+    assert(structure_at(c, 12, s) && s.name == "type" && s.length == 2);
+    assert(structure_ancestor(c, 12, 1, s) && s.name == "chunk" && s.length == 6);
+
+    // Cut inside the signature.
+    doc = pngFile()[0 .. 5];
+    c = structure_test_bind(new PngStructure(), doc);
+    assert(structure_at(c, 4, s) && s.name == "signature" && s.length == 5);
 }
 
 /// Corrupt chunk type still gives a 4-character name.
@@ -257,7 +271,7 @@ unittest
     ubyte[] doc = PNG_SIGNATURE.dup;
     doc ~= pngChunk("\x00A\xffB", [ 1, 2 ]);
 
-    StructureCache c = structure_bind(new PngStructure(), readerFor(doc), doc.length);
+    StructureCache c = structure_bind(new PngStructure(), structure_reader_for(doc), doc.length);
 
     StructureSpan s;
     assert(structure_ancestor(c, 8 + 8, 1, s));
@@ -269,7 +283,7 @@ unittest
 {
     ubyte[] doc = pngFile();
 
-    StructureCache c = structure_bind(new PngStructure(), readerFor(doc), doc.length);
+    StructureCache c = structure_bind(new PngStructure(), structure_reader_for(doc), doc.length);
 
     StructureSpan s;
     assert(structure_at(c, 57, s)); // parse all
@@ -278,4 +292,60 @@ unittest
     assert(structure_at(c, 16, s) && s.name == "width"); // IHDR survived
     assert(structure_ancestor(c, 41, 1, s) && s.name == "IDAT" && s.at == 33);
     assert(structure_ancestor(c, 57, 1, s) && s.name == "IEND");
+}
+
+/// Past IEND: trailing data, also after an edit there.
+unittest
+{
+    ubyte[] doc = pngFile() ~ cast(ubyte[]) [ 0, 0, 0, 0, 'I', 'D', 'A', 'T' ];
+    StructureCache c = structure_test_bind(new PngStructure(), doc);
+    assert(structure_test_tiles(c, doc));
+
+    StructureSpan s;
+    assert(structure_at(c, 61, s) && s.name == "trailing data" && s.length == 8);
+    assert(structure_ancestor(c, 61, 1, s) == false);
+
+    structure_invalidate(c, 65); // not read as a chunk
+    assert(structure_at(c, 65, s) && s.name == "trailing data" && s.at == 61);
+
+    structure_invalidate(c, 41);
+    assert(structure_at(c, 41, s) && s.name == "data");
+    assert(structure_at(c, 65, s) && s.name == "trailing data" && s.at == 61);
+    assert(structure_test_tiles(c, doc));
+}
+
+/// A length over 2^31 - 1 is cut at the end of the document.
+unittest
+{
+    ubyte[] doc = pngFile();
+    doc[33 .. 37] = [ 0x80, 0, 0, 0 ]; // IDAT
+    StructureCache c = structure_test_bind(new PngStructure(), doc);
+    assert(structure_test_tiles(c, doc));
+
+    StructureSpan s;
+    assert(structure_ancestor(c, 41, 1, s) && s.name == "IDAT" && s.length == doc.length - 33);
+    assert(structure_at(c, 41, s) && s.role == StructureRole.data && s.length == doc.length - 41);
+}
+
+/// Truncation after an edit shortened the document.
+unittest
+{
+    ubyte[] doc = pngFile();
+    StructureReadFn live = (long at, ubyte[] buf) => structure_reader_for(doc)(at, buf);
+    StructureCache c = structure_bind(new PngStructure(), live, doc.length);
+    bool whole;
+    structure_spans(c, size_t.max, whole);
+
+    doc = doc[0 .. 45];
+    structure_resize(c, doc.length);
+    structure_invalidate(c, 38);
+    StructureSpan s;
+    assert(structure_test_tiles(c, doc));
+    assert(structure_ancestor(c, 37, 1, s) && s.name == "IDAT" && s.length == 12);
+}
+
+/// Random corruption: every byte covered, edits reparse like a fresh parse.
+unittest
+{
+    structure_test_fuzz(() => new PngStructure(), pngFile(), 4000);
 }
