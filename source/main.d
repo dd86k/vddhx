@@ -17,7 +17,7 @@ import dentrite.headless : HeadlessPlatform;
 import dentrite.host : Host, LibraryStyles;
 import dentrite.node : PaintContext;
 import dentrite.signals;
-import dentrite.text : FontFile;
+import dentrite.text : FontFile, FontKind;
 import dentrite.theme : Theme;
 import dentrite.window;
 
@@ -34,7 +34,7 @@ import bindings : bind_defaults;
 import theme : theme_defaults, theme_use;
 import ui;
 import ui.crumbs : CrumbStyle;
-import ui.host : hostFont, host_builtin, host_init, host_set_builtin;
+import ui.host : hostFonts, host_builtin, host_init, host_set_builtin;
 import ui.shell : shell_build, shell_grid;
 version (Screenshots)
 {
@@ -42,8 +42,12 @@ version (Screenshots)
     import ui.shots : shots_run;
 }
 
-/// Embedded font for every slot until fonts come from preferences.
-private immutable ubyte[] embeddedFont = cast(immutable(ubyte)[]) import("DejaVuSansMono.ttf");
+/// Embedded font of each slot: Inter for the UI, DejaVu Sans Mono for the hex panel.
+private immutable immutable(ubyte)[][FontKind.max + 1] embeddedFonts = [
+    FontKind.ui:       cast(immutable(ubyte)[]) import("Inter-Regular.otf"),
+    FontKind.uiStrong: cast(immutable(ubyte)[]) import("Inter-SemiBold.otf"),
+    FontKind.mono:     cast(immutable(ubyte)[]) import("DejaVuSansMono.ttf"),
+];
 
 /// Window options shared by the window and the headless host.
 WindowOptions options(int width, int height)
@@ -54,7 +58,8 @@ WindowOptions options(int width, int height)
     o.height = height;
     o.minWidth = 640;
     o.minHeight = 480;
-    o.fontFiles = FontFile(data: embeddedFont);
+    foreach (size_t i, immutable(ubyte)[] data; embeddedFonts)
+        o.fontFiles[i] = FontFile(data: data);
     o.systemFallbacks = host_builtin() == false;
     o.accessibility = true;
     o.checkTheme = (Theme t) { t.check!(LibraryStyles, HexStyle, CrumbStyle)(); };
@@ -71,7 +76,7 @@ Host headless(int w, int h)
 /// `themeName` replaces the prefs' theme when set.
 void start(Host host, string[] paths, string themeName)
 {
-    hostFont = embeddedFont;
+    hostFonts = embeddedFonts;
     host_init(host);
     ui_theme_apply();
     if (themeName.length && theme_use(themeName) == false)

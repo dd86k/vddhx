@@ -104,8 +104,8 @@ bool host_dark()
     return window is null || window.colorScheme() != ColorScheme.light;
 }
 
-/// Font of a slot with no file set, the embedded one. Set by main.
-public __gshared immutable(ubyte)[] hostFont;
+/// Embedded font of each slot, used when its setting is empty. Set by main.
+public __gshared immutable(ubyte)[][FontKind.max + 1] hostFonts;
 
 /// Font settings of the UI and hex panel fonts in use, empty for the default.
 __gshared string[2] fontSpecs;
@@ -126,8 +126,9 @@ public bool host_builtin()
 }
 
 /// Use font `spec` for the UI or hex panel (`mono`): a font file or a font
-/// name, empty for the default, as is any `spec` under `--builtin-font`. False
-/// if it can't be opened, the font in use stays.
+/// name, empty for the default, as is any `spec` under `--builtin-font`. A UI
+/// font also takes the bold slot. False if it can't be opened, the font in
+/// use stays.
 bool host_set_font(bool mono, string spec)
 {
     import std.file : exists, isFile;
@@ -140,8 +141,9 @@ bool host_set_font(bool mono, string spec)
         spec = null;
     if (spec.length == 0)
     {
-        if (hostFont.length)
-            window.setFont(kind, hostFont);
+        foreach (FontKind k; mono ? [ FontKind.mono ] : [ FontKind.ui, FontKind.uiStrong ])
+            if (hostFonts[k].length)
+                window.setFont(k, hostFonts[k]);
         fontSpecs[mono] = null;
         return true;
     }
@@ -153,7 +155,11 @@ bool host_set_font(bool mono, string spec)
         return false;
     }
     try
+    {
         window.setFont(kind, f);
+        if (mono == false)
+            window.setFont(FontKind.uiStrong, f);
+    }
     catch (Exception e)
     {
         logWarn("%s: %s", f.path, e.msg);

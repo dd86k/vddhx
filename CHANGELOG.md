@@ -51,6 +51,7 @@ features.
 - The pointer turns into a text cursor over the bytes.
 - Menus, lists and tooltips that do not fit open past the window edge.
 - The unsaved changes prompt marks "Don't Save" in red.
+- The UI uses Inter, a proportional font, by default.
 - **Packaging**: The .deb and .rpm depend on the distro's SDL3, FreeType and
   HarfBuzz. SDL3_ttf is no longer used.
 
