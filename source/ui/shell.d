@@ -125,7 +125,7 @@ package void shell_shift_tab(int by)
         shell_adopt();
 }
 
-/// Hex panel of the focused view, null on the settings tab. For tests and
+/// Hex panel of the focused view, null on non-hex tabs. For tests and
 /// timings.
 public HexGrid shell_grid()
 {
@@ -163,7 +163,7 @@ __gshared DockView dock;
 __gshared string[View*] ids;
 /// Ditto, reversed.
 __gshared View*[string] views;
-/// Hex panel of each view that has one (all but the settings tab).
+/// Hex panel of each view that has one (hex views).
 __gshared HexGrid[View*] grids;
 /// Breadcrumb strip of each view with a hex panel.
 __gshared Crumbs[View*] crumbs;
@@ -330,7 +330,7 @@ void shell_frame()
     omnibox_frame(dock, dock.bounds);
     shell_marks();
     foreach (Pane* p; panes)
-        if (p.views[p.current].doc.settingsPage == false)
+        if (p.views[p.current].kind == ViewKind.hex)
             ui_view_prepare(p.views[p.current]);
     if (HexGrid g = shell_grid())
         g.applyQueued();
@@ -390,8 +390,13 @@ package string shell_id(View* v)
 /// settings page.
 Node shell_content(View* v)
 {
-    if (v.doc.settingsPage)
+    final switch (v.kind)
+    {
+    case ViewKind.hex:
+        break;
+    case ViewKind.settings:
         return settings_page(stamp, textSize);
+    }
     HexGrid g;
     Scope s = effectScope(() { g = hexGrid(&v.hex, stamp); });
     g.owner = s;
@@ -708,11 +713,11 @@ TabInfo shell_marks_of(string id)
     View* v = *pv;
     Document* d = v.doc;
     t.title = d.title;
-    t.tooltip = d.settingsPage ? null : d.path.length ? d.path : "not saved yet";
+    t.tooltip = v.kind == ViewKind.settings ? null : d.path.length ? d.path : "not saved yet";
     t.modified = d.editor && d.editor.edited();
     size_t n = ui_view_count(d);
     t.badge = n > 1 ? format("x%u", n) : null;
-    t.locked = d.restricted && d.settingsPage == false; // nothing to unlock
+    t.locked = d.restricted && v.kind == ViewKind.hex; // nothing to unlock
     int progress = ui_job_progress(v);
     if (progress >= 0)
         t.progress = TabProgress.done(progress / 100.0f);
@@ -1160,7 +1165,7 @@ unittest
     ui_run(CMD_SETTINGS);
     h.frame();
     h.frame();
-    assert(ui_on_settings());
+    assert(focusedView.kind == ViewKind.settings);
     h.click(Role.listBoxOption, "Appearance");
     bool crumbsWas = prefs.crumbs;
     // Below the fold at this size: Tab there, which scrolls it in.
@@ -1213,7 +1218,7 @@ unittest
     h.click(Role.listBoxOption, "Defaults");
     h.injectKey('w', Mod.ctrl);
     h.frame();
-    assert(ui_on_settings() == false);
+    assert(focusedView.kind == ViewKind.hex);
     resize(800, 480);
 
     // Close Others asks about unsaved tabs, Esc stops, Don't Save goes on.

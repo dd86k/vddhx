@@ -108,10 +108,14 @@ struct Document
 
     /// Text lane charset. Find patterns specify their own encoding.
     immutable(Charset)* charset = &ASCII;
+}
 
-    /// Read-only placeholder behind the settings tab, so it behaves like any tab.
-    /// Edit/save/split commands check ui_on_settings.
-    bool settingsPage;
+/// What a view shows. Non-hex views still carry a document, so tabs, panes
+/// and the switcher treat every view alike.
+enum ViewKind
+{
+    hex,        /// Hex panel over the document bytes.
+    settings,   /// Settings page, over an empty read-only placeholder document.
 }
 
 /// A view onto a document: caret, selection, scroll, entry mode. Separate from
@@ -120,6 +124,9 @@ struct View
 {
     /// Never null while in a pane.
     Document* doc;
+
+    /// What the tab shows. Commands on bytes check ui_on_hex.
+    ViewKind kind;
 
     /// Caret active from the start so a blank panel accepts typing.
     HexView hex = { active: true };
@@ -697,7 +704,7 @@ void diff_unlink(View* v)
 /// Split the focused pane: a new pane to its right, focused.
 public void ui_split()
 {
-    if (ui_on_settings())
+    if (ui_on_hex() == false)
         return;
     ui_split_pane(ui_split_view());
 }
@@ -720,7 +727,7 @@ void ui_split_pane(View* v)
 /// Split the focused pane vertically: a new pane below, focused.
 public void ui_split_down()
 {
-    if (ui_on_settings())
+    if (ui_on_hex() == false)
         return;
     ptrdiff_t at = ui_pane_index(focused);
     if (at < 0)
@@ -1435,7 +1442,7 @@ public void ui_open_dialog()
 /// Open dialog for "Compare With...".
 public void ui_compare_dialog()
 {
-    if (ui_on_settings())
+    if (ui_on_hex() == false)
         return;
     pendingPick = Pick.compare;
     compareFrom    = focusedPane.views[focusedPane.current];
@@ -1488,7 +1495,7 @@ public void ui_compare_stop()
 /// previous) run of bytes differing from the peer. Either side of a diff works.
 public void ui_diff_step(bool backward)
 {
-    if (ui_on_settings())
+    if (ui_on_hex() == false)
         return;
     View* v = &focusedView();
     View* peer = diff_peer(v);
@@ -1547,13 +1554,6 @@ public bool ui_open(string path, bool here = false)
 /// Ditto, for a loaded document.
 bool ui_show(Document* doc, bool here)
 {
-    // Only one settings tab.
-    if (doc.settingsPage)
-    {
-        ui_focus_document(doc);
-        return true;
-    }
-
     // Focused pane, or the drop target.
     Pane* p = focused;
 
@@ -1583,7 +1583,7 @@ bool ui_show(Document* doc, bool here)
     View* v = p.views[p.current];
     Document* scratch = v.doc;
 
-    if (scratchEmpty(*scratch))
+    if (v.kind == ViewKind.hex && scratchEmpty(*scratch))
     {
         // Reuse the view; the scratch document goes only if this was its last view.
         // New document, so any diff is over.
@@ -1693,8 +1693,7 @@ bool ui_fixed(Document* d)
 /// Untouched scratch buffer (no path, edits or bytes); Open replaces it.
 bool scratchEmpty(ref Document d)
 {
-    return d.settingsPage == false && d.path.length == 0 && d.editor &&
-        d.editor.edited() == false && d.editor.size() == 0;
+    return d.path.length == 0 && d.editor && d.editor.edited() == false && d.editor.size() == 0;
 }
 
 /// Save to `path` and mark saved. Writes a temp file beside it, then renames
@@ -1822,7 +1821,7 @@ void ui_on_save_picked(const(char)[] path) nothrow
 /// write access reopens it writable first (nothing lost: no edits got through).
 public void ui_toggle_readonly()
 {
-    if (ui_on_settings())
+    if (ui_on_hex() == false)
         return;
     Document* doc = &focusedDoc();
     if (doc.restricted == false)
@@ -1979,7 +1978,7 @@ __gshared uint reloadRevision;
 /// the open is refused.
 public void ui_reload()
 {
-    if (ui_on_settings())
+    if (ui_on_hex() == false)
         return;
     Document* doc = &focusedDoc();
     if (doc.editor is null || doc.path.length == 0)
@@ -2050,7 +2049,7 @@ void ui_reload_with(Document* doc, FileDocument src)
 /// open Save As and return false (written later).
 public bool ui_save()
 {
-    if (ui_on_settings())
+    if (ui_on_hex() == false)
         return false;
     Document doc = focusedDoc();
     if (doc.path.length)
@@ -2064,7 +2063,7 @@ public bool ui_save()
 /// writes and adopts it.
 public void ui_save_as()
 {
-    if (ui_on_settings())
+    if (ui_on_hex() == false)
         return;
     pendingSaveTarget = focusedDoc.editor;
     pendingSaveThen = null;
@@ -2151,7 +2150,7 @@ bool ui_selection(ref View v, out size_t low, out size_t high)
 /// Returns: Whether it reached the clipboard (ui_cut only removes on success).
 public bool ui_copy()
 {
-    if (ui_on_settings())
+    if (ui_on_hex() == false)
         return false;
     return copySelection(false);
 }
@@ -2160,7 +2159,7 @@ public bool ui_copy()
 /// Unwrapped. Lossy, so ui_paste only accepts hex.
 public bool ui_copy_text()
 {
-    if (ui_on_settings())
+    if (ui_on_hex() == false)
         return false;
     return copySelection(true);
 }
@@ -2227,7 +2226,7 @@ bool copySelection(bool asText)
 /// one byte.
 public void ui_cut()
 {
-    if (ui_on_settings())
+    if (ui_on_hex() == false)
         return;
     cutSelection(false);
 }
@@ -2236,7 +2235,7 @@ public void ui_cut()
 /// Can't be pasted back; see ui_copy_text.
 public void ui_cut_text()
 {
-    if (ui_on_settings())
+    if (ui_on_hex() == false)
         return;
     cutSelection(true);
 }
@@ -2280,7 +2279,7 @@ void cutSelection(bool asText)
 /// selection is replaced in either mode.
 public void ui_paste()
 {
-    if (ui_on_settings())
+    if (ui_on_hex() == false)
         return;
     Document* doc = &focusedDoc();
     View* view = &focusedView();
@@ -2410,7 +2409,7 @@ unittest
 /// omnibar routes, which take focus from the panel; uses the panel's hooks.
 public void ui_undo(bool redo)
 {
-    if (ui_on_settings())
+    if (ui_on_hex() == false)
         return;
     Document *doc = &focusedDoc();
     if (doc.editor is null || ui_refuse_edit(doc))
@@ -3346,7 +3345,7 @@ static assert(INSPECT.length == INSPECT_SINGLES + 2 * INSPECT_ORDERED);
 /// Toggle the document's byte order. No message: the status bar shows it.
 public void ui_endian_toggle()
 {
-    if (ui_on_settings())
+    if (ui_on_hex() == false)
         return;
     focusedDoc.endian = focusedDoc.endian == Endian.littleEndian
         ? Endian.bigEndian : Endian.littleEndian;
@@ -3362,30 +3361,34 @@ public void ui_recent_clear()
 /// Show the settings tab, in the focused pane unless already open.
 public void ui_settings_open()
 {
-    foreach (Document* d; docs)
+    foreach (Pane* q; panes)
     {
-        if (d.settingsPage)
+        foreach (size_t i, View* v; q.views)
         {
-            ui_focus_document(d);
-            return;
+            if (v.kind == ViewKind.settings)
+            {
+                ui_select_tab_in(q, i);
+                return;
+            }
         }
     }
 
     Document* d = newDocument();
     d.editor = new PieceV5DocumentEditor(true);
     d.title  = "Settings";
-    d.restricted   = true;
-    d.settingsPage = true;
+    d.restricted = true;
 
+    View* v = newView(d);
+    v.kind = ViewKind.settings;
     Pane* p = focused;
-    p.views ~= newView(d);
+    p.views ~= v;
     p.current = p.views.length - 1; // @suppress(dscanner.suspicious.length_subtraction)
 }
 
-/// Whether the focused tab is the settings page.
-public bool ui_on_settings()
+/// Whether the focused tab is a hex view, which byte commands need.
+public bool ui_on_hex()
 {
-    return focusedDoc.settingsPage;
+    return focusedView.kind == ViewKind.hex;
 }
 
 /// Toggle window chrome; saved immediately like all settings.
@@ -3728,7 +3731,7 @@ bool ui_inspect_parse(out InspectorType type, out ubyte[] data, out string error
 /// null.
 string ui_inspect_blocked(long at, size_t length)
 {
-    if (ui_on_settings() || focusedDoc.editor is null)
+    if (ui_on_hex() == false || focusedDoc.editor is null)
         return "no bytes to write to";
     if (focusedDoc.restricted)
         return "read-only; turn off Edit > Read-Only";
@@ -4225,7 +4228,7 @@ FindGoal ui_find_goal(bool shift)
 /// Open the find box for `goal`.
 void ui_find_prompt(FindGoal goal)
 {
-    if (ui_on_settings())
+    if (ui_on_hex() == false)
         return;
     omni_show(omni, OMNI_FIND);
     findGoal = goal;
@@ -4290,7 +4293,7 @@ void ui_mark_all()
 /// match, or every match (`all`).
 public void ui_replace_prompt(bool all)
 {
-    if (ui_on_settings())
+    if (ui_on_hex() == false)
         return;
     if (focusedDoc.editor is null || ui_refuse_edit(&focusedDoc()))
         return;
@@ -4300,7 +4303,7 @@ public void ui_replace_prompt(bool all)
 /// Repeat the last find-replace in the focused view.
 public void ui_replace_repeat()
 {
-    if (ui_on_settings())
+    if (ui_on_hex() == false)
         return;
     ui_replace_step(focusedView);
 }
@@ -4422,7 +4425,7 @@ bool ui_replace_hits(View* v, const(Match)[] hits, const(ubyte)[] data)
 /// match.
 public void ui_find_repeat(bool backward)
 {
-    if (ui_on_settings())
+    if (ui_on_hex() == false)
         return;
     ui_find_step(focusedView, backward);
 }
@@ -4438,7 +4441,7 @@ public void ui_find_repeat(bool backward)
 /// press stopped would stall on its own run.
 public void ui_skip_element(bool backward, bool select = false)
 {
-    if (ui_on_settings())
+    if (ui_on_hex() == false)
         return;
     if (focusedDoc.editor is null || ui_refuse_busy(&focusedDoc()))
         return;
@@ -4522,7 +4525,7 @@ void ui_select_range(ref View v, size_t start, size_t len)
 /// Toggle a bookmark over the selection, or the caret byte.
 public void ui_mark_toggle()
 {
-    if (ui_on_settings())
+    if (ui_on_hex() == false)
         return;
     long at  = cast(long) hex_sel_low(focusedView.hex);
     long len = cast(long) hex_sel_high(focusedView.hex) - at + 1;
@@ -4538,7 +4541,7 @@ public void ui_mark_toggle()
 /// Name the bookmark at the caret, creating one over the selection if needed.
 public void ui_mark_name()
 {
-    if (ui_on_settings())
+    if (ui_on_hex() == false)
         return;
     long at = cast(long) hex_sel_low(focusedView.hex);
     if (bookmark_has(focusedDoc.marks, at) == false)
@@ -4564,7 +4567,7 @@ public void ui_mark_name()
 /// common widths are listed.
 public void ui_columns_prompt()
 {
-    if (ui_on_settings())
+    if (ui_on_hex() == false)
         return;
     settingPreview = SettingPreview(&focusedView(), &focusedDoc(), focusedView.hex.columns,
         focusedView.hex.autoColumns, focusedDoc.charset, focusedView.hex.offsetBase, true);
@@ -4576,7 +4579,7 @@ public void ui_columns_prompt()
 /// Prompt for the text lane charset. Closed list; typing narrows it.
 public void ui_charset_prompt()
 {
-    if (ui_on_settings())
+    if (ui_on_hex() == false)
         return;
     settingPreview = SettingPreview(&focusedView(), &focusedDoc(), focusedView.hex.columns,
         focusedView.hex.autoColumns, focusedDoc.charset, focusedView.hex.offsetBase, true);
@@ -4589,7 +4592,7 @@ public void ui_charset_prompt()
 /// Prompt for the offset base. Closed list, ddhx's names.
 public void ui_address_prompt()
 {
-    if (ui_on_settings())
+    if (ui_on_hex() == false)
         return;
     settingPreview = SettingPreview(&focusedView(), &focusedDoc(), focusedView.hex.columns,
         focusedView.hex.autoColumns, focusedDoc.charset, focusedView.hex.offsetBase, true);
@@ -4983,7 +4986,7 @@ __gshared EditRequest writeReq;
 /// Prompt for a pattern write (ddhx's replace, insert, and -range forms).
 public void ui_write_prompt(bool insert, bool ranged)
 {
-    if (ui_on_settings())
+    if (ui_on_hex() == false)
         return;
     View* v = &focusedView();
     if (v.doc.editor is null || ui_refuse_edit(v.doc))
@@ -5126,7 +5129,7 @@ void ui_write_commit(const(char)[] typed)
 /// `insert-file` and `replace-file`.
 public void ui_file_write_dialog(bool insert)
 {
-    if (ui_on_settings())
+    if (ui_on_hex() == false)
         return;
     View* v = &focusedView();
     if (v.doc.editor is null || ui_refuse_edit(v.doc))
@@ -5282,7 +5285,7 @@ __gshared SelectPrompt selectPrompt;
 /// Prompt for a range to select, like ddhx's select.
 public void ui_select_prompt()
 {
-    if (ui_on_settings())
+    if (ui_on_hex() == false)
         return;
     View* v = &focusedView();
     if (v.doc.editor is null || ui_refuse_busy(v.doc))
@@ -5364,7 +5367,7 @@ void ui_select_commit(const(char)[] typed)
 /// Jump to the next/previous bookmark (wrapping) and select it.
 public void ui_mark_step(int dir)
 {
-    if (ui_on_settings())
+    if (ui_on_hex() == false)
         return;
     ptrdiff_t index = bookmark_step(focusedDoc.marks, cast(long) hex_sel_low(focusedView.hex), dir);
     if (index < 0)
@@ -5378,7 +5381,7 @@ public void ui_mark_step(int dir)
 /// Clear all bookmarks on the focused document.
 public void ui_mark_clear()
 {
-    if (ui_on_settings())
+    if (ui_on_hex() == false)
         return;
     ui_status("cleared %u bookmark(s)", focusedDoc.marks.length);
     focusedDoc.marks = null;
@@ -5387,7 +5390,7 @@ public void ui_mark_clear()
 /// Open dialog for loading a bookmark file into the focused document.
 public void ui_marks_load_dialog()
 {
-    if (ui_on_settings())
+    if (ui_on_hex() == false)
         return;
     pendingPick = Pick.marksLoad;
     marksFrom   = &focusedDoc();
@@ -5397,7 +5400,7 @@ public void ui_marks_load_dialog()
 /// Save dialog for the focused document's bookmarks.
 public void ui_marks_save_dialog()
 {
-    if (ui_on_settings())
+    if (ui_on_hex() == false)
         return;
     if (focusedDoc.marks.length == 0)
     {
@@ -5490,7 +5493,7 @@ void ui_mark_select(ref View v, ptrdiff_t index)
 /// Move the caret for key binding `id` (CMD_LEFT .. CMD_SELECT_PAGE_DOWN).
 void ui_caret(int id)
 {
-    if (ui_on_settings() || focusedDoc.editor is null)
+    if (ui_on_hex() == false || focusedDoc.editor is null)
         return;
     HexMove m;
     switch (id)
@@ -5547,7 +5550,7 @@ public void ui_view_prepare(View* v)
 }
 
 /// Status bar text into `buf`: the status message if any (`message` set),
-/// else the caret readout, empty on the settings tab.
+/// else the caret readout, empty on non-hex tabs.
 public const(char)[] ui_status_line(char[] buf, out bool message)
 {
     if (statusLen)
@@ -5555,7 +5558,7 @@ public const(char)[] ui_status_line(char[] buf, out bool message)
         message = true;
         return statusText[0 .. statusLen];
     }
-    if (ui_on_settings()) // no caret
+    if (ui_on_hex() == false) // no caret
         return null;
 
     size_t selLen = hex_total(focusedView.hex) ?
