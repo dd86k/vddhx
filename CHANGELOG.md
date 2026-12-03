@@ -40,6 +40,9 @@ features.
 - **Tabs**: `Ctrl+Shift+PgUp` and `Ctrl+Shift+PgDn` move the tab along its
   tab bar.
 - **Accessibility**: Screen reader support through AccessKit, when installed.
+- **Settings**: Choose... next to the UI and hex fonts opens a font dialog: pick
+  an installed family, style and size with a preview. File... still takes a
+  font file.
 
 ### Changed
 

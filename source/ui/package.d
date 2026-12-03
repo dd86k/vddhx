@@ -3419,8 +3419,21 @@ public void ui_fonts(bool save)
     ui_wakeup();
 }
 
-/// Font picker for the UI (`mono` false) or hex panel font.
+/// Font dialog for the UI (`mono` false) or hex panel font. OK sets the font
+/// and the text size.
 public void ui_font_dialog(bool mono)
+{
+    string* spec = mono ? &prefs.monofont : &prefs.font;
+    host_font_dialog(mono, *spec, prefs.fontsize, FONT_SIZE_MIN, FONT_SIZE_MAX, (string picked, int size) {
+        *spec = picked;
+        prefs.fontsize = size;
+        ui_zoom(0);
+        ui_fonts(true);
+    });
+}
+
+/// File picker for the UI (`mono` false) or hex panel font.
+public void ui_font_file_dialog(bool mono)
 {
     static immutable PickFilter[1] filter = [ PickFilter("Fonts", "ttf;otf;ttc") ];
     pendingPick = mono ? Pick.monofont : Pick.font;

@@ -544,6 +544,10 @@ void shots_all()
         {
         case "Appearance":
             shot("settings-appearance");
+            // Font dialog over the UI font, lists the installed fonts.
+            click(at("Choose...", Role.button));
+            shot("settings-font-dialog");
+            key(Key.escape);
             // auto adds the dark and light mode rows.
             prefs.theme = "auto";
             shot("settings-appearance-auto");

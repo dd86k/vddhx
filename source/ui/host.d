@@ -7,7 +7,9 @@ import core.atomic : atomicExchange, atomicStore;
 import ddlogger;
 import dentrite.host : Host;
 import dentrite.platform : ColorScheme, FileDialogKind, FileFilter, wakeUi;
-import dentrite.text : FontKind;
+import dentrite.fontfind : FontFace, FontFamily, findFont, fontFamilies;
+import dentrite.text : FontFile, FontKind;
+import dentrite.widgets.fontdialog : FontChoice, FontDialog, fontDialog;
 import dentrite.widgets.dialog : Dialog, dialog;
 import dentrite.widgets.label : label;
 import hexview : hexMapWake;
@@ -131,11 +133,6 @@ public bool host_builtin()
 /// use stays.
 bool host_set_font(bool mono, string spec)
 {
-    import std.file : exists, isFile;
-    import std.path : expandTilde;
-    import dentrite.fontfind : findFont;
-    import dentrite.text : FontFile;
-
     FontKind kind = mono ? FontKind.mono : FontKind.ui;
     if (builtinOnly)
         spec = null;
@@ -147,8 +144,7 @@ bool host_set_font(bool mono, string spec)
         fontSpecs[mono] = null;
         return true;
     }
-    string path = expandTilde(spec);
-    FontFile f = exists(path) && isFile(path) ? FontFile(path) : findFont(spec);
+    FontFile f = font_spec_file(spec);
     if (f.path.length == 0 && f.data.length == 0)
     {
         logWarn("no font %s", spec);
@@ -174,6 +170,89 @@ bool host_set_font(bool mono, string spec)
 string host_font_spec(bool mono)
 {
     return fontSpecs[mono];
+}
+
+
+/// Font file of setting `spec`: a file path, with `#N` for face N in it, else
+/// the installed font of that family name. `FontFile.init` if neither.
+FontFile font_spec_file(string spec)
+{
+    import std.conv : ConvException, to;
+    import std.file : exists, isFile;
+    import std.path : expandTilde;
+    import std.string : lastIndexOf;
+
+    string path = expandTilde(spec);
+    if (exists(path) && isFile(path))
+        return FontFile(path);
+    ptrdiff_t hash = lastIndexOf(path, '#');
+    if (hash > 0 && exists(path[0 .. hash]) && isFile(path[0 .. hash]))
+    {
+        try
+            return FontFile(path[0 .. hash], face: to!int(path[hash + 1 .. $]));
+        catch (ConvException)
+        {
+        }
+    }
+    return findFont(spec);
+}
+
+/// Setting naming font file `f`, see font_spec_file.
+string font_spec(FontFile f)
+{
+    import std.format : format;
+
+    return f.face ? format("%s#%d", f.path, f.face) : f.path;
+}
+
+/// Installed font families, read on first use.
+FontFamily[] font_families()
+{
+    __gshared FontFamily[] families;
+    __gshared bool read;
+    if (read == false)
+    {
+        families = fontFamilies();
+        read = true;
+    }
+    return families;
+}
+
+/// Dialog font of setting `spec` for the UI or hex panel (`mono`) at `size`.
+/// An empty `spec` names the built-in family, selected if it is installed.
+FontChoice font_choice(bool mono, string spec, int size)
+{
+    if (spec.length == 0)
+        return FontChoice(mono ? "DejaVu Sans Mono" : "Inter", FontFace.init, size);
+    FontFile f = font_spec_file(spec);
+    foreach (ref const(FontFamily) fam; font_families())
+        foreach (ref const(FontFace) face; fam.faces)
+            if (face.file.path == f.path && face.file.face == f.face)
+                return FontChoice(fam.name, face, size);
+    return FontChoice(spec, FontFace.init, size);
+}
+
+/// Font dialog of the UI and hex panel, built on first use.
+private __gshared FontDialog[2] fontDialogs;
+
+/// Open the font dialog for the UI or hex panel (`mono`) on setting `spec` at
+/// `size` points. `picked` gets the new setting and size after OK.
+void host_font_dialog(bool mono, string spec, int size, int min, int max,
+    void delegate(string spec, int size) picked)
+{
+    import std.math : lround;
+
+    static immutable string MONO_SAMPLE = "4D 5A 90 00 03 00 00 00  MZ······  0123456789ABCDEF";
+
+    if (fontDialogs[mono] is null)
+    {
+        fontDialogs[mono] = mono ?
+            fontDialog("Hex Font", sample: MONO_SAMPLE, minSize: min, maxSize: max, families: () => font_families()) :
+            fontDialog("UI Font", minSize: min, maxSize: max, families: () => font_families());
+    }
+    FontDialog d = fontDialogs[mono];
+    d.onPick = (FontChoice c) { picked(font_spec(c.face.file), cast(int) lround(c.size)); };
+    d.open(window, font_choice(mono, spec, size));
 }
 
 /// Text size in points, applied with the theme. See host_size.
@@ -209,4 +288,15 @@ void host_about()
     import ui.about : about_show;
 
     about_show(window);
+}
+
+// A font setting names a file, a face in it, or a family.
+unittest
+{
+    string path = "assets/fonts/Inter-Regular.otf";
+    assert(font_spec_file(path) == FontFile(path));
+    assert(font_spec_file(path ~ "#2") == FontFile(path, face: 2));
+    assert(font_spec_file(path ~ "#x").path != path);
+    assert(font_spec(FontFile(path)) == path);
+    assert(font_spec(FontFile(path, face: 2)) == path ~ "#2");
 }

@@ -37,7 +37,7 @@ import recent : recent_clear, recent_count;
 import theme : SCHEMES, SCHEME_UI, Scheme, SchemeInfo, theme_bg, theme_changed, theme_copy,
     theme_current, theme_editable, theme_fg, theme_file, theme_list, theme_overridden, theme_parent,
     theme_reset, theme_reset_all, theme_save, theme_scan, theme_set, theme_spec;
-import ui : ui_font_dialog, ui_fonts, ui_status, ui_system_dark, ui_theme_apply, ui_zoom;
+import ui : ui_font_dialog, ui_font_file_dialog, ui_fonts, ui_status, ui_system_dark, ui_theme_apply, ui_zoom;
 import ui.host : host_builtin;
 import ui.shell : chord_mods, shell_dirty, MODIFIER_FIRST, MODIFIER_LAST, SCANCODE_MASK;
 
@@ -311,13 +311,14 @@ Node settings_history()
         saved());
 }
 
-/// Font row for the UI or hex panel (`mono`): path, Browse, Clear.
+/// Font row for the UI or hex panel (`mono`): setting, font dialog, file picker, Clear.
 Node settings_font(string caption, bool mono)
 {
     string* spec = mono ? &prefs.monofont : &prefs.font;
     return field(caption,
         entry(caption, () => *spec, (string s) { *spec = s; ui_fonts(true); return true; }),
-        button("Browse...", () { ui_font_dialog(mono); }),
+        button("Choose...", () { ui_font_dialog(mono); }),
+        button("File...", () { ui_font_file_dialog(mono); }),
         button("Clear", () { *spec = null; ui_fonts(true); shell_dirty(); }));
 }
 
