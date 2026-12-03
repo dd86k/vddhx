@@ -14,6 +14,7 @@ import std.stdio : File;
 import std.string : fromStringz, toStringz, strip, indexOfAny;
 import std.system : Endian;
 import std.traits : EnumMembers;
+import std.uni : sicmp;
 
 import address : Address, address_parse;
 import bindings;
@@ -29,6 +30,7 @@ import disks : DISKS_LISTED, Disk, disks_list, disks_size;
 import edit : EditRequest, edit_parse, edit_parse_replace, edit_range,
     edit_scalar, edit_scalar_split;
 import elevate : Elevated, elevate_denied, elevate_poll, elevate_request;
+import hashes;
 import hexview;
 import omnibar;
 import patterns : PatternRange;
@@ -40,6 +42,7 @@ import structure;
 import structures : STRUCTURE_FORMATS, structure_detect;
 import theme : Scheme, theme_bg, theme_edge, theme_fg, theme_hex, theme_role,
     theme_stamp, theme_use;
+import ui.hashes : hashes_selected;
 import ui.host;
 import ui.shell : shell_move_tab, shell_shift_tab;
 import worker : BackgroundWorker, worker_pump, worker_wake;
@@ -93,7 +96,7 @@ struct Document
     /// Structures specify their own per field.
     Endian endian = Endian.littleEndian;
 
-    /// Background find/skip; null until first used. Edits are refused while it
+    /// Background find/skip/hash; null until first used. Edits are refused while it
     /// runs, since matches would shift.
     BackgroundWorker job;
     /// View that started the job; locked until done.
@@ -101,6 +104,8 @@ struct Document
     /// Other document the job reads (a diff's peer), or null. Edits to it are
     /// refused too.
     Document* jobPeer;
+    /// What the job does, for its messages.
+    JobKind jobKind;
 
     /// View whose typing run holds the editor's open edit group, or null.
     /// See hexGroup.
@@ -108,6 +113,9 @@ struct Document
 
     /// Text lane charset. Find patterns specify their own encoding.
     immutable(Charset)* charset = &ASCII;
+
+    /// Hash results, oldest first. Shown by the hashes tab, kept after it closes.
+    HashResult[] hashes;
 }
 
 /// What a view shows. Non-hex views still carry a document, so tabs, panes
@@ -116,6 +124,7 @@ enum ViewKind
 {
     hex,        /// Hex panel over the document bytes.
     settings,   /// Settings page, over an empty read-only placeholder document.
+    hashes,     /// Hash results of the document, see ui.hashes.
 }
 
 /// A view onto a document: caret, selection, scroll, entry mode. Separate from
@@ -276,6 +285,7 @@ enum PromptKind
     openDevice,
     write,
     select,
+    hash,
 }
 /// Ditto. Only valid while the box is in OmniMode.prompt.
 __gshared PromptKind promptKind;
@@ -581,6 +591,30 @@ size_t ui_view_count(const(Document)* d)
     return n;
 }
 
+/// Ditto, hex views only.
+size_t ui_hex_count(const(Document)* d)
+{
+    size_t n;
+    foreach (Pane* p; panes)
+        foreach (View* v; p.views)
+            if (v.doc is d && v.kind == ViewKind.hex)
+                ++n;
+    return n;
+}
+
+/// Tab text of `v`: the document title, after what a non-hex view shows of it.
+public string ui_view_title(const(View)* v)
+{
+    final switch (v.kind)
+    {
+    case ViewKind.hex:
+    case ViewKind.settings:
+        return v.doc.title;
+    case ViewKind.hashes:
+        return "Hashes: " ~ v.doc.title;
+    }
+}
+
 /// Close `d`'s editor and remove it. Only when no view shows it.
 void ui_drop_document(Document* d)
 {
@@ -613,17 +647,21 @@ void ui_drop_document(Document* d)
     }
 }
 
-/// Bring a view of `d` to front, so a prompt matches the screen. No-op if none.
+/// Bring a view of `d` to front, so a prompt matches the screen, a hex view
+/// if any. No-op if none.
 void ui_focus_document(const(Document)* d)
 {
-    foreach (Pane* p; panes)
+    foreach (bool anyKind; [false, true])
     {
-        foreach (size_t j, View* v; p.views)
+        foreach (Pane* p; panes)
         {
-            if (v.doc is d)
+            foreach (size_t j, View* v; p.views)
             {
-                ui_select_tab_in(p, j);
-                return;
+                if (v.doc is d && (anyKind || v.kind == ViewKind.hex))
+                {
+                    ui_select_tab_in(p, j);
+                    return;
+                }
             }
         }
     }
@@ -1557,12 +1595,12 @@ bool ui_show(Document* doc, bool here)
     // Focused pane, or the drop target.
     Pane* p = focused;
 
-    if (ui_view_count(doc) > 0)
+    if (ui_hex_count(doc) > 0)
     {
         // Already in this pane: switch to it.
         foreach (size_t i, View* q; p.views)
         {
-            if (q.doc is doc)
+            if (q.doc is doc && q.kind == ViewKind.hex)
             {
                 ui_select_tab_in(p, i);
                 ui_status("%s is already open here", ui_clip(doc.title, 48));
@@ -2146,10 +2184,12 @@ bool ui_selection(ref View v, out size_t low, out size_t high)
 /// ---
 /// de ad be ef ...
 /// ---
-/// ui_paste reads it back.
+/// ui_paste reads it back. On the hashes tab, the selected digest.
 /// Returns: Whether it reached the clipboard (ui_cut only removes on success).
 public bool ui_copy()
 {
+    if (focusedView.kind == ViewKind.hashes)
+        return ui_hash_copy(&focusedDoc(), hashes_selected(&focusedView()));
     if (ui_on_hex() == false)
         return false;
     return copySelection(false);
@@ -2563,6 +2603,7 @@ public enum
     CMD_TAB_MOVE, CMD_TAB_LEFT, CMD_TAB_RIGHT,
     CMD_ZOOM_IN, CMD_ZOOM_OUT, CMD_ZOOM_RESET,
     CMD_MINIMAP, CMD_CRUMBS, CMD_FIELD_TIPS, CMD_ENDIAN, CMD_COLUMNS, CMD_CHARSET, CMD_ADDRESS,
+    CMD_HASH,
     CMD_SETTINGS, CMD_KEYS, CMD_ABOUT, CMD_QUIT,
     // Key bindings only.
     CMD_LEFT, CMD_RIGHT, CMD_UP, CMD_DOWN, CMD_HOME, CMD_END, CMD_TOP, CMD_BOTTOM,
@@ -2651,6 +2692,8 @@ public immutable Entry[] COMMANDS = [
         ~ "ebcdic mainframe mac roman latin1 iso 8859 win1252 windows"),
     Entry("Offset Format...",       "", CMD_ADDRESS,       "address offsets base radix hex hexadecimal dec decimal "
         ~ "oct octal"),
+    Entry("Hash...",                "", CMD_HASH,          "checksum digest crc crc32 crc64 md5 sha sha1 sha256 "
+        ~ "sha512 ripemd fingerprint verify"),
     Entry("Settings",               "", CMD_SETTINGS,      "preferences options configure defaults rc vddhxrc"),
     Entry("Keyboard Shortcuts...",  "", CMD_KEYS,          "keys chords bindings help cheat sheet"),
     Entry("About vddhx",            "", CMD_ABOUT,         "version credits license help"),
@@ -2758,6 +2801,9 @@ public immutable MenuDef[] MENUS = [
         MenuRow("Zoom In", CMD_ZOOM_IN),
         MenuRow("Zoom Out", CMD_ZOOM_OUT),
         MenuRow("Reset Zoom", CMD_ZOOM_RESET),
+    ]),
+    MenuDef("&Tools", [
+        MenuRow("Hash...", CMD_HASH),
     ]),
     MenuDef("&Help", [
         MenuRow("Keyboard Shortcuts...", CMD_KEYS),
@@ -2883,7 +2929,7 @@ const(OmniItem)[] ui_omni_items()
                     detail = ui_row_text(where[0 .. used]);
                 }
 
-                put(v.doc.title, detail, cast(int) at,
+                put(ui_view_title(v), detail, cast(int) at,
                     v.doc.editor && v.doc.editor.edited(), false, path);
                 ++at;
             }
@@ -3040,6 +3086,9 @@ const(OmniItem)[] ui_omni_items()
             string slabel, sdetail;
             ui_select_preview(slabel, sdetail);
             put(slabel, sdetail, 0, false, true);
+            break;
+        case PromptKind.hash:
+            ui_hash_rows(&put);
             break;
         }
         break;
@@ -3815,12 +3864,14 @@ bool ui_inspect_write()
     return true;
 }
 
-/// Complete the highlighted row into the query (currently only '/' prefixes):
+/// Complete the highlighted row into the query ('/' prefixes, hash names):
 /// replaces the partial word, keeps the rest, box stays open. Tab always; Enter
 /// falls back to running on other rows.
 /// Returns: false if nothing to complete.
 bool ui_omni_complete(OmniMode mode, int id)
 {
+    if (mode == OmniMode.prompt && promptKind == PromptKind.hash)
+        return ui_hash_complete(id);
     if (mode != OmniMode.find || id < 0 || id >= cast(int) SEARCH_PREFIXES.length)
         return false;
 
@@ -3968,6 +4019,9 @@ void ui_omni_accept(OmniMode mode, int id, bool transfer = false)
             return; // opened tab has focus
         case PromptKind.write:    ui_write_commit(omni_query(omni));   break;
         case PromptKind.select:   ui_select_commit(omni_query(omni));  break;
+        case PromptKind.hash:
+            ui_hash_commit(id);
+            return; // the hashes tab has focus, or the commit gave it back
         }
         focusedView.hex.takeFocus = true;
         break;
@@ -4072,7 +4126,9 @@ bool ui_refuse_busy(const(Document)* d)
 {
     if (ui_busy(d) == false)
         return false;
-    ui_status("busy searching %s, Esc cancels", ui_clip(d.title, 32));
+    // Busy as a diff peer means a search.
+    JobKind kind = d.job && d.job.busy ? d.jobKind : JobKind.search;
+    ui_status("busy %s %s, Esc cancels", JOB_VERBS[kind], ui_clip(d.title, 32));
     return true;
 }
 
@@ -4095,11 +4151,18 @@ int ui_job_progress(const(View)* v)
     return v.doc.job.progress;
 }
 
+/// Kind of background job, for its messages.
+enum JobKind { search, hash }
+/// Ditto, as in "search canceled".
+immutable string[] JOB_NOUNS = ["search", "hash"];
+/// Ditto, as in "busy searching".
+immutable string[] JOB_VERBS = ["searching", "hashing"];
+
 /// Run `walk` on `v`'s document on a worker, then `land(v)` on the UI thread.
 /// `v` is locked and edits refused until then, on `peer` too if the walk reads
 /// it. Canceled, failed or orphaned walks don't land.
 void ui_job(View* v, void delegate(ref SearchContext) walk, void delegate(View*) land,
-    Document* peer = null)
+    Document* peer = null, JobKind kind = JobKind.search)
 {
     Document* d = v.doc;
     if (d.job is null)
@@ -4116,16 +4179,17 @@ void ui_job(View* v, void delegate(ref SearchContext) walk, void delegate(View*)
         d.jobPeer = null;
         if (error)
         {
-            logError("search failed: %s", error.msg);
-            ui_status("search failed: %s", ui_clip(error.msg, 44));
+            logError("%s failed: %s", JOB_NOUNS[kind], error.msg);
+            ui_status("%s failed: %s", JOB_NOUNS[kind], ui_clip(error.msg, 44));
         }
         else if (canceled)
-            ui_status("search canceled");
+            ui_status("%s canceled", JOB_NOUNS[kind]);
         else if (v.doc is d)
             land(v);
     };
     d.jobView  = v;
     d.jobPeer  = peer !is d ? peer : null;
+    d.jobKind  = kind;
     job.run();
 }
 
@@ -4961,6 +5025,190 @@ string ui_mark_name_clean(const(char)[] typed)
     return cast(string) name;
 }
 
+/// Hash prompt: the document and the range it opened on.
+struct HashPrompt
+{
+    Document* doc;
+    long at, length;
+    /// Range as the hashes tab lists it, in the opening view's offset base.
+    string range;
+}
+/// Ditto.
+__gshared HashPrompt hashPrompt;
+
+/// Hash prompt row id that runs the typed names.
+enum int HASH_RUN = -1;
+
+/// Prompt for hash names, over the selection or else the whole document.
+public void ui_hash_prompt()
+{
+    View* v = &focusedView();
+    if (v.kind == ViewKind.settings || v.doc.editor is null)
+        return;
+    Document* d = v.doc;
+    char[96] buf = void;
+    size_t low, high;
+    if (v.kind == ViewKind.hex && ui_selection(*v, low, high) && high > low)
+    {
+        long n = cast(long)(high - low + 1);
+        hashPrompt = HashPrompt(d, low, n,
+            sformat(buf, "%s .. %s, %d bytes", ui_offset(low), ui_offset(high), n).idup);
+    }
+    else
+    {
+        long n = cast(long) d.editor.size();
+        hashPrompt = HashPrompt(d, 0, n,
+            sformat(buf, "whole, %d byte%s", n, n == 1 ? "" : "s").idup);
+    }
+    promptKind = PromptKind.hash;
+    omni_prompt(omni, "md5 sha256 ...");
+}
+
+/// Last word of the hash prompt, empty after a separator.
+const(char)[] ui_hash_word(const(char)[] query)
+{
+    size_t i = query.length;
+    while (i > 0 && query[i - 1] != ' ' && query[i - 1] != ',')
+        --i;
+    return query[i .. $];
+}
+
+/// Hash prompt rows: what Enter hashes, then the names the last word starts.
+/// An empty last word lists the names not picked yet.
+void ui_hash_rows(scope void delegate(string, string, int, bool, bool, string) put)
+{
+    const(char)[] query = omni_query(omni);
+    const(char)[] word = ui_hash_word(query);
+    char[192] buf = void;
+
+    HashSet set;
+    const(char)[] bad = strip(query).length ? hash_parse(query, set) : null;
+    bool typing = bad !is null && bad.ptr == word.ptr; // only the last word is off
+    if (bad is null && set)
+    {
+        size_t used;
+        foreach (size_t i, ref immutable Hash h; HASHES)
+            if (set & (1u << i))
+                used += sformat(buf[used .. $], used ? ", %s" : "%s", h.label).length;
+        put(ui_row_text(buf[0 .. used]), hashPrompt.range, HASH_RUN, false, true, null);
+    }
+    else if (bad !is null && typing == false)
+        put(ui_row_text(sformat(buf, "no hash named %s", bad)), null, HASH_RUN, false, true, null);
+
+    // Names the last word starts, besides itself.
+    bool offered;
+    foreach (size_t i, ref immutable Hash h; HASHES)
+    {
+        bool shown = word.length == 0 ? (set & (1u << i)) == 0
+            : h.name.length > word.length && sicmp(h.name[0 .. word.length], word) == 0;
+        if (shown == false)
+            continue;
+        put(h.name, h.label, cast(int) i, false, true, null);
+        offered = true;
+    }
+    if (typing && offered == false)
+        put(ui_row_text(sformat(buf, "no hash named %s", word)), null, HASH_RUN, false, true, null);
+}
+
+/// Hash prompt text with row `id`'s name in place of the last word, into
+/// `buf`. Other rows keep the text.
+const(char)[] ui_hash_filled(int id, char[] buf)
+{
+    const(char)[] query = omni_query(omni);
+    if (id < 0 || id >= cast(int) HASHES.length)
+        return query;
+    const(char)[] word = ui_hash_word(query);
+    return sformat(buf, "%s%s", query[0 .. $ - word.length], HASHES[id].name);
+}
+
+/// Tab on a hash name row: complete the last word, then a space for the next.
+bool ui_hash_complete(int id)
+{
+    if (id < 0 || id >= cast(int) HASHES.length)
+        return false;
+    // Own buffer: omni_refill overwrites the text the query slices.
+    char[256] line = void; // a full box and the longest name
+    const(char)[] filled = ui_hash_filled(id, line[0 .. $ - 1]);
+    line[filled.length] = ' ';
+    omni_refill(omni, line[0 .. filled.length + 1]);
+    return true;
+}
+
+/// Enter in the hash prompt: a name row completes the last word first, then
+/// every typed name runs.
+void ui_hash_commit(int id)
+{
+    char[256] line = void; // a full box and the longest name
+    HashSet set;
+    const(char)[] bad = hash_parse(ui_hash_filled(id, line), set);
+    if (bad !is null || set == 0)
+    {
+        if (bad !is null)
+            ui_status("no hash named %s", ui_clip(bad.idup, 32));
+        focusedView.hex.takeFocus = true;
+        return;
+    }
+    HashPrompt p = hashPrompt;
+    if (canFind(docs, p.doc) == false || p.doc.editor is null || ui_refuse_busy(p.doc))
+    {
+        focusedView.hex.takeFocus = true;
+        return;
+    }
+
+    View* v = ui_hashes_open(p.doc);
+    string[] hex;
+    ui_job(v, (ref SearchContext ctx) {
+        hex = hash_range(set, p.at, p.length, ctx);
+    }, (View* w) {
+        if (hex is null)
+            return;
+        uint run = w.doc.hashes.length ? w.doc.hashes[$ - 1].run + 1 : 0;
+        size_t n;
+        foreach (size_t i, ref immutable Hash h; HASHES)
+            if (set & (1u << i))
+                w.doc.hashes ~= HashResult(run, h.label, p.range, hex[n++]);
+    }, null, JobKind.hash);
+}
+
+/// Bring `d`'s hashes tab to front, opened after the focused tab if none.
+View* ui_hashes_open(Document* d)
+{
+    foreach (Pane* p; panes)
+    {
+        foreach (size_t i, View* v; p.views)
+        {
+            if (v.doc is d && v.kind == ViewKind.hashes)
+            {
+                ui_select_tab_in(p, i);
+                return v;
+            }
+        }
+    }
+
+    View* v = newView(d);
+    v.kind = ViewKind.hashes;
+    Pane* p = focused;
+    size_t at = p.current + 1;
+    p.views = p.views[0 .. at] ~ v ~ p.views[at .. $];
+    ui_select_tab_in(p, at);
+    return v;
+}
+
+/// Copy hash result `index` of `d` to the clipboard. False if none or it failed.
+public bool ui_hash_copy(const(Document)* d, size_t index)
+{
+    if (index >= d.hashes.length || host_copy(d.hashes[index].digest) == false)
+        return false;
+    ui_status("copied %s", d.hashes[index].label);
+    return true;
+}
+
+/// Forget `d`'s hash results.
+public void ui_hashes_clear(Document* d)
+{
+    d.hashes = null;
+}
+
 /// Pattern write being typed: target view, kind, and the selection it opened
 /// on. A multi-byte selection stands in for the range, as in ddhx.
 struct WritePrompt
@@ -5711,6 +5959,7 @@ public void ui_omni_run(int id)
     case CMD_COLUMNS:   ui_columns_prompt();         return;
     case CMD_CHARSET:   ui_charset_prompt();         return;
     case CMD_ADDRESS:   ui_address_prompt();         return;
+    case CMD_HASH:      ui_hash_prompt();            return;
     case CMD_OPEN_DEVICE: ui_open_device_prompt();   return;
     case CMD_REPLACE:       ui_write_prompt(false, false); return;
     case CMD_INSERT:        ui_write_prompt(true, false);  return;
@@ -5824,6 +6073,8 @@ version (Screenshots)
         long size;
         string path;
         bool edited;
+        ViewKind kind;
+        string[] digests; /// Hash results of the focused document, oldest first.
     }
 
     /// Ditto.
@@ -5844,6 +6095,9 @@ version (Screenshots)
         p.size   = focusedDoc.editor.size();
         p.path   = focusedDoc.path;
         p.edited = focusedDoc.editor.edited();
+        p.kind   = focusedView.kind;
+        foreach (ref HashResult r; focusedDoc.hashes)
+            p.digests ~= r.digest;
         return p;
     }
 

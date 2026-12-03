@@ -24,7 +24,7 @@ import bindings;
 import ddlogger;
 import omnibar : OmniMode;
 import ui;
-import ui.host : host_size;
+import ui.host : host_paste, host_size;
 import ui.settings : settings_capture;
 import ui.shell : shell_close, shell_id;
 
@@ -60,6 +60,7 @@ int keys_run(Host h)
     keys_write(files);
     keys_file_write(files);
     keys_inspect();
+    keys_hash();
     keys_refresh(files);
     keys_reload(files);
     keys_diff(files);
@@ -859,6 +860,64 @@ void keys_inspect()
     expect(ui_peek(0) == 0x12, "=u8 256 is refused");
     inspect("u32 le");
     expect(ui_peek(0) == 0x12 && ui_peek(3) == 0x78, "=u32 le only filters");
+}
+
+/// Hash prompt, its completion, and the hashes tab it fills.
+void keys_hash()
+{
+    enum string MD5    = "900150983cd24fb0d6963f7d28e17f72";
+    enum string SHA256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+    // Scratch tab holding "abc".
+    press('t', CTRL);
+    foreach (string digit; [ "6", "1", "6", "2", "6", "3" ])
+        type(digit);
+    size_t tab = ui_probe().tab;
+
+    run("hash");
+    Probe p = ui_probe();
+    expect(p.omni && p.mode == OmniMode.prompt, ">Hash raises its prompt");
+    type("md5 sha25");
+    press(Key.tab);
+    expect(ui_probe().query == "md5 sha256 ", "Tab completes the hash name");
+    press(Key.enter);
+    p = ui_probe();
+    expect(p.omni == false && p.kind == ViewKind.hashes && p.tab == tab + 1,
+        "Enter opens the hashes tab after the hex tab");
+    expect(p.digests == [ MD5, SHA256 ], "MD5 and SHA-256 of the whole document");
+
+    press(Key.down);
+    press('c', CTRL);
+    expect(host_paste() == MD5, "Ctrl+C copies the selected digest, the run in list order");
+
+    // From the hashes tab, the same tab again, on the whole document.
+    run("hash");
+    // After a space the names not picked yet follow the run row.
+    type("crc64iso ");
+    press(Key.down);
+    press(Key.enter);
+    p = ui_probe();
+    expect(p.tab == tab + 1 && p.digests.length == 4 && p.digests[2] == "352441c2",
+        "after a space, Enter on a listed name adds it and runs");
+
+    // A selection hashes only itself, an unknown name runs nothing.
+    press(Key.tab, CTRL | SHIFT);
+    expect(ui_probe().kind == ViewKind.hex, "back on the hex tab");
+    press(Key.home, CTRL);
+    press(Key.right, SHIFT);
+    run("hash");
+    type("md5 nope");
+    press(Key.enter);
+    expect(ui_probe().digests.length == 4, "an unknown name runs nothing");
+    run("hash");
+    type("crc32");
+    press(Key.enter);
+    p = ui_probe();
+    expect(p.kind == ViewKind.hashes && p.digests[$ - 1] == "9e83486d", "a selection hashes itself");
+
+    press('w', CTRL);
+    p = ui_probe();
+    expect(p.kind == ViewKind.hex && p.tab == tab, "closing the hashes tab leaves the hex tab");
 }
 
 /// Refresh rereads bytes changed outside, keeping the edits.

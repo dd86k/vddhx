@@ -172,6 +172,7 @@ immutable Command[] BINDABLE = [
     Command("columns",          CMD_COLUMNS,        ""),
     Command("charset",          CMD_CHARSET,        ""),
     Command("address",          CMD_ADDRESS,        ""),
+    Command("hash",             CMD_HASH,           ""),
     Command("settings",         CMD_SETTINGS,       ""),
     Command("shortcuts",        CMD_KEYS,           ""),
     Command("about",            CMD_ABOUT,          ""),

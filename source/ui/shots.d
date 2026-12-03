@@ -580,6 +580,23 @@ void shots_all()
     ui_close_current_tab();
     frame();
 
+    // Tools > Hash: the name list, a run row, then the hashes tab.
+    menu("Tools", "Hash...");
+    shot("hash-prompt");
+    text("md5 sha");
+    shot("hash-prompt-complete");
+    text("25");
+    key(Key.tab);
+    text("crc32");
+    shot("hash-prompt-run");
+    key(Key.enter);
+    shot("hashes");
+    key(Key.down);
+    shot("hashes-selected");
+    light("hashes-light");
+    ui_close_current_tab();
+    frame();
+
     // Three tabs, the first has the unsaved dot, scratch in front.
     ui_open(fix.other);
     ui_new_tab();

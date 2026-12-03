@@ -36,6 +36,7 @@ import preferences : prefs;
 import recent : recent_count, recent_files, recent_stamp;
 import ui.crumbs : CrumbStyle, Crumbs;
 import ui.elite : ELITE_PANE, elite_close, elite_show;
+import ui.hashes : hashes_drop, hashes_page;
 import ui.settings : settings_page;
 import ui.omnibox : omnibox_frame;
 
@@ -167,6 +168,10 @@ __gshared View*[string] views;
 __gshared HexGrid[View*] grids;
 /// Breadcrumb strip of each view with a hex panel.
 __gshared Crumbs[View*] crumbs;
+/// Page of each non-hex view that owns effects, disposed with its tab.
+__gshared Node[View*] pages;
+/// Node of a page view that takes the keyboard, like the hex panel does.
+__gshared Node[View*] pageFocus;
 /// Last dock pane ID handed out.
 __gshared uint lastId;
 /// shell_sync is moving the dock, whose pane choices are its own.
@@ -334,6 +339,8 @@ void shell_frame()
             ui_view_prepare(p.views[p.current]);
     if (HexGrid g = shell_grid())
         g.applyQueued();
+    else
+        shell_page_focus();
     foreach (Pane* p; panes)
         if (Crumbs* c = p.views[p.current] in crumbs)
             c.set(prefs.crumbs ? viewCrumbs(p.views[p.current]) : null, prefs.crumbs);
@@ -366,6 +373,18 @@ void shell_frame()
     }
 }
 
+/// Give the focused page view the keyboard when it asks, as HexGrid.applyQueued
+/// does for hex views.
+void shell_page_focus()
+{
+    View* v = &focusedView();
+    Node* n = v in pageFocus;
+    if (n is null || v.hex.takeFocus == false || host.tree.root.holdsKeys(host.focused))
+        return;
+    v.hex.takeFocus = false;
+    host.setFocus(*n);
+}
+
 /// Apply the theme and text size in use.
 void shell_theme()
 {
@@ -396,6 +415,12 @@ Node shell_content(View* v)
         break;
     case ViewKind.settings:
         return settings_page(stamp, textSize);
+    case ViewKind.hashes:
+        Node focus;
+        Node page = hashes_page(v, stamp, textSize.peek, focus);
+        pages[v] = page;
+        pageFocus[v] = focus;
+        return page;
     }
     HexGrid g;
     Scope s = effectScope(() { g = hexGrid(&v.hex, stamp); });
@@ -460,12 +485,12 @@ void shell_sync()
             {
                 Node content = shell_content(v);
                 if (st !is null)
-                    dock.addPane(id, content, v.doc.title, st, Zone.center);
+                    dock.addPane(id, content, ui_view_title(v), st, Zone.center);
                 else if (p.splitFrom !is null && shell_stack(p.splitFrom) !is null)
-                    dock.addPane(id, content, v.doc.title, shell_stack(p.splitFrom),
+                    dock.addPane(id, content, ui_view_title(v), shell_stack(p.splitFrom),
                         p.splitDown ? Zone.bottom : Zone.right);
                 else
-                    dock.addPane(id, content, v.doc.title);
+                    dock.addPane(id, content, ui_view_title(v));
                 st = dock.space.find(id);
             }
             if (st.panes.length <= i || st.panes[i] != id)
@@ -503,6 +528,13 @@ void shell_sync()
             grids.remove(v);
         }
         crumbs.remove(v);
+        if (Node* page = v in pages)
+        {
+            page.dispose();
+            pages.remove(v);
+        }
+        pageFocus.remove(v);
+        hashes_drop(v);
         views.remove(id);
         ids.remove(v);
     }
@@ -712,10 +744,13 @@ TabInfo shell_marks_of(string id)
         return t;
     View* v = *pv;
     Document* d = v.doc;
-    t.title = d.title;
+    t.title = ui_view_title(v);
     t.tooltip = v.kind == ViewKind.settings ? null : d.path.length ? d.path : "not saved yet";
-    t.modified = d.editor && d.editor.edited();
-    size_t n = ui_view_count(d);
+    // On a hashes tab only once it is the last place the edits live.
+    size_t n = ui_hex_count(d);
+    t.modified = d.editor && d.editor.edited() && (v.kind == ViewKind.hex || n == 0);
+    if (v.kind != ViewKind.hex)
+        n = 0;
     t.badge = n > 1 ? format("x%u", n) : null;
     t.locked = d.restricted && v.kind == ViewKind.hex; // nothing to unlock
     int progress = ui_job_progress(v);

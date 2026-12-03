@@ -1,5 +1,5 @@
-/// Byte-pattern search over a document: find box parsing, and the find, skip
-/// and diff walks.
+/// Byte-pattern search over a document: find box parsing, and the find, skip,
+/// diff and read walks.
 ///
 /// Syntax and parsing are ddhx's (`utils.arguments`, `patterns.pattern`), and
 /// so is matching (`searches.search`).
@@ -437,6 +437,29 @@ long search_diff(long from, long size, long peerSize, bool backward,
     }
     // The tail only one side has.
     return common < limit && prev == false ? common : -1;
+}
+
+/// Pass the bytes from `from` to `end` to `each`, one window at a time.
+/// Stops early at the document end. Returns: false if canceled.
+bool search_read(long from, long end, scope void delegate(const(ubyte)[]) each,
+    ref SearchContext ctx)
+{
+    ctx.total = end - from;
+    ctx.done  = 0;
+    long pos = from;
+    while (pos < end)
+    {
+        if (search_halted(ctx))
+            return false;
+        size_t n = cast(size_t) min(cast(long) ctx.window.length, end - pos);
+        ubyte[] got = ctx.editor.view(pos, ctx.window[0 .. n]);
+        if (got.length == 0)
+            break;
+        each(got);
+        pos += cast(long) got.length;
+        search_advance(ctx, cast(long) got.length);
+    }
+    return true;
 }
 
 private:

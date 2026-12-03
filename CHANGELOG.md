@@ -43,6 +43,10 @@ features.
 - **Settings**: Choose... next to the UI and hex fonts opens a font dialog: pick
   an installed family, style and size with a preview. File... still takes a
   font file.
+- **Tools**: Hash... (`>Hash`, `hash`) computes CRC-32, CRC-64, MD5,
+  RIPEMD-160, SHA-1 and SHA-2 digests of the selection, or the whole file
+  without one. Pick or type one or more names (`md5 sha256`). Results
+  stay in a Hashes tab per file, Enter or Copy takes a digest.
 
 ### Changed
 
