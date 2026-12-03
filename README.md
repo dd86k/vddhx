@@ -63,6 +63,11 @@ Settings live in `.vddhxrc`, the first found of:
 
 The settings tab saves to the first two, never to the system file.
 
+Recently opened files are kept in `recent-files` in the user config folder
+(`~/.config/vddhx/recent-files` or `%LOCALAPPDATA%\vddhx\recent-files`), one
+path per line. `recent-files off` (Settings > History) stops adding to it and
+hides the list, without deleting the file.
+
 ### Key bindings
 
 Same lines and names as ddhx, also editable in Settings > Keys:

@@ -445,6 +445,16 @@ void shots_all()
     click(at("File", Role.menuItem));
     shot("menu");
 
+    // Its Open Recent submenu, the files opened so far by name. Hovering one
+    // shows its path, which needs real time (tooltip delay).
+    click(at("Open Recent", Role.menuItem));
+    shot("menu-recent");
+    move(at("1 ", Role.menuItem));
+    Thread.sleep(800.msecs);
+    frame();
+    shot("menu-recent-tip");
+    key(Key.escape);
+
     // Editing. Esc closes the menu.
     key(Key.escape);
     park();
@@ -527,7 +537,7 @@ void shots_all()
     // Edit > Settings, one shot per category.
     menu("Edit", "Settings");
     shot("settings");
-    foreach (string page; ["Appearance", "Colors", "Keys", "Defaults"])
+    foreach (string page; ["Appearance", "Colors", "Keys", "History", "Defaults"])
     {
         click(at(page, Role.listBoxOption));
         switch (page)
@@ -550,6 +560,9 @@ void shots_all()
             click(at("Add", Role.button));
             shot("settings-keys-capture");
             key(Key.escape);
+            break;
+        case "History":
+            shot("settings-history");
             break;
         default:
             shot("settings-defaults");

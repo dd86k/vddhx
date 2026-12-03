@@ -44,6 +44,7 @@ struct Prefs
     bool minimap = true;    /// Show minimap.
     bool crumbs = true;     /// Show breadcrumbs.
     bool fieldTips = true;  /// Name the structure field under the pointer.
+    bool recent = true;     /// Remember opened files, see recent.d.
     int fontsize = FONT_SIZE;   /// Text size in points.
     string font;        /// UI font file or name, empty for the default.
     string monofont;    /// Hex panel font file or name, empty for the default.
@@ -58,8 +59,8 @@ __gshared Prefs prefs;
 /// All keys, in the order a new file lists them.
 immutable string[] PREFS_KEYS = [
     "columns", "charset", "endian", "writemode", "address", "minimap",
-    "breadcrumbs", "field-tooltips", "fontsize", "font", "monofont", "theme",
-    "theme-dark", "theme-light",
+    "breadcrumbs", "field-tooltips", "recent-files", "fontsize", "font",
+    "monofont", "theme", "theme-dark", "theme-light",
 ];
 
 private enum string APPNAME = "vddhx";
@@ -193,6 +194,7 @@ bool prefs_set(ref Prefs p, string key, string value)
     case "minimap":     return prefs_bool(value, p.minimap);
     case "breadcrumbs": return prefs_bool(value, p.crumbs);
     case "field-tooltips": return prefs_bool(value, p.fieldTips);
+    case "recent-files": return prefs_bool(value, p.recent);
     case "fontsize":
         int pt;
         try
@@ -232,6 +234,7 @@ string prefs_get(ref const(Prefs) p, string key)
     case "minimap":     return p.minimap ? "on" : "off";
     case "breadcrumbs": return p.crumbs ? "on" : "off";
     case "field-tooltips": return p.fieldTips ? "on" : "off";
+    case "recent-files": return p.recent ? "on" : "off";
     case "fontsize":    return to!string(p.fontsize);
     case "font":        return prefs_quote(p.font);
     case "monofont":    return prefs_quote(p.monofont);
@@ -479,6 +482,8 @@ unittest
     assert(p.address == HexBase.dec);
     assert(prefs_set(p, "address", "binary") == false);
     assert(prefs_set(p, "minimap", "true") == false);
+    assert(prefs_set(p, "recent-files", "off") && p.recent == false);
+    assert(prefs_get(p, "recent-files") == "off");
     assert(prefs_set(p, "fontsize", "18"));
     assert(p.fontsize == 18);
     assert(prefs_get(p, "fontsize") == "18");

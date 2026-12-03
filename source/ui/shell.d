@@ -6,8 +6,11 @@
 /// the dock moves the model through shell_adopt.
 module ui.shell;
 
+import std.algorithm.comparison : min;
 import std.algorithm.searching : countUntil;
+import std.array : replace;
 import std.format : format;
+import std.path : baseName;
 
 import dentrite.containers : CrossAlign, aligned, column, expanded, panel;
 import dentrite.command : Command, command;
@@ -30,6 +33,7 @@ import ui;
 import ui.host;
 import elite : ELITE_TITLE;
 import preferences : prefs;
+import recent : recent_count, recent_files, recent_stamp;
 import ui.crumbs : CrumbStyle, Crumbs;
 import ui.elite : ELITE_PANE, elite_close, elite_show;
 import ui.settings : settings_page;
@@ -67,6 +71,13 @@ public Node shell_build(Host window)
         Node[] items;
         foreach (ref immutable MenuRow r; m.rows)
         {
+            if (r.id == MENU_RECENT)
+            {
+                MenuItem sub = menu(r.label)(shell_recent_items());
+                recentMenu = sub.sub;
+                items ~= sub;
+                continue;
+            }
             if (r.id < 0)
             {
                 items ~= menuSeparator();
@@ -138,6 +149,12 @@ __gshared Signal!uint toggles;
 __gshared int[] toggleIds;
 /// Menu bar items that run a command, for their shortcut text.
 __gshared BarItem[] menuRows;
+/// File > Open Recent submenu.
+__gshared Menu recentMenu;
+/// recent_stamp and setting the submenu was built for.
+__gshared uint recentFor;
+/// Ditto.
+__gshared bool recentOn;
 /// Text size the theme was last made for, for the settings page.
 __gshared Signal!int textSize;
 /// Panes and tabs. A dock pane is a view, a stack is a model pane.
@@ -252,6 +269,39 @@ void shell_menu_sync()
     }
 }
 
+/// Most files File > Open Recent lists, numbered 1 to 9 then 0.
+enum size_t RECENT_MENU_MAX = 10;
+
+/// Rows of File > Open Recent: the newest files by name, full path as tooltip, then Clear.
+Node[] shell_recent_items()
+{
+    recentFor = recent_stamp();
+    recentOn = prefs.recent;
+
+    /// Action opening `path`.
+    void delegate() opener(string path)
+    {
+        return () { cast(void) ui_open(path); shell_dirty(); };
+    }
+
+    Node[] items;
+    const(string)[] files = recent_files();
+    foreach (size_t i, string f; files[0 .. min(files.length, RECENT_MENU_MAX)])
+    {
+        string text = format("&%u  %s", (i + 1) % 10, baseName(f).replace("&", "&&"));
+        MenuItem it = menuItem(command(text, opener(f)));
+        it.setTooltip(f);
+        items ~= it;
+    }
+    if (items.length == 0)
+        items ~= new MenuItem(command(prefs.recent ? "No recent files" : "Turned off in Settings",
+            null, enabled: () => false));
+    items ~= menuSeparator();
+    items ~= new MenuItem(command("Clear Recent Files", () { shell_run(CMD_RECENT_CLEAR); },
+        enabled: () => recent_count() > 0, keysLabel: bind_keys(CMD_RECENT_CLEAR).idup));
+    return items;
+}
+
 /// Run command `id` and refresh the shell.
 void shell_run(int id)
 {
@@ -299,6 +349,8 @@ void shell_frame()
     }
     toggles.set(bits);
     shell_menu_sync();
+    if (recent_stamp() != recentFor || prefs.recent != recentOn)
+        recentMenu.setItems(shell_recent_items());
 
     char[256] buf = void;
     bool message;
@@ -815,7 +867,7 @@ unittest
     import dentrite.node : PointerKind;
     import std.file : remove, tempDir, write;
     import std.path : buildPath;
-    import omnibar : OmniMode, omni_mode, omni_shown;
+    import omnibar : OmniItem, OmniMode, omni_mode, omni_shown;
 
     static immutable ubyte[] font = cast(immutable(ubyte)[]) import("DejaVuSansMono.ttf");
     WindowOptions o;
@@ -1014,6 +1066,44 @@ unittest
     h.frame();
     assert(omni_shown(omni) == false && focusedDoc.path == path, focusedDoc.path);
     assert(h.focused is shell_grid());
+
+    // Opened files go first in File > Open Recent, the switcher lists them once
+    // closed, and turning recent files off hides them without forgetting.
+    bool recentRow()
+    {
+        foreach (ref const OmniItem it; ui_omni_items())
+            if (it.id >= OMNI_RECENT && it.keywords == path)
+                return true;
+        return false;
+    }
+    string firstRecent()
+    {
+        return (cast(MenuItem) recentMenu.list.children[0]).text;
+    }
+    h.frame();
+    assert(recent_files()[0] == path && firstRecent().canFind("vddhx-shell-device.bin"), firstRecent());
+    assert((cast(MenuItem) recentMenu.list.children[0]).tooltip == path);
+    h.injectKey('e', Mod.ctrl);
+    h.frame();
+    assert(recentRow() == false);
+    h.injectKey(Key.escape);
+    h.injectKey('w', Mod.ctrl);
+    h.frame();
+    h.injectKey('e', Mod.ctrl);
+    h.frame();
+    assert(recentRow());
+    prefs.recent = false;
+    h.frame();
+    assert(recentRow() == false && firstRecent() == "Turned off in Settings");
+    assert(recent_count() > 0);
+    prefs.recent = true;
+    h.frame();
+    assert(recentRow() && firstRecent().canFind("vddhx-shell-device.bin"));
+    h.injectText("vddhx-shell-device");
+    h.frame();
+    h.injectKey(Key.enter);
+    h.frame();
+    assert(omni_shown(omni) == false && focusedDoc.path == path, focusedDoc.path);
 
     // About from the omnibar stays open, focuses Close, holds typed text,
     // Enter closes and focus returns.

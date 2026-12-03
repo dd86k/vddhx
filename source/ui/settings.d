@@ -33,6 +33,7 @@ import bindings;
 import ddhx.charset : Charset, charsets;
 import hexview : HexBase;
 import preferences;
+import recent : recent_clear, recent_count;
 import theme : SCHEMES, SCHEME_UI, Scheme, SchemeInfo, theme_bg, theme_changed, theme_copy,
     theme_current, theme_editable, theme_fg, theme_file, theme_list, theme_overridden, theme_parent,
     theme_reset, theme_reset_all, theme_save, theme_scan, theme_set, theme_spec;
@@ -69,9 +70,9 @@ package Node settings_page(Signal!uint stamp, Signal!int size)
 private:
 
 /// Pages, in list order.
-enum Category { defaults, appearance, colors, keys }
+enum Category { defaults, appearance, colors, keys, history }
 /// Ditto, names.
-immutable string[] CATEGORY_NAMES = ["Defaults", "Appearance", "Colors", "Keys"];
+immutable string[] CATEGORY_NAMES = ["Defaults", "Appearance", "Colors", "Keys", "History"];
 
 /// Widths in text sizes: category list, captions, fields, commands, keys.
 enum float CATEGORY_EM = 8.5;
@@ -115,6 +116,7 @@ Node settings_build(Category c)
     case Category.appearance: return settings_appearance();
     case Category.colors:     return switched!bool(() => theme_editable(), (bool ed) => settings_colors(ed));
     case Category.keys:       return settings_keys();
+    case Category.history:    return settings_history();
     }
 }
 
@@ -292,6 +294,20 @@ Node settings_appearance()
             "Breadcrumbs")),
         field("", checkbox(bound(() => prefs.fieldTips, (bool b) { prefs.fieldTips = b; save(); }),
             "Field tooltips")),
+        saved());
+}
+
+/// History page: recent files.
+Node settings_history()
+{
+    return form(
+        field("Recent files", checkbox(bound(() => prefs.recent, (bool b) { prefs.recent = b; save(); }),
+            "Remember")),
+        field("", label(() {
+            tick.get;
+            size_t n = untracked(() => recent_count());
+            return n == 1 ? "1 file remembered" : format("%u files remembered", n);
+        }, "muted"), button("Clear", () { recent_clear(); shell_dirty(); })),
         saved());
 }
 

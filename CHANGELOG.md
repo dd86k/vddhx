@@ -28,6 +28,9 @@ features.
   To disable: View > Field Tooltips, Settings > Appearance, or `field-tooltips off`.
 - **Structure**: ZIP, JPEG, GIF, BMP and RIFF (WAV, AVI, WebP) files, alongside
   PNG. Bytes past a format's end show as "trailing data".
+- **File**: Open Recent submenu and recent files in the omnibar switcher, below
+  the open tabs. To disable: Settings > History or `recent-files off`, which
+  keeps the list for later.
 - **Tabs**: right-click a tab for Close, Close Others, Split Right, Split Down,
   Move and Copy Path.
 - **Tabs**: "Close Other Tabs" command (`close-others`).

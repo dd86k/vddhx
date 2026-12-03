@@ -107,6 +107,7 @@ immutable Command[] BINDABLE = [
     Command("new-tab",          CMD_NEW_TAB,        "ctrl+t"),
     Command("open",             CMD_OPEN,           "ctrl+o"),
     Command("open-device",      CMD_OPEN_DEVICE,    ""),
+    Command("clear-recent",     CMD_RECENT_CLEAR,   ""),
     Command("save",             CMD_SAVE,           "ctrl+s"),
     Command("save-as",          CMD_SAVE_AS,        "ctrl+shift+s"),
     Command("close-tab",        CMD_CLOSE_TAB,      "ctrl+w"),

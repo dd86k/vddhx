@@ -29,6 +29,7 @@ import hexview;
 import icon : icon_apply;
 import logging : logging_init, logging_sdl;
 import preferences : prefs_load;
+import recent : recent_load;
 import bindings : bind_defaults;
 import theme : theme_defaults, theme_use;
 import ui;
@@ -282,6 +283,7 @@ int main(string[] args)
         shot(shotPath, w, h, paths, themeName);
         return 0;
     }
+    recent_load();
 
     Window win;
     try

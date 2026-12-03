@@ -32,6 +32,7 @@ import elevate : Elevated, elevate_denied, elevate_poll, elevate_request;
 import hexview;
 import omnibar;
 import patterns : PatternRange;
+import recent : recent_add, recent_clear, recent_files, recent_label, recent_stamp;
 import preferences : prefs, prefs_save, prefs_theme_name, WriteMode,
     FONT_SIZE_MAX, FONT_SIZE_MIN;
 import search;
@@ -238,6 +239,15 @@ struct OmniTab
 }
 /// Ditto.
 __gshared OmniTab[] omniTabs;
+
+/// First switcher row id of the recent files, after the tabs.
+enum int OMNI_RECENT = 1 << 20;
+/// Recent files the switcher listed, indexed by row id minus OMNI_RECENT.
+__gshared string[] omniRecent;
+/// Ditto, row details, made when recent_stamp moves.
+__gshared string[] omniRecentDetail;
+/// recent_stamp the details were made for.
+__gshared uint omniRecentFor = uint.max;
 
 /// Bookmark being named: its document and start offset (not index, since edits
 /// while the box is open renumber the list).
@@ -1528,7 +1538,10 @@ public bool ui_open(string path, bool here = false)
     Document* d = ui_load(path, true);
     if (d is null)
         return false;
-    return ui_show(d, here);
+    if (ui_show(d, here) == false)
+        return false;
+    recent_add(d.path);
+    return true;
 }
 
 /// Ditto, for a loaded document.
@@ -1925,6 +1938,7 @@ void ui_elevated(ref Elevated answer)
         return;
     }
     cast(void) ui_show(d, false);
+    recent_add(d.path);
 }
 
 /// Point `d`'s editor at `src`, a new handle to the same bytes.
@@ -2097,6 +2111,7 @@ void ui_save_pending(string dest)
         {
             d.path  = dest;
             d.title = baseName(dest);
+            recent_add(dest);
         }
         void delegate() then = pendingSaveThen;
         pendingSaveThen = null;
@@ -2533,7 +2548,8 @@ enum string OPEN_DEVICE_LABEL = DISKS_LISTED ? "Open Disk..." : "Open Path...";
 /// ddhx exposes them.
 public enum
 {
-    CMD_NEW_TAB, CMD_OPEN, CMD_OPEN_DEVICE, CMD_COMPARE, CMD_COMPARE_STOP, CMD_DIFF_NEXT, CMD_DIFF_PREV,
+    CMD_NEW_TAB, CMD_OPEN, CMD_OPEN_DEVICE, CMD_RECENT_CLEAR,
+    CMD_COMPARE, CMD_COMPARE_STOP, CMD_DIFF_NEXT, CMD_DIFF_PREV,
     CMD_SAVE, CMD_SAVE_AS,
     CMD_CLOSE_TAB, CMD_CLOSE_OTHERS, CMD_READONLY, CMD_REFRESH, CMD_RELOAD,
     CMD_UNDO, CMD_REDO, CMD_CUT, CMD_CUT_TEXT, CMD_COPY, CMD_COPY_TEXT, CMD_PASTE,
@@ -2564,6 +2580,7 @@ public immutable Entry[] COMMANDS = [
     Entry("Open File...",           "", CMD_OPEN,          "load edit read"),
     Entry(OPEN_DEVICE_LABEL,        "", CMD_OPEN_DEVICE,   "disk drive device volume partition physical raw block "
         ~ "path type"),
+    Entry("Clear Recent Files",     "", CMD_RECENT_CLEAR,  "history forget recently opened files mru"),
     Entry("Compare With...",        "", CMD_COMPARE,       "diff difference against versus changes"),
     Entry("Stop Comparing",         "", CMD_COMPARE_STOP,  "undiff end diff close comparison"),
     Entry("Next Difference",        "", CMD_DIFF_NEXT,     "diff compare change hunk forward"),
@@ -2641,11 +2658,16 @@ public immutable Entry[] COMMANDS = [
     Entry("Quit",                   "", CMD_QUIT,          "exit leave"),
 ];
 
+/// MenuRow id of the recent files submenu.
+public enum int MENU_RECENT = -2;
+
 /// Menu bar row: label and command, or a separator.
 public struct MenuRow
 {
     string label;   /// Item text, with `...` when it asks for input first.
-    int id = -1;    /// CMD_* code run through ui_run, -1 for a separator.
+    /// CMD_* code run through ui_run, -1 for a separator, MENU_RECENT for the
+    /// recent files submenu.
+    int id = -1;
 }
 
 /// Menu bar menu: title, `&` before its mnemonic, then its rows.
@@ -2662,6 +2684,7 @@ public immutable MenuDef[] MENUS = [
         MenuRow("New Tab", CMD_NEW_TAB),
         MenuRow("Open...", CMD_OPEN),
         MenuRow(OPEN_DEVICE_LABEL, CMD_OPEN_DEVICE),
+        MenuRow("Open Recent", MENU_RECENT),
         MenuRow(),
         MenuRow("Compare With...", CMD_COMPARE),
         MenuRow("Stop Comparing", CMD_COMPARE_STOP),
@@ -2866,6 +2889,20 @@ const(OmniItem)[] ui_omni_items()
                 ++at;
             }
         }
+
+        // Recent files not open, after the tabs.
+        const(string)[] files = recent_files();
+        if (omniRecentFor != recent_stamp() || omniRecent.length != files.length)
+        {
+            omniRecentFor = recent_stamp();
+            omniRecent = files.dup;
+            omniRecentDetail = null;
+            foreach (string f; files)
+                omniRecentDetail ~= "recent  " ~ recent_label(f);
+        }
+        foreach (size_t i, string f; omniRecent)
+            if (ui_find_document(f) is null)
+                put(baseName(f), omniRecentDetail[i], OMNI_RECENT + cast(int) i, false, false, f);
         break;
     case OmniMode.command:
         foreach (ref immutable Entry e; COMMANDS)
@@ -3313,6 +3350,13 @@ public void ui_endian_toggle()
         return;
     focusedDoc.endian = focusedDoc.endian == Endian.littleEndian
         ? Endian.bigEndian : Endian.littleEndian;
+}
+
+/// Forget the recent files, with a status message.
+public void ui_recent_clear()
+{
+    recent_clear();
+    ui_status("recent files cleared");
 }
 
 /// Show the settings tab, in the focused pane unless already open.
@@ -3781,6 +3825,12 @@ void ui_omni_accept(OmniMode mode, int id, bool transfer = false)
     final switch (mode)
     {
     case OmniMode.switcher:
+        // Recent file: open it, Shift in the focused pane.
+        if (id >= OMNI_RECENT && id - OMNI_RECENT < omniRecent.length)
+        {
+            cast(void) ui_open(omniRecent[id - OMNI_RECENT], transfer);
+            break;
+        }
         // Id indexes omniTabs (pane + tab).
         if (id < 0 || id >= omniTabs.length)
             break;
@@ -5581,6 +5631,7 @@ public void ui_omni_run(int id)
     switch (id) {
     case CMD_NEW_TAB:   ui_new_tab();          break;
     case CMD_OPEN:      ui_open_dialog();      break;
+    case CMD_RECENT_CLEAR: ui_recent_clear(); break;
     case CMD_READONLY:  ui_toggle_readonly();  break;
     case CMD_REFRESH:   ui_refresh();          break;
     case CMD_RELOAD:    ui_reload();           break;
