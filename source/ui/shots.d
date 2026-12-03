@@ -547,7 +547,12 @@ void shots_all()
             // Font dialog over the UI font, lists the installed fonts.
             click(at("Choose...", Role.button));
             shot("settings-font-dialog");
-            key(Key.escape);
+            // OK takes the font the dialog opened on.
+            click(at("OK", Role.button));
+            shot("settings-font-picked");
+            prefs.font = null;
+            ui_fonts(false);
+            frame();
             // auto adds the dark and light mode rows.
             prefs.theme = "auto";
             shot("settings-appearance-auto");

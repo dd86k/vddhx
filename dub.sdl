@@ -6,7 +6,7 @@ license "MIT"
 
 dependency "ddlogger" repository="git+https://github.com/dd86k/ddlogger.git" version="dcab663a80d496c1d3c7fee4c406ed7f763e5fdb"
 dependency "ddhx" repository="git+https://github.com/dd86k/ddhx.git" version="cd53dfd5a2c5216632977df917b40e1295876b9a"
-dependency "dentrite" repository="git+https://github.com/dd86k/dentrite.git" version="0a68534fe89939c93efe914b8c1d33d33e3f68f6"
+dependency "dentrite" repository="git+https://github.com/dd86k/dentrite.git" version="6101bef6b9591dc131d5f26b34ce3421a4ba01ac"
 
 targetType "executable"
 mainSourceFile "source/main.d"
