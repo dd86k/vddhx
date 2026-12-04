@@ -11,11 +11,12 @@ Rules:
 
 ## Upcoming
 
-Quality of life enhancements and additional Structure definitions.
+Quality of life enhancements, additional Structure definitions, and migrated
+from ddui (immediate-mode UI) to dentrite.
 
-Migrated from ddui (immediate-mode UI) to dentrite (signal-based retained-mode
-hybrid UI), featuring support for AccessKit, dead accent keys, and font
-features.
+dentrite is a signal-driven, hybrid retained-mode UI library for D with proper
+widgets, AccessKit for accessbility, dead accent keys, and only redraws on
+screen when necessary.
 
 ### Added
 
