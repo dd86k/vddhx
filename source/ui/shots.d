@@ -1,7 +1,7 @@
 /// Screenshot set: scripted UI states on a headless host, one PNG each, for
 /// regression checks. Generates its own fixtures. Only compiled in the
 /// screenshots build. Run with `dub run -b screenshots -- --shots DIR`,
-/// `--readme` for the assets/screenshot.png pose instead.
+/// `--readme` for the assets/screenshot.png pose, `--site` for site/img's.
 module ui.shots;
 
 version (Screenshots):
@@ -34,19 +34,29 @@ import ui.shell : shell_dirty, shell_grid;
 private __gshared Host host;
 private __gshared string outdir;
 
-/// Write the set, or the readme pose if `readme`, to `dir` from `h`, a
-/// headless host showing the shell. 0 on success, 1 if a step failed.
-int shots_run(Host h, string dir, bool readme)
+/// Which scripted shots to write.
+enum ShotSet
+{
+    regression, /// The regression set.
+    readme,     /// assets/screenshot.png.
+    site,       /// Poses for the website, site/img.
+}
+
+/// Write `set` to `dir` from `h`, a headless host showing the shell. 0 on
+/// success, 1 if a step failed.
+int shots_run(Host h, string dir, ShotSet set)
 {
     host = h;
     outdir = dir;
     try
     {
         mkdirRecurse(dir);
-        if (readme)
-            shots_readme();
-        else
-            shots_all();
+        final switch (set)
+        {
+        case ShotSet.regression: shots_all();    break;
+        case ShotSet.readme:     shots_readme(); break;
+        case ShotSet.site:       shots_site();   break;
+        }
     }
     catch (Exception e)
     {
@@ -369,6 +379,23 @@ void shots_readme()
     foreach (int i; 0 .. 2)
         key(Key.down);
     shot("readme");
+}
+
+/// Website poses. `site-diff`: a comparison stacked top and bottom, so both
+/// sides keep every column.
+void shots_site()
+{
+    Fixtures fix = fixtures();
+    prefs.columns = 16;
+    ui_open(fix.diffA);
+    frame();
+    ui_compare_with(fix.diffB);
+    focused.splitDown = true; // compare splits right, the dock places it next frame
+    frame();
+    ui_diff_step(false); // `}`: caret on the first difference
+    frame();
+    park();
+    shot("site-diff");
 }
 
 /// The regression set.

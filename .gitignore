@@ -40,3 +40,6 @@ vddhx-test-*
 
 # Packages (tools/package.d)
 /dist/
+
+# Site table generator (dub run --single)
+/tools/site-patterns

@@ -39,7 +39,7 @@ import ui.shell : shell_build, shell_grid;
 version (Screenshots)
 {
     import ui.keys : keys_run;
-    import ui.shots : shots_run;
+    import ui.shots : ShotSet, shots_run;
 }
 
 /// Embedded font of each slot: Inter for the UI, DejaVu Sans Mono for the hex panel.
@@ -106,9 +106,9 @@ void shot(string path, int w, int h, string[] paths, string themeName)
 }
 
 version (Screenshots)
-/// Runs the key checks, or writes the screenshot set to `shots` (the readme
-/// pose if `readme`), on a headless host of `w` by `h`. 1 if a step failed.
-int scripted(int w, int h, string shots, bool readme)
+/// Runs the key checks, or writes the screenshot `set` to `shots`, on a
+/// headless host of `w` by `h`. 1 if a step failed.
+int scripted(int w, int h, string shots, ShotSet set)
 {
     Host host = headless(w, h);
     scope (exit)
@@ -121,7 +121,7 @@ int scripted(int w, int h, string shots, bool readme)
     scope Scope root = effectScope(() { host.setRoot(shell_build(host)); });
     host.setFocus(shell_grid());
     host.frame();
-    return shots.length ? shots_run(host, shots, readme) : keys_run(host);
+    return shots.length ? shots_run(host, shots, set) : keys_run(host);
 }
 
 /// Prints hex panel paint and full headless frame times while scrolling, at
@@ -200,7 +200,8 @@ private enum DEV_HELP =
     "  --keys          Run the key checks and exit (screenshots build)\n" ~
     "  --shots DIR     Write the screenshot set to this folder and exit\n" ~
     "                  (screenshots build)\n" ~
-    "  --readme        With --shots, the README pose at 710x800 instead\n";
+    "  --readme        With --shots, the README pose at 710x800 instead\n" ~
+    "  --site          With --shots, the website's poses at 800x720 instead\n";
 
 /// Opens the window, or writes a shot or timings, and runs until done.
 int main(string[] args)
@@ -212,7 +213,7 @@ int main(string[] args)
     string shotPath, shotsDir;
     string size = "800x640";
     string themeName;
-    bool timings, keyChecks, readme, verbose, trace, console, builtinFont, showVersion;
+    bool timings, keyChecks, readme, site, verbose, trace, console, builtinFont, showVersion;
     GetoptResult opts;
     try
     {
@@ -228,7 +229,8 @@ int main(string[] args)
             "bench", &timings,
             "keys", &keyChecks,
             "shots", &shotsDir,
-            "readme", &readme);
+            "readme", &readme,
+            "site", &site);
     }
     catch (Exception e)
     {
@@ -267,8 +269,12 @@ int main(string[] args)
         version (Screenshots)
         {
             if (shotsDir.length == 0)
-                return scripted(w, h, null, false);
-            return readme ? scripted(710, 800, shotsDir, true) : scripted(800, 600, shotsDir, false);
+                return scripted(w, h, null, ShotSet.regression);
+            if (readme)
+                return scripted(710, 800, shotsDir, ShotSet.readme);
+            if (site)
+                return scripted(800, 720, shotsDir, ShotSet.site);
+            return scripted(800, 600, shotsDir, ShotSet.regression);
         }
         else
         {

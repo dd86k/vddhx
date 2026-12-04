@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>About vddhx</title>
+<meta name="description" content="vddhx is a graphical hex editor for Windows, macOS and Linux.">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0b0b0e">
+<meta property="og:type" content="website">
+<meta property="og:title" content="vddhx">
+<meta property="og:description" content="vddhx is a graphical hex editor for Windows, macOS and Linux.">
+<meta property="og:image" content="https://dd86k.github.io/vddhx/img/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="img/vddhx.svg" type="image/svg+xml">
+<link rel="icon" href="img/vddhx-32.png" sizes="32x32" type="image/png">
+<link rel="preload" href="fonts/dejavu-sans-mono.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="js/theme.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="topbar">
+  <a class="brand" href="#top" aria-label="vddhx, top of page"><img src="img/vddhx.svg" alt="" width="22" height="22"><span>vddhx</span></a>
+  <nav aria-label="Sections">
+    <a href="#tour">Tour</a>
+    <a href="#structure">Structure</a>
+    <a href="#syntax">Syntax</a>
+    <a href="#workspace">Workspace</a>
+    <a href="#get">Download</a>
+  </nav>
+  <button type="button" class="omni-btn" data-omni="" aria-label="Open the omnibar"><span>Jump to anything</span><kbd data-key="Ctrl+E">Ctrl+E</kbd></button>
+  <a class="gh" href="https://github.com/dd86k/vddhx" aria-label="vddhx on GitHub"><svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.72 1.22 1.88.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.66 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 8 0Z"/></svg></a>
+</header>
+
+<main id="main">
+
+<section class="hero" id="top" data-role="magic" data-title="Top">
+  <div class="hero-body">
+    <h1 class="wordmark" aria-label="vddhx"><span class="wm-grid" aria-hidden="true"></span><span class="wm-static" aria-hidden="true">vddhx</span></h1>
+    <p class="tagline">A hex editor that <em>works</em> for you.</p>
+    <p class="lede">Structure overlays, ddhx's find syntax, splits, compare, hashes, and a minimap of the whole file. Native and GPU-drawn.</p>
+    <div class="cta">
+      <a class="btn primary" id="dl-main" href="https://github.com/dd86k/vddhx/releases/latest"><span class="btn-l">Download</span><span class="btn-d" id="dl-main-d">latest release</span></a>
+      <a class="btn" href="#tour"><span class="btn-l">Take the tour</span></a>
+      <a class="btn" href="https://github.com/dd86k/vddhx"><span class="btn-l">Source</span></a>
+    </div>
+    <p class="facts"><span id="ver">v0.2.0</span><span>MIT</span><span>Windows, macOS, Linux</span></p>
+  </div>
+</section>
+
+<section class="tour" id="tour" data-role="whitespace" data-title="Tour">
+  <div class="stack">
+    <header class="sec-head wide">
+      <p class="label"><span class="chip"></span>tour</p>
+      <h2>Command-oriented.</h2>
+      <p>Frames from vddhx's own screenshot build.</p>
+    </header>
+    <div class="tour-box">
+      <figure class="tour-shot"><img id="tour-img" src="img/tour-command.webp" alt="The omnibar in command mode, listing commands with their keys" width="800" height="600"></figure>
+      <ol class="tour-list" aria-label="Tour stops">
+        <li><button type="button" aria-pressed="true" data-img="tour-command" data-alt="The omnibar in command mode, listing commands with their keys"><kbd>&gt;</kbd><span>Every command, fuzzy matched</span></button></li>
+        <li><button type="button" data-img="tour-find-words" data-alt="Find with an empty box, listing the pattern prefixes"><kbd>/</kbd><span>Find lists its prefixes</span></button></li>
+        <li><button type="button" data-img="tour-find-picked" data-alt="Find with utf16:hi typed, showing the bytes it makes"><kbd>/utf16:</kbd><span>and previews the bytes</span></button></li>
+        <li><button type="button" data-img="tour-goto" data-alt="Go to with %50 typed, naming the offset it resolves to"><kbd>:%50</kbd><span>Go to an offset, relative or by percent</span></button></li>
+        <li><button type="button" data-img="tour-write" data-alt="The inspector writing a typed value at the caret"><kbd>=u32</kbd><span>Decode or write at the caret</span></button></li>
+        <li><button type="button" data-img="tour-mark" data-alt="A named bookmark, its name in the status bar"><kbd>Ctrl+B</kbd><span>Named bookmarks</span></button></li>
+        <li><button type="button" data-img="tour-charset" data-alt="The text lane decoded as EBCDIC"><kbd>View</kbd><span>EBCDIC, CP437, Mac OS Roman</span></button></li>
+        <li><button type="button" data-img="tour-columns" data-alt="The columns prompt, the grid behind it previewing 32 bytes a row"><kbd>View</kbd><span>Prompts preview live</span></button></li>
+        <li><button type="button" data-img="tour-split" data-alt="A tab dragged over a pane, drop buttons showing where it can split"><kbd>drag</kbd><span>Drag a tab to split</span></button></li>
+        <li><button type="button" data-img="tour-hashes" data-alt="The Hashes tab listing CRC-32, MD5 and SHA-256 digests"><kbd>Tools</kbd><span>Hashes, one click to copy</span></button></li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<section id="omnibar" data-role="offset" data-title="The omnibar">
+  <div class="split">
+    <header class="sec-head">
+      <p class="label"><span class="chip"></span>omnibar</p>
+      <h2>One prefix per job.</h2>
+      <p><kbd>Ctrl+E</kbd>, then type. No prefix switches tabs and reopens recent files.</p>
+      <p class="aside">This page has one too.</p>
+    </header>
+    <ol class="prefixes">
+      <li><div class="pfx"><b>&gt;</b><span>commands</span><em>Ctrl+Shift+P</em></div></li>
+      <li><div class="pfx"><b>:</b><span>go to an offset</span><em>Ctrl+G</em></div></li>
+      <li><div class="pfx"><b>/</b><span>find</span><em>Ctrl+F</em></div></li>
+      <li><div class="pfx"><b>=</b><span>inspect or write a value</span><em>Alt+I</em></div></li>
+      <li><div class="pfx"><b>@</b><span>bookmarks</span><em>Ctrl+B marks</em></div></li>
+      <li><div class="pfx"><b>#</b><span>structure fields</span><em>&nbsp;</em></div></li>
+      <li><div class="pfx"><b>?</b><span>shortcuts</span><em>&nbsp;</em></div></li>
+    </ol>
+  </div>
+</section>
+
+<section id="structure" data-role="length" data-title="Structure overlay">
+  <div class="stack">
+    <header class="sec-head wide">
+      <p class="label"><span class="chip"></span>structure</p>
+      <h2>It understands structures.</h2>
+      <p>Fields colored by role, named in a tooltip and in the breadcrumbs: <code>PNG / IHDR / width</code>. Every byte is covered, broken files included.</p>
+    </header>
+    <div class="magic" role="table" aria-label="Formats vddhx reads, and the bytes that announce them">
+      <div class="mrow mhead" role="row"><span role="columnheader">format</span><span role="columnheader">opening bytes</span><span role="columnheader">text</span></div>
+      <div class="mrow" role="row"><span role="cell">PNG</span><span class="mbytes" role="cell"><i class="k-unmapped">89</i><i class="k-printable">50</i><i class="k-printable">4e</i><i class="k-printable">47</i><i class="k-whitespace">0d</i><i class="k-whitespace">0a</i><i class="k-control">1a</i><i class="k-whitespace">0a</i></span><span class="mtext" role="cell">.<b>PNG</b>....</span></div>
+      <div class="mrow" role="row"><span role="cell">ZIP</span><span class="mbytes" role="cell"><i class="k-printable">50</i><i class="k-printable">4b</i><i class="k-control">03</i><i class="k-control">04</i></span><span class="mtext" role="cell"><b>PK</b>..</span></div>
+      <div class="mrow" role="row"><span role="cell">JPEG</span><span class="mbytes" role="cell"><i class="k-unmapped">ff</i><i class="k-unmapped">d8</i><i class="k-unmapped">ff</i></span><span class="mtext" role="cell">...</span></div>
+      <div class="mrow" role="row"><span role="cell">GIF</span><span class="mbytes" role="cell"><i class="k-printable">47</i><i class="k-printable">49</i><i class="k-printable">46</i><i class="k-printable">38</i><i class="k-printable">39</i><i class="k-printable">61</i></span><span class="mtext" role="cell"><b>GIF89a</b></span></div>
+      <div class="mrow" role="row"><span role="cell">BMP</span><span class="mbytes" role="cell"><i class="k-printable">42</i><i class="k-printable">4d</i><i class="wild">??</i><i class="wild">??</i><i class="wild">??</i><i class="wild">??</i><i class="k-zero">00</i><i class="k-zero">00</i><i class="k-zero">00</i><i class="k-zero">00</i></span><span class="mtext" role="cell"><b>BM</b>    ....</span></div>
+      <div class="mrow" role="row"><span role="cell">RIFF<small>WAV, AVI, WebP</small></span><span class="mbytes" role="cell"><i class="k-printable">52</i><i class="k-printable">49</i><i class="k-printable">46</i><i class="k-printable">46</i><i class="wild">??</i><i class="wild">??</i><i class="wild">??</i><i class="wild">??</i><i class="k-printable">57</i><i class="k-printable">41</i><i class="k-printable">56</i><i class="k-printable">45</i></span><span class="mtext" role="cell"><b>RIFF</b>    <b>WAVE</b></span></div>
+    </div>
+    <div class="shots two">
+      <figure><img src="img/structure-tip.webp" alt="A PNG in vddhx, with a tooltip naming the field under the pointer: IHDR / width" width="800" height="600" loading="lazy"><figcaption><span>IHDR / width</span></figcaption></figure>
+      <figure><img src="img/omni-struct.webp" alt="The omnibar in field mode, listing the fields of a PNG with their offsets and sizes" width="800" height="600" loading="lazy"><figcaption><span>#</span> every field</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section id="syntax" data-role="text" data-title="Find syntax">
+  <div class="stack">
+    <header class="sec-head wide">
+      <p class="label"><span class="chip"></span>find syntax</p>
+      <h2>Pattern Expressions.</h2>
+      <p>Used for searching, inserting, and replacing data.</p>
+    </header>
+    <div class="pats-wrap">
+<!-- patterns: tools/site-patterns.d -->
+<table class="pats">
+<thead><tr><th>pattern</th><th>little-endian</th><th class="be">big-endian</th><th>why</th></tr></thead>
+<tbody>
+<tr><td><code>utf8:hi</code></td><td class="bytes"><i class="k-printable">68</i><i class="k-printable">69</i></td><td class="bytes be same">same</td><td>text, as typed</td></tr>
+<tr><td><code>utf16:hi</code></td><td class="bytes"><i class="k-printable">68</i><i class="k-zero">00</i><i class="k-printable">69</i><i class="k-zero">00</i></td><td class="bytes be"><i class="k-zero">00</i><i class="k-printable">68</i><i class="k-zero">00</i><i class="k-printable">69</i></td><td>follows byte order</td></tr>
+<tr><td><code>utf16bom:hi</code></td><td class="bytes"><i class="k-unmapped">ff</i><i class="k-unmapped">fe</i><i class="k-printable">68</i><i class="k-zero">00</i><i class="k-printable">69</i><i class="k-zero">00</i></td><td class="bytes be"><i class="k-unmapped">fe</i><i class="k-unmapped">ff</i><i class="k-zero">00</i><i class="k-printable">68</i><i class="k-zero">00</i><i class="k-printable">69</i></td><td>the mark, then the text</td></tr>
+<tr><td><code>utf8:&quot;a\nb&quot;</code></td><td class="bytes"><i class="k-printable">61</i><i class="k-whitespace">0a</i><i class="k-printable">62</i></td><td class="bytes be same">same</td><td>double quotes take escapes</td></tr>
+<tr><td><code>utf8:'a\nb'</code></td><td class="bytes"><i class="k-printable">61</i><i class="k-printable">5c</i><i class="k-printable">6e</i><i class="k-printable">62</i></td><td class="bytes be same">same</td><td>single quotes do not</td></tr>
+<tr><td><code>ebcdic037:HELLO</code></td><td class="bytes"><i class="k-unmapped">c8</i><i class="k-unmapped">c5</i><i class="k-unmapped">d3</i><i class="k-unmapped">d3</i><i class="k-unmapped">d6</i></td><td class="bytes be same">same</td><td>a single-byte set</td></tr>
+<tr><td><code>x:de ad be ef</code></td><td class="bytes"><i class="k-unmapped">de</i><i class="k-unmapped">ad</i><i class="k-unmapped">be</i><i class="k-unmapped">ef</i></td><td class="bytes be same">same</td><td>prefix carries over</td></tr>
+<tr><td><code>x16:1122</code></td><td class="bytes"><i class="k-printable">22</i><i class="k-control">11</i></td><td class="bytes be"><i class="k-control">11</i><i class="k-printable">22</i></td><td>hex value, follows byte order</td></tr>
+<tr><td><code>u32:1234</code></td><td class="bytes"><i class="k-unmapped">d2</i><i class="k-control">04</i><i class="k-zero">00</i><i class="k-zero">00</i></td><td class="bytes be"><i class="k-zero">00</i><i class="k-zero">00</i><i class="k-control">04</i><i class="k-unmapped">d2</i></td><td>unsigned, four bytes</td></tr>
+<tr><td><code>i16:-2</code></td><td class="bytes"><i class="k-unmapped">fe</i><i class="k-unmapped">ff</i></td><td class="bytes be"><i class="k-unmapped">ff</i><i class="k-unmapped">fe</i></td><td>two's complement</td></tr>
+<tr><td><code>i8:min</code></td><td class="bytes"><i class="k-unmapped">80</i></td><td class="bytes be same">same</td><td>edges have names</td></tr>
+<tr><td><code>f32:pi</code></td><td class="bytes"><i class="k-unmapped">db</i><i class="k-control">0f</i><i class="k-printable">49</i><i class="k-printable">40</i></td><td class="bytes be"><i class="k-printable">40</i><i class="k-printable">49</i><i class="k-control">0f</i><i class="k-unmapped">db</i></td><td>named constants</td></tr>
+<tr><td><code>x:89 ? ? 47</code></td><td class="bytes"><i class="k-unmapped">89</i><i class="wild">??</i><i class="wild">??</i><i class="k-printable">47</i></td><td class="bytes be same">same</td><td>any one byte</td></tr>
+<tr><td><code>u16:1..9</code></td><td class="bytes"><i class="range" style="--w:2">1..9</i></td><td class="bytes be same">same</td><td>a range of values</td></tr>
+</tbody>
+</table>
+<!-- /patterns -->
+    </div>
+  </div>
+</section>
+
+<section id="workspace" data-role="count" data-title="Workspace: documents, views, panes">
+  <div class="stack">
+    <header class="sec-head wide">
+      <p class="label"><span class="chip"></span>workspace</p>
+      <h2>Documents, views, panes.</h2>
+    </header>
+    <ol class="triad">
+      <li><b>1</b><h3>Document</h3><p>Bytes, edits, bookmarks. One per file.</p></li>
+      <li><b>2</b><h3>View</h3><p>Caret, selection, scroll. Many per document.</p></li>
+      <li><b>3</b><h3>Pane</h3><p>Tabs over a hex panel. Drag to split.</p></li>
+    </ol>
+    <figure class="shot-wide"><img src="img/pane-three.webp" alt="Three panes side by side, two of them on the same file at different offsets" width="800" height="600" loading="lazy"><figcaption><span>mid.bin x3</span></figcaption></figure>
+    <div class="split even">
+      <div class="prose">
+        <h3>Compare</h3>
+        <p>Two views scroll together, differences tinted. <kbd>}</kbd> and <kbd>{</kbd> jump between them.</p>
+        <h3>Big files</h3>
+        <p>Only visible rows are read. The minimap fills in the background.</p>
+      </div>
+      <figure><img src="img/site-diff.webp" alt="Two files compared, the original on top, the changed bytes in red below, the caret on the first difference" width="800" height="720" loading="lazy"><figcaption><span>difference at 0x8</span></figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section id="toolbox" data-role="flags" data-title="Toolbox">
+  <div class="stack">
+    <header class="sec-head wide">
+      <p class="label"><span class="chip"></span>toolbox</p>
+      <h2>And the rest.</h2>
+    </header>
+    <ul class="sheet">
+      <li><span>Inspect the caret as every common type</span><kbd>Alt+I</kbd></li>
+      <li><span>Write a value: <code>=u32 0x11223344</code></span><kbd>=</kbd></li>
+      <li><span>CRC, MD5, RIPEMD-160, SHA-1, SHA-2</span><kbd>Tools</kbd></li>
+      <li><span>Named bookmarks, ddhx's bookmark file</span><kbd>Ctrl+B</kbd></li>
+      <li><span>Bookmark every match</span><kbd>Bookmarks</kbd></li>
+      <li><span>Skip a run of identical bytes</span><kbd>Ctrl+→</kbd></li>
+      <li><span>Find and replace, size never changes</span><kbd>Ctrl+R</kbd></li>
+      <li><span>Insert or replace with a file</span><kbd>&gt;</kbd></li>
+      <li><span>ASCII, CP437, EBCDIC, Mac OS Roman</span><kbd>View</kbd></li>
+      <li><span>Little or big endian</span><kbd>View</kbd></li>
+      <li><span>Any row width up to 256, or auto</span><kbd>View</kbd></li>
+      <li><span>Hex, decimal or octal offsets</span><kbd>View</kbd></li>
+      <li><span>Disks and partitions, read-only first</span><kbd>File</kbd></li>
+      <li><span>Typed digits undo as one step</span><kbd>Ctrl+Z</kbd></li>
+      <li><span>Copy as hex or as text</span><kbd>Ctrl+Shift+C</kbd></li>
+      <li><span>Screen readers, through AccessKit</span></li>
+    </ul>
+  </div>
+</section>
+
+<section id="yours" data-role="timestamp" data-title="Settings, keys and themes">
+  <div class="stack">
+    <div class="split">
+      <header class="sec-head">
+        <p class="label"><span class="chip"></span>settings</p>
+        <h2>Make it yours.</h2>
+        <p>Settings is a tab. Everything lands in <code>.vddhxrc</code>, in ddhx's syntax.</p>
+        <p>Themes carry every color. Dark, light, auto, or your own.</p>
+      </header>
+      <pre class="rc" aria-label="An example .vddhxrc"><code><span class="c"># ~/.config/vddhx/.vddhxrc</span>
+<span class="k">theme</span> auto
+<span class="k">theme-dark</span> midnight
+<span class="k">columns</span> auto
+<span class="k">address</span> hex
+<span class="k">charset</span> ascii
+
+<span class="k">bind</span> ctrl+k <span class="v">find-next</span>
+<span class="k">bind</span> h <span class="v">left</span>
+<span class="k">unbind</span> ctrl+b
+
+<span class="k">color</span> zero <span class="v">gray</span>
+<span class="k">color</span> bookmark <span class="v">black:#d0a020</span>
+<span class="k">color</span> selection <span class="v">:#304060</span></code></pre>
+    </div>
+    <div class="wipe" role="group" aria-label="Dark and light themes, drag to compare">
+      <img src="img/structure-png-light.webp" alt="vddhx with the light theme" width="800" height="600" loading="lazy">
+      <div class="wipe-top"><img src="img/structure-png.webp" alt="vddhx with the dark theme" width="800" height="600" loading="lazy"></div>
+      <input type="range" min="0" max="100" value="50" aria-label="Dark and light split position">
+      <span class="wipe-l">theme dark</span><span class="wipe-r">theme light</span>
+    </div>
+    <div class="shots two">
+      <figure><img src="img/settings-keys.webp" alt="Settings, Keys: every command with its keys, Add and Reset buttons" width="800" height="600" loading="lazy"><figcaption><span>Settings &gt; Keys</span></figcaption></figure>
+      <figure><img src="img/settings-colors.webp" alt="Settings, Colors: a swatch and a value per color scheme" width="800" height="600" loading="lazy"><figcaption><span>Settings &gt; Colors</span></figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section id="ddhx" data-role="checksum" data-title="Lineage: ddhx">
+  <div class="split">
+    <header class="sec-head">
+      <p class="label"><span class="chip"></span>lineage</p>
+      <h2>ddhx with windows.</h2>
+      <p><a href="https://github.com/dd86k/ddhx">ddhx</a> is the terminal hex editor. vddhx shares its core: syntax, commands, colors, bookmark files.</p>
+      <p>One native binary, no runtime.</p>
+    </header>
+    <dl class="spec">
+      <div><dt>language</dt><dd>D, builds with DMD, GDC or LDC</dd></div>
+      <div><dt>windows</dt><dd>SDL3</dd></div>
+      <div><dt>interface</dt><dd><a href="https://github.com/dd86k/dentrite">dentrite</a></dd></div>
+      <div><dt>drawing</dt><dd>OpenGL 3.3, software fallback</dd></div>
+      <div><dt>text</dt><dd>FreeType and HarfBuzz</dd></div>
+      <div><dt>access</dt><dd>AccessKit screen readers</dd></div>
+      <div><dt>core</dt><dd>ddhx's documents, patterns and charsets</dd></div>
+      <div><dt>license</dt><dd>MIT</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section id="get" data-role="unmapped" data-title="Download">
+  <div class="split">
+    <header class="sec-head">
+      <p class="label"><span class="chip"></span>download</p>
+      <h2>Get vddhx.</h2>
+      <p>The .deb and .rpm use your distribution's SDL3, FreeType and HarfBuzz. Other builds bundle them.</p>
+      <ul class="downloads" id="downloads">
+        <li><a href="https://github.com/dd86k/vddhx/releases/latest"><span>Windows</span><em>zip</em></a></li>
+        <li><a href="https://github.com/dd86k/vddhx/releases/latest"><span>macOS</span><em>.dmg</em></a></li>
+        <li><a href="https://github.com/dd86k/vddhx/releases/latest"><span>Linux</span><em>AppImage, .deb, .rpm</em></a></li>
+      </ul>
+      <p class="aside"><a href="https://github.com/dd86k/vddhx/releases">Every release</a> and <a href="https://github.com/dd86k/vddhx/blob/main/CHANGELOG.md">the changelog</a>.</p>
+    </header>
+    <div class="build">
+      <h3>Or build it</h3>
+      <p>DMD 2.108, GDC 14 or LDC 1.38 and up, DUB, SDL3, FreeType, HarfBuzz:</p>
+      <pre class="term"><button type="button" class="copy" data-copy="build">copy</button><code id="build-cmd">git clone https://github.com/dd86k/vddhx
+cd vddhx
+dub build</code></pre>
+      <p>Static, nothing to install:</p>
+      <pre class="term"><code>dmd -run tools/build-libs.d
+dub build -c static</code></pre>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <div class="foot-body">
+    <p><img src="img/vddhx.svg" alt="" width="18" height="18"> MIT. Copyright &copy; 2026 dd86k.</p>
+    <p>No trackers, no cookies. Set in DejaVu Sans Mono and P052.</p>
+    <p class="links"><a href="https://github.com/dd86k/vddhx">GitHub</a><a href="https://github.com/dd86k/ddhx">ddhx</a><a href="https://github.com/dd86k/dentrite">dentrite</a><a href="https://github.com/dd86k/vddhx/issues">Issues</a></p>
+  </div>
+</footer>
+
+<div class="pagemap" aria-hidden="true"><canvas></canvas></div>
+<div class="statusbar" role="status"><span class="sb-crumb"></span><span class="sb-msg"></span><button type="button" class="sb-theme" aria-label="Switch theme">dark</button></div>
+
+<script src="js/omnibar.js"></script>
+<script src="js/site.js"></script>
+</body>
+</html>
