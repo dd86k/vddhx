@@ -10,7 +10,21 @@ this is the map and the handful of things that span modules.
 | `main.d` | command line, logging, preferences, the window |
 | `cli.d` | `--help` and `--version` text, the Windows console |
 | `bindings.d` | key bindings: chords to commands, ddhx's `bind`/`unbind` |
-| `ui/package.d` | documents, views, panes, tabs, and every command |
+| `ui/package.d` | public imports of the `ui/` model modules, for `import ui` |
+| `ui/view.d` | documents, views, panes, tabs, the status message |
+| `ui/commands.d` | command codes, command and menu tables, dispatch |
+| `ui/files.d` | open, save, reload, elevation, native dialogs |
+| `ui/panel.d` | hex panel hooks: reads, colors, edits |
+| `ui/diff.d` | comparing two views |
+| `ui/omni.d` | omnibar rows, previews and answers per mode |
+| `ui/find.d`, `ui/jobs.d` | find, replace, skip, and their background jobs |
+| `ui/navigate.d` | caret commands, go to, range selection |
+| `ui/clipboard.d` | copy, cut, paste, undo |
+| `ui/writes.d` | pattern and file writes at the caret |
+| `ui/inspect.d` | byte inspector |
+| `ui/marks.d` | bookmark commands and files |
+| `ui/hashing.d`, `ui/hashes.d` | hash prompt and results, and their tab |
+| `ui/display.d` | columns, charset, address base, fonts, theme, zoom |
 | `ui/shell.d` | menu bar, the dock of panes and tabs, status bar, key routing |
 | `ui/host.d` | window system calls: title, clipboard, dialogs, fonts, wake |
 | `ui/omnibox.d` | the omnibar popup, over `omnibar.d` |
@@ -37,7 +51,7 @@ this is the map and the handful of things that span modules.
 ## Frame
 
 dentrite is retained: the shell is built once (`shell_build`) and redraws only
-what changed. The model in `ui/package.d` is plain data, so the shell follows it
+what changed. The model in `ui/view.d` is plain data, so the shell follows it
 through one signal, `stamp`, which `shell_frame` bumps when anything may have
 changed. Every frame starts with `shell_frame` (a `beforeFrame` hook): queued
 work, the model into the dock (`shell_sync`), the grids' queued caret moves,
@@ -53,7 +67,7 @@ breadcrumbs, diff scroll sync, title, menus and status line.
 
 ## Ownership
 
-All application state is three module globals in `ui/package.d`:
+All application state is three module globals in `ui/view.d`:
 
 ```
 docs[]      every open document
@@ -108,7 +122,7 @@ view and a document.
 
 ## The hex panel
 
-`hexview.d` knows nothing about ddhx, dentrite's widgets or `ui/package.d`.
+`hexview.d` knows nothing about ddhx, dentrite's widgets or the `ui` package.
 Everything outside the grid arrives as a function pointer plus a user pointer:
 `HexReadFn` for bytes, `HexColorFn` / `HexBackFn` / `HexBackSpanFn` for tinting,
 `HexReplaceFn` / `HexInsertFn` / `HexRemoveFn` / `HexUndoFn` / `HexRedoFn` for
@@ -134,7 +148,7 @@ Bound caret keys queue a move (`hex_move`) that the grid runs at the next frame
 start, so a binding's own modifiers (`bind ctrl+j down`) don't leak into the
 move.
 
-Every command has a code (`CMD_*` in `ui/package.d`) and one entry in
+Every command has a code (`CMD_*` in `ui/commands.d`) and one entry in
 `bindings.d`'s table: rc name and default keys. A new command needs both, never
 a key check in the shell. Rules in the routing:
 
