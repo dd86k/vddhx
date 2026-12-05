@@ -15,7 +15,7 @@ Quality of life enhancements, additional Structure definitions, and migrated
 from ddui (immediate-mode UI) to dentrite.
 
 dentrite is a signal-driven, hybrid retained-mode UI library for D with proper
-widgets, AccessKit for accessbility, dead accent keys, and only redraws on
+widgets, AccessKit for accessibility, dead accent keys, and only redraws on
 screen when necessary.
 
 ### Added
@@ -48,6 +48,9 @@ screen when necessary.
   RIPEMD-160, SHA-1 and SHA-2 digests of the selection, or the whole file
   without one. Pick or type one or more names (`md5 sha256`). Results
   stay in a Hashes tab per file, Enter or Copy takes a digest.
+- **Compare**: "Sync Caret" in the File menu (`toggle-diff-caret`): moving the
+  caret on the compared side moves it on the base side too. Off by default, also
+  in Settings > Defaults or `diff-caret on`.
 
 ### Changed
 
@@ -61,6 +64,7 @@ screen when necessary.
 - The unsaved changes prompt marks "Don't Save" in red.
 - The UI uses Inter, a proportional font, by default.
 - **Status bar**: Removed "offset" label.
+  The offset is zero-padded to 8 digits.
   Set formatting same as ddhx's `status-format` and `status-selection` format
   strings, also in Settings > Appearance.
 - **Packaging**: The .deb and .rpm depend on the distro's SDL3, FreeType and

@@ -13,7 +13,7 @@ import logging : logging_folder;
 import dentrite.c.sdl : SDL_GetVersion;
 
 /// Application version, dub uses git tags.
-enum VERSION    = "0.2.0";
+enum VERSION    = "0.3.0";
 enum AUTHOR     = "dd <dd@dax.moe>";                // @suppress(dscanner.style.undocumented_declaration)
 enum HOMEPAGE   = "https://github.com/dd86k/vddhx"; // @suppress(dscanner.style.undocumented_declaration)
 enum LICENSE    = "MIT";                            // @suppress(dscanner.style.undocumented_declaration)
