@@ -382,7 +382,7 @@ void shots_readme()
 }
 
 /// Website poses. `site-diff`: a comparison stacked top and bottom, so both
-/// sides keep every column.
+/// sides keep every column. `site-panes`: a column beside two stacked panes.
 void shots_site()
 {
     Fixtures fix = fixtures();
@@ -396,6 +396,25 @@ void shots_site()
     frame();
     park();
     shot("site-diff");
+
+    // One column left, two panes stacked right: same document in three views,
+    // the lower right also holding another file.
+    ui_close_pane();         // diff-b's, which ends the diff
+    ui_close_current_tab();  // diff-a, leaves a scratch tab the next open reuses
+    prefs.columns = 0;       // auto: each pane fits its width
+    ui_open(fix.mid);
+    ui_columns_set(0);       // the reused tab kept its own width, splits copy it
+    frame();
+    ui_split();
+    ui_split_down();
+    ui_open(fix.other);
+    frame();
+    ui_focus_pane(1);        // upper right: same document, further down
+    foreach (int i; 0 .. 40)
+        key(Key.down);
+    frame();
+    park();
+    shot("site-panes");
 }
 
 /// The regression set.

@@ -162,7 +162,7 @@
       <li><b>2</b><h3>View</h3><p>Caret, selection, scroll. Many per document.</p></li>
       <li><b>3</b><h3>Pane</h3><p>Tabs over a hex panel. Drag to split.</p></li>
     </ol>
-    <figure class="shot-wide"><img src="img/pane-three.webp" alt="Three panes side by side, two of them on the same file at different offsets" width="800" height="600" loading="lazy"><figcaption><span>mid.bin x3</span></figcaption></figure>
+    <figure class="shot-wide"><img src="img/site-panes.webp" alt="One pane on the left, two stacked on the right, the same file in three views at different offsets" width="800" height="720" loading="lazy"><figcaption><span>mid.bin x3</span></figcaption></figure>
     <div class="split even">
       <div class="prose">
         <h3>Compare</h3>
@@ -181,24 +181,60 @@
       <p class="label"><span class="chip"></span>toolbox</p>
       <h2>And the rest.</h2>
     </header>
-    <ul class="sheet">
-      <li><span>Inspect the caret as every common type</span><kbd>Alt+I</kbd></li>
-      <li><span>Write a value: <code>=u32 0x11223344</code></span><kbd>=</kbd></li>
-      <li><span>CRC, MD5, RIPEMD-160, SHA-1, SHA-2</span><kbd>Tools</kbd></li>
-      <li><span>Named bookmarks, ddhx's bookmark file</span><kbd>Ctrl+B</kbd></li>
-      <li><span>Bookmark every match</span><kbd>Bookmarks</kbd></li>
-      <li><span>Skip a run of identical bytes</span><kbd>Ctrl+→</kbd></li>
-      <li><span>Find and replace, size never changes</span><kbd>Ctrl+R</kbd></li>
-      <li><span>Insert or replace with a file</span><kbd>&gt;</kbd></li>
-      <li><span>ASCII, CP437, EBCDIC, Mac OS Roman</span><kbd>View</kbd></li>
-      <li><span>Little or big endian</span><kbd>View</kbd></li>
-      <li><span>Any row width up to 256, or auto</span><kbd>View</kbd></li>
-      <li><span>Hex, decimal or octal offsets</span><kbd>View</kbd></li>
-      <li><span>Disks and partitions, read-only first</span><kbd>File</kbd></li>
-      <li><span>Typed digits undo as one step</span><kbd>Ctrl+Z</kbd></li>
-      <li><span>Copy as hex or as text</span><kbd>Ctrl+Shift+C</kbd></li>
-      <li><span>Screen readers, through AccessKit</span></li>
-    </ul>
+    <div class="sheet-groups">
+      <div class="sheet-group">
+        <h3>File</h3>
+        <ul class="sheet">
+          <li><span>Disks and partitions, opens as read-only first</span></li>
+        </ul>
+      </div>
+      <div class="sheet-group">
+        <h3>Edit</h3>
+        <ul class="sheet">
+          <li><span>Undo digit</span><kbd>Ctrl+Z</kbd></li>
+          <li><span>Copy hex</span><kbd>Ctrl+C</kbd></li>
+          <li><span>Copy text</span><kbd>Ctrl+Shift+C</kbd></li>
+        </ul>
+      </div>
+      <div class="sheet-group">
+        <h3>Search</h3>
+        <ul class="sheet">
+          <li><span>Find and replace</span><kbd>Ctrl+R</kbd></li>
+          <li><span>Bookmark every match</span></li>
+          <li><span>Skip a run of identical bytes</span><span class="keys"><kbd>Ctrl+Left</kbd><kbd>Ctrl+Right</kbd></span></li>
+        </ul>
+      </div>
+      <div class="sheet-group">
+        <h3>Bookmarks</h3>
+        <ul class="sheet">
+          <li><span>Named bookmarks, ddhx's bookmark file</span><kbd>Ctrl+B</kbd></li>
+        </ul>
+      </div>
+      <div class="sheet-group">
+        <h3>View</h3>
+        <ul class="sheet">
+          <li><span>Inspect the caret as every common type</span><kbd>Alt+I</kbd></li>
+          <li><span>Write a value: <code>=u32 0x11223344</code></span><kbd>=</kbd></li>
+          <li><span>Little or big endian</span></li>
+          <li><span>Any row width up to 256, or auto</span></li>
+          <li><span>ASCII, CP437, EBCDIC, Mac OS Roman</span></li>
+          <li><span>Hex, decimal or octal offsets</span></li>
+        </ul>
+      </div>
+      <div class="sheet-group">
+        <h3>Tools</h3>
+        <ul class="sheet">
+          <li><span>CRC, MD5, RIPEMD-160, SHA-1, SHA-2</span></li>
+        </ul>
+      </div>
+      <div class="sheet-group">
+        <h3>Commands</h3>
+        <ul class="sheet">
+          <li><span>Insert or replace with a file</span><kbd>&gt;</kbd></li>
+        </ul>
+      </div>
+    </div>
+    <p class="aside">Screen readers work through AccessKit.</p>
   </div>
 </section>
 

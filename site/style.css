@@ -468,7 +468,10 @@ figcaption span { display: inline-block; padding: .15rem .5rem; margin-right: .6
 
 /* ------------------------------------------------------------------ toolbox */
 
-.sheet { list-style: none; margin: 0; padding: 0; columns: 2; column-gap: 3rem; }
+.sheet-groups { columns: 2; column-gap: 3rem; }
+.sheet-group { break-inside: avoid; margin-bottom: 2rem; }
+.sheet-group h3 { margin: 0 0 .25rem; font: 400 .8125rem/1 var(--mono); color: var(--dim); padding: .5rem .25rem; border-bottom: 1px solid var(--line2); }
+.sheet { list-style: none; margin: 0; padding: 0; }
 .sheet li {
     break-inside: avoid;
     display: flex; align-items: baseline; gap: 1.25rem; justify-content: space-between;
@@ -477,6 +480,7 @@ figcaption span { display: inline-block; padding: .15rem .5rem; margin-right: .6
 }
 .sheet li:hover { color: var(--ink); background: var(--bg2); }
 .sheet kbd { flex: none; }
+.sheet .keys { display: flex; gap: .3rem; flex: none; }
 
 /* ------------------------------------------------------------------ settings */
 
@@ -590,7 +594,7 @@ figcaption span { display: inline-block; padding: .15rem .5rem; margin-right: .6
     .topbar nav { display: none; }
     .pagemap { display: none; }
     .triad, .shots.two { grid-template-columns: minmax(0, 1fr); }
-    .sheet { columns: 1; }
+    .sheet-groups { columns: 1; }
     .mrow { grid-template-columns: 5.5rem minmax(0, 1fr); }
     .mtext { display: none; }
     .sb-crumb { display: none; }
