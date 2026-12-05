@@ -20,6 +20,7 @@ import ddhx.charset : Charset, ASCII, findCharset;
 import ddlogger;
 import hexview : HEX_COLUMNS_MAX, HexBase;
 import os.path : findConfig, getSystemFolder, getUserConfigFolder;
+import statusline : STATUS_FORMAT, STATUS_SELECTION;
 import theme : theme_color, theme_defaults, theme_exists;
 import utils : Argument, arguments;
 
@@ -51,6 +52,8 @@ struct Prefs
     string theme = "dark";        /// Theme name, built-in or a user file, or `auto`.
     string themeDark = "dark";    /// Ditto, `auto` with the OS in dark mode.
     string themeLight = "light";  /// Ditto, light mode.
+    string statusFormat = STATUS_FORMAT;        /// Status bar, ddhx format string.
+    string statusSelection = STATUS_SELECTION;  /// Ditto, above one selected byte.
 }
 
 /// Ditto.
@@ -60,7 +63,8 @@ __gshared Prefs prefs;
 immutable string[] PREFS_KEYS = [
     "columns", "charset", "endian", "writemode", "address", "minimap",
     "breadcrumbs", "field-tooltips", "recent-files", "fontsize", "font",
-    "monofont", "theme", "theme-dark", "theme-light",
+    "monofont", "theme", "theme-dark", "theme-light", "status-format",
+    "status-selection",
 ];
 
 private enum string APPNAME = "vddhx";
@@ -207,6 +211,13 @@ bool prefs_set(ref Prefs p, string key, string value)
         return true;
     case "font":        p.font = value;     return true;
     case "monofont":    p.monofont = value; return true;
+    // ddhx's keys. Empty puts back the default.
+    case "status-format":
+        p.statusFormat = value.length ? value : STATUS_FORMAT;
+        return true;
+    case "status-selection":
+        p.statusSelection = value.length ? value : STATUS_SELECTION;
+        return true;
     case "theme":
         if (value != "auto" && theme_exists(value) == false)
             return false;
@@ -241,6 +252,8 @@ string prefs_get(ref const(Prefs) p, string key)
     case "theme":       return p.theme;
     case "theme-dark":  return p.themeDark;
     case "theme-light": return p.themeLight;
+    case "status-format":    return prefs_quote(p.statusFormat);
+    case "status-selection": return prefs_quote(p.statusSelection);
     default:            assert(false, key);
     }
 }
@@ -499,6 +512,19 @@ unittest
         prefs_parse(q, text, "test");
         assert(q.font == name, q.font);
     }
+
+    // Status formats round-trip too, and empty puts back the default.
+    foreach (string fmt; [ "%p", "SEL: %V (%v Bytes)", "%p 'x' %B" ])
+    {
+        string[] text = [ "status-format " ~ prefs_quote(fmt) ];
+        Prefs q;
+        prefs_parse(q, text, "test");
+        assert(q.statusFormat == fmt, q.statusFormat);
+    }
+    assert(prefs_set(p, "status-selection", "%V"));
+    assert(p.statusSelection == "%V");
+    assert(prefs_set(p, "status-selection", ""));
+    assert(p.statusSelection == STATUS_SELECTION);
 }
 
 unittest

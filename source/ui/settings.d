@@ -294,6 +294,10 @@ Node settings_appearance()
             "Breadcrumbs")),
         field("", checkbox(bound(() => prefs.fieldTips, (bool b) { prefs.fieldTips = b; save(); }),
             "Field tooltips")),
+        settings_status("Status bar", "status-format"),
+        settings_status("With selection", "status-selection"),
+        note("ddhx format: %p offset, %m mode, %E byte order, %B bookmark, " ~
+            "%v selection length, %V selection range. Empty for the default."),
         saved());
 }
 
@@ -309,6 +313,17 @@ Node settings_history()
             return n == 1 ? "1 file remembered" : format("%u files remembered", n);
         }, "muted"), button("Clear", () { recent_clear(); shell_dirty(); })),
         saved());
+}
+
+/// Status bar format row for preference `key`.
+Node settings_status(string caption, string key)
+{
+    string* fmt = key == "status-format" ? &prefs.statusFormat : &prefs.statusSelection;
+    return field(caption, entry(caption, () => *fmt, (string s) {
+        cast(void) prefs_set(prefs, key, s); // takes any text
+        save();
+        return true;
+    }));
 }
 
 /// Font row for the UI or hex panel (`mono`): setting, font dialog, file picker, Clear.

@@ -21,6 +21,7 @@ struct Bookmark
     long at;        /// Absolute position
     long length;    /// Length, in bytes
     string name;    /// User label, empty if unnamed.
+    alias address = at; /// ddhx's name for `at`, read by its status `%B`.
 }
 
 /// Returns true if there's a bookmark at this location. Uses bookmark_find.
@@ -199,7 +200,7 @@ void bookmark_truncate(ref Bookmark[] list, long size)
 }
 
 /// Bookmarks as ddhx's bookmark-save writes them, one "0xADDR\tLENGTH" per line.
-/// A name goes in a third field, which ddhx ignores on load.
+/// A name goes in a third field.
 string bookmark_format(const(Bookmark)[] list)
 {
     Appender!string text = appender!string;

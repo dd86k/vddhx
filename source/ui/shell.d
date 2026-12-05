@@ -896,7 +896,7 @@ package enum uint MODIFIER_LAST = 0x4000_00e7;
 // dropped beside its stack.
 unittest
 {
-    import std.algorithm.searching : canFind, startsWith;
+    import std.algorithm.searching : canFind;
     import dentrite.backend.software : SoftwareRenderer;
     import dentrite.headless : HeadlessPlatform;
     import dentrite.host : LibraryStyles;
@@ -952,7 +952,7 @@ unittest
     h.injectKey(Key.home);
     h.frame();
     assert(focusedView.hex.cursor == 0);
-    assert(status.peek.startsWith("offset 00000000"), status.peek);
+    assert(status.peek == "00000000  OVR  LE", status.peek);
 
     // Breadcrumbs follow the caret, the preference hides them.
     Crumbs c = crumbs[&focusedView()];

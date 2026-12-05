@@ -38,6 +38,7 @@ import recent : recent_add, recent_clear, recent_files, recent_label, recent_sta
 import preferences : prefs, prefs_save, prefs_theme_name, WriteMode,
     FONT_SIZE_MAX, FONT_SIZE_MIN;
 import search;
+import statusline : StatusState, status_line;
 import structure;
 import structures : STRUCTURE_FORMATS, structure_detect;
 import theme : Scheme, theme_bg, theme_edge, theme_fg, theme_hex, theme_role,
@@ -5809,28 +5810,21 @@ public const(char)[] ui_status_line(char[] buf, out bool message)
     if (ui_on_hex() == false) // no caret
         return null;
 
-    size_t selLen = hex_total(focusedView.hex) ?
-        hex_sel_high(focusedView.hex) - hex_sel_low(focusedView.hex) + 1 : 0;
-    // Bookmark name at the caret; shown only here.
-    ptrdiff_t mark = bookmark_find(focusedDoc.marks, cast(long) focusedView.hex.cursor);
-    char[64] markbuf = void;
-    const(char)[] marked = mark >= 0 && focusedDoc.marks[mark].name.length ?
-        sformat(markbuf, "  [%s]", ui_clip(focusedDoc.marks[mark].name, 40)) : "";
-
-    // Selection length, only when more than one byte.
-    char[32] selbuf = void;
-    const(char)[] selected = selLen > 1 ?
-        sformat(selbuf, "  (%u selected)", selLen) : "";
-
-    // Same base as the offset column.
-    static immutable string[3] OFFSET_SPECS = [ "%08x", "%08d", "%08o" ];
-    char[24] offbuf = void;
-    const(char)[] offset = sformat(offbuf, OFFSET_SPECS[focusedView.hex.offsetBase],
-        focusedView.hex.cursor);
-
-    return sformat(buf, "offset %s  %s  %s%s%s",
-        offset, focusedView.hex.insertMode ? "INS" : "OVR",
-        focusedDoc.endian == Endian.bigEndian ? "BE" : "LE", selected, marked);
+    HexView* h = &focusedView.hex;
+    StatusState s;
+    s.editor = focusedDoc.editor;
+    s.path = focusedDoc.path;
+    s.cursor = h.cursor;
+    // An empty document has no selection, only the caret.
+    s.selLow = hex_total(*h) ? hex_sel_low(*h) : h.cursor;
+    s.selHigh = hex_total(*h) ? hex_sel_high(*h) : h.cursor;
+    s.base = h.offsetBase;
+    s.insert = h.insertMode;
+    s.readonly = focusedDoc.restricted;
+    s.endian = focusedDoc.endian;
+    s.charset = focusedDoc.charset;
+    s.marks = focusedDoc.marks;
+    return status_line(buf, s, prefs.statusFormat, prefs.statusSelection);
 }
 
 /// Run bound command `id`. Omnibar keys toggle the box, and none of these take
