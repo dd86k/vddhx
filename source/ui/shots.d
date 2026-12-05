@@ -8,7 +8,7 @@ version (Screenshots):
 
 import core.thread : Thread;
 import core.time : msecs;
-import std.algorithm.searching : canFind, startsWith;
+import std.algorithm.searching : canFind, endsWith, startsWith;
 import std.file : mkdirRecurse, tempDir, write;
 import std.format : format;
 import std.path : buildPath;
@@ -1101,6 +1101,11 @@ void shots_all()
     text("magic");
     shot("mark-name");
     key(Key.enter);
+    shot("mark-named-message");
+    ui_status_dismiss(); // as the next key would
+    char[256] buf = void;
+    bool message;
+    need(ui_status_line(buf, message).endsWith("  magic"), "status bar names the bookmark");
     shot("mark-named");
     light("mark-named-light");
     ui_omni_toggle(OMNI_BOOKMARK);
