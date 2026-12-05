@@ -23,6 +23,7 @@ import dentrite.geom : Point;
 import bindings;
 import ddlogger;
 import omnibar : OmniMode;
+import preferences : prefs;
 import ui;
 import ui.host : host_paste, host_size;
 import ui.settings : settings_capture;
@@ -991,6 +992,13 @@ void keys_diff(ref const(Files) f)
     expect(ui_probe().cursor == DIFF_A, "and stays at the first");
 
     press('1', CTRL);
+    expect(ui_probe().cursor == 0, "the base side's caret stays put");
+    prefs.diffCaret = true;
+    press('2', CTRL);
+    type("}");
+    press('1', CTRL);
+    expect(ui_probe().cursor == DIFF_B, "Sync Caret moves it along");
+    prefs.diffCaret = false;
     press(Key.end, CTRL);
     type("{");
     expect(ui_probe().cursor == DIFF_B, "{ works from the other side too");

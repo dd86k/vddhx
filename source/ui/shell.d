@@ -344,7 +344,8 @@ void shell_frame()
     foreach (Pane* p; panes)
         if (Crumbs* c = p.views[p.current] in crumbs)
             c.set(prefs.crumbs ? viewCrumbs(p.views[p.current]) : null, prefs.crumbs);
-    ui_sync_diffs();
+    if (ui_sync_diffs())
+        dirty = true; // the peer pane was not the one touched
     ui_window_title();
 
     uint bits;

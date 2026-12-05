@@ -9,7 +9,7 @@ Rules:
 - Better to keep entries closest to the actual intent: "Bookmarks survive closing
   the tab" is clearer than "Bookmarks are written to a sidecar file".
 
-## Upcoming
+## v0.3.0
 
 Quality of life enhancements, additional Structure definitions, and migrated
 from ddui (immediate-mode UI) to dentrite.

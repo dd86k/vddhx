@@ -166,6 +166,9 @@ struct View
     /// Position was set by the peer, not the user. Distinguishes a clamped
     /// follow (shorter file at its end) from a user scroll, else the panes fight.
     bool topForced;
+
+    /// Caret and anchor at last sync, to detect caret moves on the compared side.
+    size_t cursorSeen, anchorSeen;
 }
 
 /// Two views compared byte for byte, offset-aligned.
@@ -2589,7 +2592,7 @@ enum string OPEN_DEVICE_LABEL = DISKS_LISTED ? "Open Disk..." : "Open Path...";
 public enum
 {
     CMD_NEW_TAB, CMD_OPEN, CMD_OPEN_DEVICE, CMD_RECENT_CLEAR,
-    CMD_COMPARE, CMD_COMPARE_STOP, CMD_DIFF_NEXT, CMD_DIFF_PREV,
+    CMD_COMPARE, CMD_COMPARE_STOP, CMD_DIFF_NEXT, CMD_DIFF_PREV, CMD_DIFF_CARET,
     CMD_SAVE, CMD_SAVE_AS,
     CMD_CLOSE_TAB, CMD_CLOSE_OTHERS, CMD_READONLY, CMD_REFRESH, CMD_RELOAD,
     CMD_UNDO, CMD_REDO, CMD_CUT, CMD_CUT_TEXT, CMD_COPY, CMD_COPY_TEXT, CMD_PASTE,
@@ -2626,6 +2629,7 @@ public immutable Entry[] COMMANDS = [
     Entry("Stop Comparing",         "", CMD_COMPARE_STOP,  "undiff end diff close comparison"),
     Entry("Next Difference",        "", CMD_DIFF_NEXT,     "diff compare change hunk forward"),
     Entry("Previous Difference",    "", CMD_DIFF_PREV,     "diff compare change hunk back backward"),
+    Entry("Toggle Sync Caret",      "", CMD_DIFF_CARET,    "diff compare caret cursor follow sync link mirror"),
     Entry("Save",                   "", CMD_SAVE,          "write store commit"),
     Entry("Save As...",             "", CMD_SAVE_AS,       "write export copy to"),
     Entry("Close Tab",              "", CMD_CLOSE_TAB,     "shut document"),
@@ -2733,6 +2737,7 @@ public immutable MenuDef[] MENUS = [
         MenuRow("Stop Comparing", CMD_COMPARE_STOP),
         MenuRow("Next Difference", CMD_DIFF_NEXT),
         MenuRow("Previous Difference", CMD_DIFF_PREV),
+        MenuRow("Sync Caret", CMD_DIFF_CARET),
         MenuRow(),
         MenuRow("Save", CMD_SAVE),
         MenuRow("Save As...", CMD_SAVE_AS),
@@ -2823,6 +2828,7 @@ public bool ui_menu_toggle(int id, out bool on)
     case CMD_MINIMAP:   on = prefs.minimap;                         return true;
     case CMD_CRUMBS:    on = prefs.crumbs;                          return true;
     case CMD_FIELD_TIPS: on = prefs.fieldTips;                      return true;
+    case CMD_DIFF_CARET: on = prefs.diffCaret;                      return true;
     default:            return false;
     }
 }
@@ -3457,6 +3463,12 @@ public void ui_toggle_crumbs()
 public void ui_toggle_field_tips()
 {
     prefs.fieldTips = prefs.fieldTips == false;
+    cast(void) prefs_save();
+}
+/// Ditto.
+public void ui_toggle_diff_caret()
+{
+    prefs.diffCaret = prefs.diffCaret == false;
     cast(void) prefs_save();
 }
 
@@ -5897,6 +5909,7 @@ public void ui_omni_run(int id)
     case CMD_COMPARE_STOP: ui_compare_stop();  break;
     case CMD_DIFF_NEXT: ui_diff_step(false);   break;
     case CMD_DIFF_PREV: ui_diff_step(true);    break;
+    case CMD_DIFF_CARET: ui_toggle_diff_caret(); break;
     case CMD_SAVE:      cast(void)ui_save();             break;
     case CMD_SAVE_AS:   ui_save_as();          break;
     case CMD_CLOSE_TAB: ui_close_current_tab(); break;
@@ -5988,14 +6001,18 @@ public void ui_omni_run(int id)
 ///
 /// Only front tabs are read (background views didn't move), but background
 /// peers are written so they're aligned when shown. Called after all panes
-/// draw. Only one side can move per frame.
-void ui_sync_diffs()
+/// draw. Only one side can move per frame. True if a peer changed and needs a
+/// repaint.
+bool ui_sync_diffs()
 {
+    bool changed;
     foreach (Pane* p; panes)
     {
         View* v = p.views[p.current];
         if (v.diff is null)
             continue;
+        if (diff_reports(v) && diff_follow_caret(v))
+            changed = true;
 
         long top = hex_top_offset(v.hex);
         bool forced = v.topForced;
@@ -6014,10 +6031,33 @@ void ui_sync_diffs()
 
         View* peer = diff_peer(v);
         hex_set_top_offset(peer.hex, top);
+        changed = true;
         peer.topSeen  = top;
         peer.topForced = true;
         v.topSeen = top;
     }
+    return changed;
+}
+
+/// Copy the compared side's caret and selection to the base side, clamped to
+/// its size, when they moved and Sync Caret is on. True if it copied. Scrolling
+/// is left to ui_sync_diffs.
+bool diff_follow_caret(View* v)
+{
+    if (v.hex.cursor == v.cursorSeen && v.hex.anchor == v.anchorSeen)
+        return false;
+    v.cursorSeen = v.hex.cursor;
+    v.anchorSeen = v.hex.anchor;
+    if (prefs.diffCaret == false)
+        return false;
+
+    HexView* base = &v.diff.base.hex;
+    size_t total = hex_total(*base);
+    hex_end_typing(*base);
+    base.editLow = false; // drops a half-typed byte
+    base.cursor  = min(v.hex.cursor, total);
+    base.anchor  = min(v.hex.anchor, total);
+    return true;
 }
 
 /// Move view `index` from `src` to the end of `dst` and show it (drag between

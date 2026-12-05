@@ -251,6 +251,8 @@ Node settings_defaults()
             (int i) { prefs.writemode = cast(WriteMode) i; save(); })),
         field("Offsets", choice(BASES, () => cast(int) prefs.address,
             (int i) { prefs.address = cast(HexBase) i; save(); })),
+        field("Compare", checkbox(bound(() => prefs.diffCaret, (bool b) { prefs.diffCaret = b; save(); }),
+            "Sync caret to the base side")),
         saved());
 }
 
