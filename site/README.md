@@ -5,7 +5,7 @@ Nothing on it imitates vddhx: screenshots come from the app, and the find
 syntax table from ddhx's own parser.
 
 Deploys to GitHub Pages through `.github/workflows/pages.yml` on pushes to
-`main` that touch `site/`. Needs Settings > Pages > Source set to "GitHub
+`master` that touch `site/`. Needs Settings > Pages > Source set to "GitHub
 Actions" once. To host it elsewhere, copy this folder as is.
 
 To preview, serve the folder with any static server (`busybox httpd -f -p 8000 -h site`,

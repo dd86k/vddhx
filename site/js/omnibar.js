@@ -19,7 +19,7 @@ const COMMANDS = [
     ["Copy Build Command", "dub source compile", () => site("copyBuild")()],
     ["Open the Source on GitHub", "repository git code", () => window.open("https://github.com/dd86k/vddhx")],
     ["Open ddhx, the Terminal Version", "tui terminal", () => window.open("https://github.com/dd86k/ddhx")],
-    ["Open the Changelog", "news release notes", () => window.open("https://github.com/dd86k/vddhx/blob/main/CHANGELOG.md")],
+    ["Open the Changelog", "news release notes", () => window.open("https://github.com/dd86k/vddhx/blob/master/CHANGELOG.md")],
     ["Back to Top", "home start", () => site("goto")("top")],
 ];
 
