@@ -51,7 +51,8 @@ Options go after the file name, e.g. `dmd -run tools/build-libs.d --help`.
 vddhx draws with OpenGL 3.3, or in software when that fails to start. SDL reads
 a few environment variables of its own, useful for diagnostics or preference.
 
-- `SDL_VIDEO_DRIVER`: Video backend (`wayland`, `x11`, `windows`, ...).
+- `SDL_VIDEO_DRIVER`: Force a video backend, e.g. `x11` to run under
+  XWayland, `offscreen` for headless runs.
 
 ## Files
 
