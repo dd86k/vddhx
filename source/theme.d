@@ -389,7 +389,10 @@ bool theme_use(string name)
         return true;
     }
 
-    string path = theme_path(name);
+    ThemeName user;
+    if (theme_name_parse(name, user) == false)
+        return false;
+    string path = theme_path(user);
     if (path is null)
         return false;
     string text;
@@ -401,7 +404,7 @@ bool theme_use(string name)
     fileLines = text.lineSplitter.array;
     theme_read(fileLines, path, base, parent);
     active = name;
-    editable = true;
+    userTheme = user;
     changed = false;
     ++stamp;
     return true;
@@ -412,7 +415,10 @@ bool theme_exists(string name)
 {
     if (theme_find(name) >= 0)
         return true;
-    string path = theme_path(name);
+    ThemeName user;
+    if (theme_name_parse(name, user) == false)
+        return false;
+    string path = theme_path(user);
     return path !is null && exists(path);
 }
 
@@ -437,7 +443,7 @@ bool theme_editable()
 /// File of the theme in use, null for a built-in one.
 string theme_file()
 {
-    return editable ? theme_path(active) : null;
+    return editable ? theme_path(userTheme) : null;
 }
 
 /// Changes whenever any color does.
@@ -469,11 +475,12 @@ bool theme_save()
 /// stay out of the copy. Returns: Null, or why it failed.
 string theme_copy(string name)
 {
-    if (theme_name_ok(name) == false)
+    ThemeName user;
+    if (theme_name_parse(name, user) == false)
         return "Use letters, digits, - and _ only.";
     if (theme_exists(name))
         return "A theme by that name exists.";
-    string path = theme_path(name);
+    string path = theme_path(user);
     if (path is null)
         return "No config folder found.";
 
@@ -482,7 +489,7 @@ string theme_copy(string name)
         return "Could not write the file.";
     fileLines = text;
     active = name;
-    editable = true;
+    userTheme = user;
     theme_scan();
     return null;
 }
@@ -508,7 +515,8 @@ void theme_scan()
             foreach (string path; dirEntries(dir, "*" ~ THEME_EXT, SpanMode.shallow))
             {
                 string name = stripExtension(baseName(path));
-                if (theme_name_ok(name) && theme_find(name) < 0)
+                ThemeName user;
+                if (theme_name_parse(name, user) && theme_find(name) < 0)
                     users ~= name;
             }
         }
@@ -916,8 +924,14 @@ __gshared Color[2][SCHEMES.length] custom;
 __gshared string active = "dark";
 /// Built-in theme the one in use starts from, in THEMES.
 __gshared size_t parent;
-/// The theme in use is a user file.
-__gshared bool editable;
+/// User theme in use, empty for a built-in one.
+__gshared ThemeName userTheme;
+
+/// Whether the theme in use is a user file.
+private bool editable()
+{
+    return userTheme.text.length > 0;
+}
 /// Lines of that file, kept so saving preserves comments.
 __gshared string[] fileLines;
 /// Edited in Settings since the last theme_changed.
@@ -972,7 +986,7 @@ void theme_builtin(size_t i)
     base = THEMES[i].colors;
     parent = i;
     active = THEMES[i].name;
-    editable = false;
+    userTheme = ThemeName.init;
     fileLines = null;
     ++stamp;
 }
@@ -993,23 +1007,29 @@ string theme_dir()
     return dir ? buildPath(dir, "vddhx", "themes") : null;
 }
 
-/// File of user theme `name`, or null if the name or folder is bad.
-string theme_path(string name)
+/// File of user theme `name`, or null without a config folder.
+string theme_path(ThemeName name)
 {
     string dir = theme_dir();
-    if (dir is null || theme_name_ok(name) == false)
-        return null;
-    return buildPath(dir, name ~ THEME_EXT);
+    return dir ? buildPath(dir, name.text ~ THEME_EXT) : null;
 }
 
-/// Whether `name` is fit for a file name: letters, digits, - and _.
-bool theme_name_ok(string name)
+/// User theme name, fit for a file name. Made by theme_name_parse.
+struct ThemeName
+{
+    /// The name, empty for none.
+    private string text;
+}
+
+/// Parse `name` into `n`: letters, digits, - and _, at most 64. False if unfit.
+bool theme_name_parse(string name, out ThemeName n)
 {
     if (name.length == 0 || name.length > 64)
         return false;
     foreach (char c; name)
         if (isAlphaNum(c) == false && c != '-' && c != '_')
             return false;
+    n = ThemeName(name);
     return true;
 }
 
@@ -1287,7 +1307,7 @@ unittest
     ];
     theme_read(text, "test", base, parent);
     fileLines = text;
-    editable = true;
+    userTheme = ThemeName("mine");
     assert(parent == 1);
     assert(base[Scheme.zero][0] == Color(205, 49, 49, 255)); // bad line skipped
     assert(base[Scheme.selection][1] == Color(0x10, 0x20, 0x30, 255));
@@ -1311,10 +1331,11 @@ unittest
     ]);
     assert(theme_merge(null, null) == [ "base light" ]);
 
-    assert(theme_name_ok("my-theme_2"));
-    assert(theme_name_ok("") == false);
-    assert(theme_name_ok("a/b") == false);
-    assert(theme_name_ok("a.b") == false);
+    ThemeName n;
+    assert(theme_name_parse("my-theme_2", n) && n.text == "my-theme_2");
+    assert(theme_name_parse("", n) == false);
+    assert(theme_name_parse("a/b", n) == false);
+    assert(theme_name_parse("a.b", n) == false);
 }
 
 version (Posix) unittest

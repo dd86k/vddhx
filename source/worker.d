@@ -23,7 +23,8 @@ final class BackgroundWorker
     void delegate() runStarted;
     /// UI thread.
     void delegate(int percent) progressReported;
-    /// UI thread, once per run unless abandoned. `error` is what doWork threw.
+    /// UI thread, once per run unless abandoned. `error` is what doWork threw,
+    /// an Error wrapped in an Exception.
     void delegate(bool canceled, Exception error) workDone;
 
     /// Run task.
@@ -111,6 +112,8 @@ final class BackgroundWorker
             doWork(this);
         catch (Exception e)
             error = e;
+        catch (Error e) // NOTE: Else the thread dies silently and the job never ends.
+            error = new Exception(e.msg, e.file, e.line, e);
         post(Event(this, generation, Kind.done, 0));
     }
 }
@@ -221,4 +224,15 @@ unittest
         worker_pump();
     }
     assert(got && got.msg == "boom");
+
+    // So do Errors, or the run would never end.
+    got = null;
+    w.doWork = (BackgroundWorker self) { assert(false, "bang"); };
+    w.run();
+    while (w.busy)
+    {
+        Thread.sleep(1.msecs);
+        worker_pump();
+    }
+    assert(got && got.msg == "bang");
 }

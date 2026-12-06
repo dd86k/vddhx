@@ -15,7 +15,7 @@ import std.path : dirName, buildPath;
 import std.string : lineSplitter, strip;
 import std.system : Endian;
 
-import bindings : bind_defaults, bind_edited, bind_key, bind_lines, bind_valid, unbind_key;
+import bindings : Binding, bind_apply, bind_defaults, bind_edited, bind_lines, bind_parse_binding;
 import ddhx.charset : Charset, ASCII, findCharset;
 import ddlogger;
 import hexview : HEX_COLUMNS_MAX, HexBase;
@@ -328,7 +328,10 @@ void prefs_parse(ref Prefs p, const(string)[] text, string path)
             continue;
         if (key == "bind" || key == "unbind")
         {
-            if (prefs_bind(line, true) == false)
+            Binding b;
+            if (prefs_binding(line, b))
+                bind_apply(b);
+            else
                 logWarn("%s:%u: ignored: %s", path, i + 1, line);
             continue;
         }
@@ -349,7 +352,7 @@ void prefs_parse(ref Prefs p, const(string)[] text, string path)
 void prefs_merge(ref string[] text, ref const(Prefs) p)
 {
     if (bind_edited())
-        prefs_replace(text, bind_lines(), (string l) => prefs_bind(l, false));
+        prefs_replace(text, bind_lines(), &prefs_is_binding);
 
     static immutable Prefs defaults;
 
@@ -373,9 +376,9 @@ void prefs_merge(ref string[] text, ref const(Prefs) p)
     }
 }
 
-// Apply rc line `line` (bind or unbind) if `apply`, else only check it.
-// Parameters after the command aren't supported yet.
-bool prefs_bind(string line, bool apply)
+/// Parse rc line `line` (bind or unbind) into `b`, false if bad.
+/// NOTE: Parameters after the command aren't supported yet.
+bool prefs_binding(string line, out Binding b)
 {
     Argument[] args;
     try
@@ -383,10 +386,17 @@ bool prefs_bind(string line, bool apply)
     catch (Exception)
         return false;
     if (args.length == 3 && args[0].text == "bind")
-        return apply ? bind_key(args[1].text, args[2].text) : bind_valid(args[1].text, args[2].text);
+        return bind_parse_binding(args[1].text, args[2].text, b);
     if (args.length == 2 && args[0].text == "unbind")
-        return apply ? unbind_key(args[1].text) : bind_valid(args[1].text, null);
+        return bind_parse_binding(args[1].text, null, b);
     return false;
+}
+
+/// Whether rc line `line` is a valid bind or unbind.
+bool prefs_is_binding(string line)
+{
+    Binding b;
+    return prefs_binding(line, b);
 }
 
 // Apply rc line `line` (color), false if bad.
@@ -470,7 +480,7 @@ unittest
         "unbind j",
         "bind ctrl+p goto +32",
     ];
-    prefs_replace(text, [ "bind h left" ], (string l) => prefs_bind(l, false));
+    prefs_replace(text, [ "bind h left" ], &prefs_is_binding);
     assert(text == [
         "columns 8",
         "bind h left",

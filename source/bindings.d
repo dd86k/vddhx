@@ -384,40 +384,55 @@ string bind_keys_all(int id)
     return id >= 0 && id < allKeys.length ? allKeys[id] : "";
 }
 
-/// Apply rc line `bind KEY COMMAND`. Returns: False for an unknown key or
-/// command.
+/// Parsed rc line `bind KEY COMMAND` or `unbind KEY`.
+struct Binding
+{
+    /// Key it applies to.
+    Chord chord;
+    /// Command bound, or -1 to unbind.
+    int command = -1;
+}
+
+/// Parse `bind KEY COMMAND` (`command` non-null) or `unbind KEY` into `b`.
+/// Returns: False for an unknown key or command.
+bool bind_parse_binding(string key, string command, out Binding b)
+{
+    if (bind_parse(key, b.chord) == false)
+        return false;
+    if (command is null)
+        return true;
+    b.command = bind_command_id(command);
+    return b.command >= 0;
+}
+
+/// Apply `b`. Unbinding goes back to the key's default command, else unbound.
+void bind_apply(Binding b)
+{
+    if (b.command >= 0)
+        active()[b.chord] = b.command;
+    else
+        bind_unset(b.chord);
+    bind_rebuild();
+}
+
+/// Apply rc line `bind KEY COMMAND`, false for an unknown key or command.
 bool bind_key(string key, string command)
 {
-    Chord c;
-    if (bind_parse(key, c) == false)
+    Binding b;
+    if (bind_parse_binding(key, command, b) == false)
         return false;
-    int id = bind_command_id(command);
-    if (id < 0)
-        return false;
-    active()[c] = id;
-    bind_rebuild();
+    bind_apply(b);
     return true;
 }
 
-/// Apply rc line `unbind KEY`: back to its default command, else unbound.
-/// Returns: False for an unknown key.
+/// Apply rc line `unbind KEY`, false for an unknown key.
 bool unbind_key(string key)
 {
-    Chord c;
-    if (bind_parse(key, c) == false)
+    Binding b;
+    if (bind_parse_binding(key, null, b) == false)
         return false;
-    bind_unset(c);
-    bind_rebuild();
+    bind_apply(b);
     return true;
-}
-
-/// Whether `bind KEY COMMAND` (`command` non-null) or `unbind KEY` would apply.
-bool bind_valid(string key, string command)
-{
-    Chord c;
-    if (bind_parse(key, c) == false)
-        return false;
-    return command is null || bind_command_id(command) >= 0;
 }
 
 /// Command whose next key press is captured as a new key (Settings), or -1.
