@@ -115,7 +115,7 @@ void bookmark_add_all(ref Bookmark[] list, const(Bookmark)[] runs)
     list = all;
 }
 
-/// Set the name of the bookmark containing `at`; empty removes it.
+/// Set the name of the bookmark containing `at`. Empty removes it.
 /// Returns: false if no bookmark contains `at`.
 bool bookmark_rename(ref Bookmark[] list, long at, string name)
 {
@@ -173,7 +173,7 @@ void bookmark_shift(ref Bookmark[] list, long at, long shift)
         }
         else
         {
-            // Ends past the removed span move back; ends inside collapse to `at`.
+            // Ends past the removed span move back. Ends inside collapse to `at`.
             long end = at - shift;
             if (head > at)
                 head = head >= end ? head + shift : at;
@@ -393,22 +393,22 @@ unittest
     assert(bookmark_step(list, 0x10, -1) == 1); // wrap
     assert(bookmark_step(null, 0, 1) == -1);
 
-    // Insert: bookmarks after it move...
+    // Insert: bookmarks after it move.
     list = [ Bookmark(0x10, 1), Bookmark(0x30, 1), Bookmark(0x40, 1) ];
     bookmark_shift(list, 0x20, 4);
     assert(list == [ Bookmark(0x10, 1), Bookmark(0x34, 1), Bookmark(0x44, 1) ]);
 
-    // ...inside one: grows...
+    // Insert inside one: grows.
     list = [ Bookmark(0x10, 4) ];
     bookmark_shift(list, 0x12, 2);
     assert(list == [ Bookmark(0x10, 6) ]);
 
-    // ...at its start: shifts...
+    // Insert at its start: shifts.
     list = [ Bookmark(0x20, 2) ];
     bookmark_shift(list, 0x20, 2);
     assert(list == [ Bookmark(0x22, 2) ]);
 
-    // ...at its end: outside.
+    // Insert at its end: outside.
     list = [ Bookmark(0x20, 2) ];
     bookmark_shift(list, 0x22, 2);
     assert(list == [ Bookmark(0x20, 2) ]);
@@ -454,12 +454,12 @@ unittest
     assert(bookmark_toggle(list, 0x14, 4));
     assert(list == [ Bookmark(0x10, 8) ]);
 
-    // Unnamed bookmark touching a named one: separate...
+    // Unnamed bookmark touching a named one: separate.
     list = [ Bookmark(0x10, 4, "header") ];
     assert(bookmark_toggle(list, 0x14, 4));
     assert(list == [ Bookmark(0x10, 4, "header"), Bookmark(0x14, 4) ]);
 
-    // ...overlapping: merged under the existing name.
+    // Unnamed bookmark overlapping a named one: merged under the existing name.
     list = [ Bookmark(0x10, 4, "header") ];
     assert(bookmark_toggle(list, 0x12, 4));
     assert(list == [ Bookmark(0x10, 6, "header") ]);
@@ -482,7 +482,7 @@ unittest
     assert(bookmark_toggle(list, 0x12, 2) == false);
     assert(list == [ Bookmark(0x10, 2, "table"), Bookmark(0x14, 4, "table") ]);
 
-    // Shifts keep names; halves rejoin when made adjacent again.
+    // Shifts keep names. Halves rejoin when made adjacent again.
     list = [ Bookmark(0x10, 4, "magic"), Bookmark(0x20, 4, "version") ];
     bookmark_shift(list, 0x18, 4);
     assert(list == [ Bookmark(0x10, 4, "magic"), Bookmark(0x24, 4, "version") ]);

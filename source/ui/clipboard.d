@@ -14,7 +14,7 @@ import ui.host;
 
 package:
 
-/// Copy size limit; hex text is 3 chars per byte (~48 MB). Larger is refused.
+/// Copy size limit. Hex text is 3 chars per byte (~48 MB). Larger is refused.
 enum COPY_MAX = 16 * 1024 * 1024;
 
 /// Copy/Cut range in `v`, clamped. A bare caret is one byte (like Delete).
@@ -76,7 +76,7 @@ bool copySelection(bool asText)
     static immutable string digits = "0123456789abcdef";
     int cols = focusedView.hex.columns > 0 ? focusedView.hex.columns : 16;
     Appender!(char[]) text = appender!(char[]);
-    text.reserve(len * 3 + 1); // terminator; glyphs can be 3 bytes
+    text.reserve(len * 3 + 1); // terminator. Glyphs can be 3 bytes
 
     // Chunked: selections can be large.
     ubyte[64 * 1024] buffer = void;
@@ -127,7 +127,7 @@ public void ui_cut()
 }
 
 /// Cut, putting the text form on the clipboard (Ctrl+Shift+C plus removal).
-/// Can't be pasted back; see ui_copy_text.
+/// Can't be pasted back, see ui_copy_text.
 public void ui_cut_text()
 {
     if (ui_on_hex() == false)
@@ -167,7 +167,7 @@ void cutSelection(bool asText)
 /// Paste hex text at the caret.
 ///
 /// Accepts ui_copy's format and variants: whitespace, commas, semicolons and
-/// colons separate; 0x prefixes are skipped ("de ad", "DEAD", "0xde, 0xad").
+/// colons separate. 0x prefixes are skipped ("de ad", "DEAD", "0xde, 0xad").
 /// Tokens must be whole bytes, else the paste is refused.
 ///
 /// Overwrite replaces (growing past EOF), insert splices. A multi-byte
@@ -301,7 +301,7 @@ unittest
 }
 
 /// Undo or redo (`redo`) on the focused document, caret following. For menu and
-/// omnibar routes, which take focus from the panel; uses the panel's hooks.
+/// omnibar routes, which take focus from the panel. Uses the panel's hooks.
 public void ui_undo(bool redo)
 {
     if (ui_on_hex() == false)

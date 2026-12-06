@@ -1,10 +1,11 @@
-/// PNG structure: signature, then chunks. Only IHDR is split into fields;
-/// other payloads are one span.
+/// PNG structure: signature, then chunks. Only IHDR is split into fields.
+/// Other payloads are one span.
 /// Authors: dd86k <dd@dax.moe>
 module structures.png;
 
 import structure;
 
+/// First 8 bytes of every PNG file.
 immutable ubyte[8] PNG_SIGNATURE = [ 0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a ];
 
 /// Whether `head` starts with the PNG signature.
@@ -16,6 +17,7 @@ bool png_detect(const(ubyte)[] head)
 /// Largest chunk length the specification allows (2^31 - 1).
 private enum PNG_MAX_LENGTH = 0x7fff_ffffL;
 
+/// PNG parser for the structure overlay.
 final class PngStructure : IStructure
 {
     string name()
@@ -278,7 +280,7 @@ unittest
     assert(s.name == ".A.B" && s.length == 14);
 }
 
-/// An edit only drops the chunk it lands in; reparse gives the same spans.
+/// An edit only drops the chunk it lands in. Reparse gives the same spans.
 unittest
 {
     ubyte[] doc = pngFile();

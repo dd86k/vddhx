@@ -1,4 +1,4 @@
-/// Omnibar: floating quick-open box with a filtered list; Enter takes the
+/// Omnibar: floating quick-open box with a filtered list. Enter takes the
 /// highlighted row. The first character selects the mode:
 ///
 ///   (nothing)  open documents (tab switcher)
@@ -11,11 +11,11 @@
 ///   ?          shortcut sheet (read-only)
 ///
 /// Computed modes hand in a single pinned row (never filtered) and rewrite it
-/// as a live preview. Callers with their own matching pin all rows; '/' does
+/// as a live preview. Callers with their own matching pin all rows. '/' does
 /// this for prefixes, and omni_refill writes the chosen one back.
 ///
 /// omni_prompt opens a prefix-less mode for caller questions (bookmark name,
-/// columns); the whole text is the answer. Its hint replaces the prefix sheet.
+/// columns). The whole text is the answer. Its hint replaces the prefix sheet.
 ///
 /// Matching and selection live here, `ui.omnibox` draws the box. The caller
 /// rebuilds rows for omni_mode each frame. Rows are matched against the query
@@ -50,16 +50,16 @@ enum OmniMode
 enum OmniAction
 {
     none,    /// Still open.
-    accept,  /// Row taken (Enter or click); box closed.
+    accept,  /// Row taken (Enter or click). Box closed.
     /// Tab: fill the row into the query (omni_refill), keep the box up. Ignored by
-    /// modes without completion; never closes the box.
+    /// modes without completion. Never closes the box.
     complete,
     /// Shift+accept: "bring it here" instead of "go to it". Meaning is per mode.
     transfer,
     dismiss, /// Lost focus, closed without taking anything.
 }
 
-/// One row; the caller fills these each frame.
+/// One row. The caller fills these each frame.
 struct OmniItem
 {
     /// Left-aligned, elided.
@@ -77,7 +77,7 @@ struct OmniItem
     bool pinned;
 }
 
-/// Persistent state; keep across frames.
+/// Persistent state. Keep across frames.
 struct Omnibar
 {
     private:
@@ -86,7 +86,7 @@ struct Omnibar
     bool shown;
     // Set by omni_prompt: text is an answer, not a query.
     bool prompting;
-    // Placeholder for an empty prompt; empty for none.
+    // Placeholder for an empty prompt. Empty for none.
     string hint;
     // Dimmed word at the box's right end, set per frame by omni_tag. Empty for none.
     string tag;
@@ -150,14 +150,14 @@ void omni_tag(ref Omnibar o, string tag)
 }
 
 /// Start the highlight on `index` (for lists whose current value is a row).
-/// Indexes the caller's rows as given; typing resets to the best match.
+/// Indexes the caller's rows as given. Typing resets to the best match.
 void omni_select(ref Omnibar o, int index)
 {
     o.selected = index > 0 ? index : 0;
     o.scroll = 0;
 }
 
-/// Close the box; text is kept until the next omni_show.
+/// Close the box. Text is kept until the next omni_show.
 void omni_hide(ref Omnibar o)
 {
     o.shown = false;
@@ -166,7 +166,7 @@ void omni_hide(ref Omnibar o)
 
 /// Set the query (after the prefix), keep the box open, caret at the end. For
 /// completion modes, after taking a row closed the box.
-/// `query` must not slice the box's text (omni_query does); copy it first.
+/// `query` must not slice the box's text (omni_query does). Copy it first.
 void omni_refill(ref Omnibar o, const(char)[] query)
 {
     o.shown = true;
@@ -199,14 +199,14 @@ void omni_toggle(ref Omnibar o, char prefix = 0)
         omni_show(o, prefix);
 }
 
-/// Mode from the first character; prompts can't be changed by typing.
+/// Mode from the first character. Prompts can't be changed by typing.
 OmniMode omni_mode(ref const(Omnibar) o)
 {
     return o.prompting ? OmniMode.prompt : omni_prefix_mode(o.text[0]);
 }
 
 /// Query after the prefix, leading blanks stripped (": 20" == ":20"). For
-/// computed modes and acting on taken rows. Slices the box's buffer; valid until
+/// computed modes and acting on taken rows. Slices the box's buffer. Valid until
 /// the next keystroke.
 const(char)[] omni_query(ref const(Omnibar) o)
 {
@@ -316,7 +316,7 @@ private:
 /// Placeholder, also shown when nothing matches.
 enum string HINT  = "tabs, > commands, : go to, / find, = inspect, @ bookmarks, ? keys";
 
-/// Query buffer size; fits long paths.
+/// Query buffer size. Fits long paths.
 enum size_t TEXT_MAX = 192;
 
 /// Query start: past the prefix, if the mode has one.
@@ -352,7 +352,7 @@ OmniMode omni_prefix_mode(char prefix)
     }
 }
 
-/// Filter `items` by the query, best first; stable for equal scores.
+/// Filter `items` by the query, best first. Stable for equal scores.
 /// Returns: A slice of the box's storage, valid until the next call.
 public const(OmniItem)[] omni_filter(ref Omnibar o, const(OmniItem)[] items)
 {
@@ -398,8 +398,8 @@ public const(OmniItem)[] omni_filter(ref Omnibar o, const(OmniItem)[] items)
     return o.matches[0 .. n];
 }
 
-/// Fuzzy subsequence score of `query` in `text`. Higher is better; -1 drops it;
-/// an empty query scores 0 for everything.
+/// Fuzzy subsequence score of `query` in `text`. Higher is better. -1 drops it.
+/// An empty query scores 0 for everything.
 ///
 /// Adjacent runs and word starts score highest ("sa" ranks "Save As..." above
 /// "Close Tab"). ASCII case folding only.
@@ -438,6 +438,7 @@ int omni_score(const(char)[] text, const(char)[] query)
 enum int RUN_BONUS  = 4; // adjacent to the previous match
 enum int WORD_BONUS = 6; // word start
 
+/// ASCII lowercase of `c`.
 char omni_lower(char c)
 {
     return c >= 'A' && c <= 'Z' ? cast(char)(c + 32) : c;
@@ -460,7 +461,7 @@ unittest
     assert(omni_score("README", "rd") > 0);      // case-insensitive
     assert(omni_score("readme", "RD") > 0);
 
-    // Adjacent beats scattered; word start beats mid-word.
+    // Adjacent beats scattered. Word start beats mid-word.
     assert(omni_score("readme", "rea") > omni_score("readme", "rdm"));
     assert(omni_score("Save As...", "sa") > omni_score("Close Tab", "sa"));
     assert(omni_score("save.bin", "s") > omni_score("class", "s"));

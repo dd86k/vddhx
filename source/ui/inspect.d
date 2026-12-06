@@ -22,7 +22,7 @@ struct Inspect
 }
 
 /// '=' rows: single bytes once, other types in both orders. Both orders always
-/// listed; the document setting only picks which comes first (ui_inspect_row).
+/// listed. The document setting only picks which comes first (ui_inspect_row).
 immutable Inspect[] INSPECT = [
     Inspect("u8",     InspectorType.u8,  Endian.littleEndian),
     Inspect("i8",     InspectorType.i8,  Endian.littleEndian),

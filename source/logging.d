@@ -49,7 +49,8 @@ void logging_sdl(LogLevel level)
     logInfo("SDL %s", versionText(SDL_GetVersion()));
 }
 
-// One file per session; previous kept as .old so a crash log survives relaunch.
+/// Start this session's log file at `level`, its path or null. The last one is
+/// kept as .old so a crash log survives relaunch.
 private string openFile(LogLevel level)
 {
     string base = stateFolder();
@@ -81,7 +82,7 @@ private string openFile(LogLevel level)
     return path;
 }
 
-// XDG: logs go under state, not config.
+/// Folder for logs, or null. XDG: under state, not config.
 private string stateFolder()
 {
     version (Windows)
@@ -99,6 +100,7 @@ private string stateFolder()
     }
 }
 
+/// OS name, release and machine, or the OS alone.
 private string platform()
 {
     version (Posix)
@@ -113,6 +115,7 @@ private string platform()
     return to!string(os);
 }
 
+/// SDL version number `v` as major.minor.patch.
 private string versionText(int v)
 {
     return format("%d.%d.%d", v / 1_000_000, v / 1_000 % 1_000, v % 1_000);

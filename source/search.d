@@ -3,7 +3,7 @@
 ///
 /// Syntax and parsing are ddhx's (`utils.arguments`, `patterns.pattern`), and
 /// so is matching (`searches.search`).
-/// Patterns require a prefix; no bare text, since it would have to guess
+/// Patterns require a prefix. No bare text, since it would have to guess
 /// the encoding.
 ///
 ///   utf8:hello      text as UTF-8
@@ -12,7 +12,7 @@
 ///   utf8:"a\nb"     quoted token, C escapes
 ///   utf8:'a\nb'     quoted token, literal
 ///   0xdeadbeef      hex bytes
-///   x:de ad be ef   same; later tokens inherit the prefix
+///   x:de ad be ef   same. Later tokens inherit the prefix
 ///   u16:255  i8:-1  integer in the prefix's width
 ///   f32:1.0         IEEE-754
 ///   0xde ? 0xef     '?': any one byte
@@ -20,7 +20,7 @@
 ///   u16:1..9        inclusive range, in the prefix's width
 ///
 /// Quotes only affect escaping, never the encoding.
-/// Scalars use the caller's byte order (the document setting); byte strings
+/// Scalars use the caller's byte order (the document setting). Byte strings
 /// ignore it.
 ///
 /// NOTE: A '*' reaches at least 64 KiB, like ddhx: a match has to fit in one
@@ -50,7 +50,7 @@ enum ushort SEARCH_RANGE = PATTERN_RANGE;
 /// Ditto
 enum ushort SEARCH_RANGE_TAIL = PATTERN_RANGE_TAIL;
 
-/// Max pattern elements; also bounds per-offset work.
+/// Max pattern elements. Also bounds per-offset work.
 enum size_t SEARCH_MAX = 256;
 
 /// Parsed pattern in fixed storage, owning nothing. Parsing allocates, so the
@@ -70,6 +70,7 @@ struct Needle
 /// Document and buffers for a walk. Caller-owned so walks can run concurrently.
 struct SearchContext
 {
+    /// Document searched.
     IDocumentEditor editor;
     /// Checked per window. Results of a canceled walk are meaningless.
     shared(bool)* cancel;
@@ -98,8 +99,8 @@ SearchContext* search_context(IDocumentEditor editor)
 /// Diff window size.
 enum size_t SEARCH_WINDOW = 64 * 1024;
 
-/// Parse a pattern; scalars are encoded in `endian`. Syntax: see module header.
-/// Returns: false if not a (complete) pattern; `needle` left empty.
+/// Parse a pattern. Scalars are encoded in `endian`. Syntax: see module header.
+/// Returns: false if not a (complete) pattern. `needle` left empty.
 bool search_parse(const(char)[] text, out Needle needle,
     Endian endian = Endian.littleEndian)
 {
@@ -122,7 +123,7 @@ bool search_parse_args(Argument[] args, out Needle needle,
     if (args.length == 0)
         return false;
 
-    // The first token must have a prefix; the rest inherit (ddhx rule).
+    // The first token must have a prefix. The rest inherit (ddhx rule).
     if (search_prefixed(cast(const(char)[]) args[0].data) == false)
         return false;
 
@@ -154,13 +155,14 @@ struct SearchPrefix
 {
     /// Including the colon.
     string text;
+    /// Description shown in the find box.
     string what;
 }
 
 /// All ddhx prefixes, in ddhx's order.
 ///
 /// NOTE: Copy of ddhx's list (a local in `patternpfx`, without descriptions).
-/// The unittest catches removed or renamed prefixes; added ones still work but
+/// The unittest catches removed or renamed prefixes. Added ones still work but
 /// won't be listed.
 immutable SearchPrefix[] SEARCH_PREFIXES = [
     { "x:",        "bytes as written: x:de ad be ef" },
@@ -301,7 +303,7 @@ void search_all(ref const(Needle) needle, long from, long end,
         each(hit.pos, cast(size_t) hit.len) ? SearchAction.next : SearchAction.stop);
 }
 
-/// Max element size for a skip (the comparison copy); larger selections need
+/// Max element size for a skip (the comparison copy). Larger selections need
 /// a search.
 enum size_t SEARCH_ELEMENT_MAX = 4096;
 
@@ -310,7 +312,7 @@ enum size_t SEARCH_ELEMENT_MAX = 4096;
 /// SEARCH_ELEMENT_MAX).
 ///
 /// Only offsets `from ± n * len` are checked, like ddhx, so records are walked
-/// whole. Doesn't wrap; stops at the end if nothing differs (like Ctrl+Left on
+/// whole. Doesn't wrap. Stops at the end if nothing differs (like Ctrl+Left on
 /// a line of one repeated character).
 /// Returns: Offset of the first differing element, the last element that fits,
 ///          or -1 if nothing to read (empty document, or element too long).
@@ -478,7 +480,7 @@ void search_advance(ref SearchContext ctx, long bytes)
         ctx.progress(cast(int)((ctx.done < ctx.total ? ctx.done : ctx.total) * 100 / ctx.total));
 }
 
-/// Whether the pattern has something besides wildcards; wildcards alone match
+/// Whether the pattern has something besides wildcards. Wildcards alone match
 /// everywhere, so they're refused.
 bool search_matchable(ref const(Needle) needle)
 {
@@ -932,7 +934,7 @@ unittest
     assert(len == NEAR + 1 - (RUN - 1));
 }
 
-/// Progress reaches 100; cancel stops at the next window, wraps included.
+/// Progress reaches 100. Cancel stops at the next window, wraps included.
 unittest
 {
     enum size_t SIZE = 4 * SEARCH_CHUNKSIZE;

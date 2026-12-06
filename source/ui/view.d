@@ -20,7 +20,7 @@ import ui;
 import ui.host;
 import worker : BackgroundWorker, worker_wake;
 
-// NOTE: Use ref locals once DMD 2.111 is the minimum; until then, pointers.
+// NOTE: Use ref locals once DMD 2.111 is the minimum. Until then, pointers.
 
 package:
 
@@ -31,13 +31,13 @@ package:
 /// so it's shared by every view of the file.
 struct Document
 {
-    /// Owns the bytes and undo history; panels only read through it.
+    /// Owns the bytes and undo history. Panels only read through it.
     IDocumentEditor editor;
 
     /// Bumped on every byte change, for view caches. See HexView.revision.
     uint revision;
 
-    /// Empty for a scratch buffer. Set on Open and first Save As; Save writes here.
+    /// Empty for a scratch buffer. Set on Open and first Save As. Save writes here.
     string path;
 
     /// Tab text: base name, or "untitled".
@@ -52,27 +52,27 @@ struct Document
     /// so marks can drift after undoing an insert.
     Bookmark[] marks;
 
-    /// Structure overlay, bound by detectStructure if the format is known;
-    /// otherwise unbound and bytes are colored by class.
+    /// Structure overlay, bound by detectStructure if the format is known.
+    /// Otherwise unbound and bytes are colored by class.
     StructureCache structure;
 
-    /// Structure parser read-ahead; length is capacity.
+    /// Structure parser read-ahead. Length is capacity.
     ubyte[] structureBuf;
     /// Document offset of structureBuf[0].
     long structureStart;
     /// Valid bytes in structureBuf.
     size_t structureLen;
-    /// Revision at fill; a mismatch forces a reread.
+    /// Revision at fill. A mismatch forces a reread.
     uint structureRev;
 
     /// Byte order for the inspector and find scalars (`u16:`, `f32:`, `utf16:`).
     /// Structures specify their own per field.
     Endian endian = Endian.littleEndian;
 
-    /// Background find/skip/hash; null until first used. Edits are refused while it
+    /// Background find/skip/hash. Null until first used. Edits are refused while it
     /// runs, since matches would shift.
     BackgroundWorker job;
-    /// View that started the job; locked until done.
+    /// View that started the job. Locked until done.
     View* jobView;
     /// Other document the job reads (a diff's peer), or null. Edits to it are
     /// refused too.
@@ -122,17 +122,17 @@ struct View
     ubyte[] peerBuf;
     /// Document offset of peerBuf[0].
     size_t peerStart;
-    /// Valid bytes; 0 means empty.
+    /// Valid bytes. 0 means empty.
     size_t peerLen;
 
-    /// Peer size, read once a frame; bytes past it are additions.
+    /// Peer size, read once a frame. Bytes past it are additions.
     long peerSize;
 
     /// Scroll position at last draw, to detect user scrolling. Only the side that
-    /// moved drives the other; see ui_sync_diffs.
+    /// moved drives the other, see ui_sync_diffs.
     long topSeen;
 
-    /// Breadcrumb buffer, passed to the panel as a slice; must outlive the frame.
+    /// Breadcrumb buffer, passed to the panel as a slice. Must outlive the frame.
     char[128] crumbs = void;
 
     /// Position was set by the peer, not the user. Distinguishes a clamped
@@ -169,7 +169,7 @@ __gshared Document*[] docs;
 /// Ditto.
 __gshared Pane*[] panes;
 
-/// Pane with keyboard focus; actions apply to its front tab. Always valid after
+/// Pane with keyboard focus. Actions apply to its front tab. Always valid after
 /// ui_init.
 __gshared Pane* focused;
 
@@ -179,7 +179,7 @@ enum int PANE_MIN = 180;
 /// Minimum pane height when dragging: tab strip and a row or two.
 enum int PANE_MIN_H = 120;
 
-/// Scratch buffer counter: "untitled", "untitled 2"...
+/// Scratch buffer counter: "untitled", "untitled 2" and so on.
 __gshared uint untitled;
 
 /// Focused pane, its front view, and that view's document.
@@ -227,7 +227,7 @@ __gshared char[96] statusText;
 /// Ditto.
 __gshared size_t statusLen;
 
-/// Ditto. Fixed buffer; long messages are truncated.
+/// Ditto. Fixed buffer. Long messages are truncated.
 public void ui_status(Args...)(string fmt, Args args)
 {
     // NOTE: sformat throws if the message doesn't fit ("comparing %s with %s"
@@ -299,7 +299,7 @@ Document* newDocument()
     return d;
 }
 
-/// New view of `d`. Splits copy instead; see ui_split_view.
+/// New view of `d`. Splits copy instead, see ui_split_view.
 View* newView(Document* d)
 {
     View* v = new View;
@@ -312,7 +312,7 @@ View* newView(Document* d)
     return v;
 }
 
-/// Empty pane; fill `views` before the next frame.
+/// Empty pane. Fill `views` before the next frame.
 Pane* newPane()
 {
     Pane* p = new Pane;
@@ -351,7 +351,7 @@ public void ui_cycle_tab(int delta)
 }
 
 /// Close tab `index`, prompting for unsaved edits first (cancel keeps it).
-/// Closes the view; the document closes only with its last view.
+/// Closes the view. The document closes only with its last view.
 public void ui_close_tab(size_t index)
 {
     ui_close_tab_in(focused, index);
@@ -519,7 +519,7 @@ void ui_drop_pane(Pane* p)
 }
 
 /// New view of the focused document at the same position, for a split. Same
-/// editor, undo and bookmarks; caret and scroll diverge after.
+/// editor, undo and bookmarks. Caret and scroll diverge after.
 View* ui_split_view()
 {
     View* src = focusedPane.views[focusedPane.current];
@@ -572,7 +572,7 @@ public void ui_split_down()
     focused = p;
 }
 
-/// Close the focused pane tab by tab, with unsaved prompts; a cancel stops.
+/// Close the focused pane tab by tab, with unsaved prompts. A cancel stops.
 /// The last pane can't be closed.
 public void ui_close_pane()
 {
@@ -670,8 +670,8 @@ void ui_close_others(View* keep)
 __gshared char[512] titleShown;
 __gshared size_t titleShownLen;
 
-/// Update the window title (document name, unsaved marker). Called per frame;
-/// composed on the stack and compared, so unchanged titles skip SDL.
+/// Update the window title (document name, unsaved marker). Called per frame.
+/// Composed on the stack and compared, so unchanged titles skip SDL.
 void ui_window_title()
 {
     char[512] buf = void;
@@ -733,7 +733,7 @@ unittest
     assert(ui_ordinal(-1) == "-");
 }
 
-/// "name * - vddhx" into `buf` (must fit the fixed parts); long names are cut.
+/// "name * - vddhx" into `buf` (must fit the fixed parts). Long names are cut.
 char[] ui_title_text(char[] buf, string name, bool dirty)
 {
     enum string DIRTY  = " *";
@@ -852,7 +852,7 @@ public const(char)[] ui_status_line(char[] buf, out bool message)
 }
 
 /// Move view `index` from `src` to the end of `dst` and show it (drag between
-/// panes). Caret, scroll and document come along. An emptied `src` closes; `dst`
+/// panes). Caret, scroll and document come along. An emptied `src` closes. `dst`
 /// takes focus. Null `dst` (splitter, status bar) does nothing.
 void ui_move_view(Pane* src, size_t index, Pane* dst)
 {
@@ -865,7 +865,7 @@ void ui_move_view(Pane* src, size_t index, Pane* dst)
     dst.current = dst.views.length - 1; // @suppress(dscanner.suspicious.length_subtraction)
     v.hex.takeFocus = true;
 
-    // Close an emptied source; panes are pointers, so `dst` is unaffected.
+    // Close an emptied source. Panes are pointers, so `dst` is unaffected.
     if (src.views.length == 0 && ui_pane_count() > 1)
         ui_drop_pane(src);
 
@@ -873,7 +873,7 @@ void ui_move_view(Pane* src, size_t index, Pane* dst)
 }
 
 /// Remove view `index` from `p`, keeping the front tab nearest its old
-/// position. May leave `p` empty; the caller handles it.
+/// position. May leave `p` empty. The caller handles it.
 View* ui_take_view(Pane* p, size_t index)
 {
     View* v = p.views[index];

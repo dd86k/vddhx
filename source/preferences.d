@@ -34,7 +34,7 @@ enum int FONT_SIZE_MIN = 6;
 /// Largest text size in points.
 enum int FONT_SIZE_MAX = 72;
 
-/// Copied into documents and views on creation; changes don't affect open ones.
+/// Copied into documents and views on creation. Changes don't affect open ones.
 struct Prefs
 {
     int columns = 16;   /// Elements per row. 0 to fit to pane.
@@ -276,7 +276,8 @@ string prefs_quote(string value)
     return `"` ~ value.replace(`\`, `\\`).replace(`"`, `\"`) ~ `"`;
 }
 
-// Same values as ddhx's configuration.boolean.
+/// Parse on/off `value` into `field`, false if neither. Same values as ddhx's
+/// configuration.boolean.
 bool prefs_bool(string value, ref bool field)
 {
     switch (value)
@@ -287,19 +288,22 @@ bool prefs_bool(string value, ref bool field)
     }
 }
 
+/// Whether `path` is the system-wide rc file.
 bool prefs_system(string path)
 {
     string sys = getSystemFolder();
     return sys !is null && path == buildPath(sys, APPNAME, FILENAME);
 }
 
+/// Path of the user rc file, or null without a config folder.
 string prefs_user_path()
 {
     string dir = getUserConfigFolder();
     return dir ? buildPath(dir, APPNAME, FILENAME) : null;
 }
 
-// Key set by a line, null for blank lines and comments.
+/// Key set by `line`, null for blank lines and comments. `value` gets its first
+/// argument.
 string prefs_line_key(string line, out string value)
 {
     string text = strip(line);
@@ -310,7 +314,7 @@ string prefs_line_key(string line, out string value)
     try
         args = arguments(text);
     catch (Exception)
-        return text; // key-like; caller reports it
+        return text; // key-like. Caller reports it
     if (args.length == 0)
         return null;
     if (args.length > 1)
@@ -318,6 +322,7 @@ string prefs_line_key(string line, out string value)
     return args[0].text;
 }
 
+/// Apply rc lines `text` to `p`, bindings and colors, logging bad lines against `path`.
 void prefs_parse(ref Prefs p, const(string)[] text, string path)
 {
     foreach (size_t i, string line; text)
@@ -346,9 +351,10 @@ void prefs_parse(ref Prefs p, const(string)[] text, string path)
     }
 }
 
-// Rewrites each key's last line (the effective one). Missing keys are added
-// only when non-default, so an untouched file stays empty. Bindings edited in
-// Settings replace their lines. Colors aren't written: Settings edits themes.
+/// Write `p` into rc lines `text`: each key's last line (the effective one) is
+/// rewritten. Missing keys are added only when non-default, so an untouched
+/// file stays empty. Bindings edited in Settings replace their lines.
+/// NOTE: Colors aren't written, Settings edits themes.
 void prefs_merge(ref string[] text, ref const(Prefs) p)
 {
     if (bind_edited())
@@ -399,7 +405,7 @@ bool prefs_is_binding(string line)
     return prefs_binding(line, b);
 }
 
-// Apply rc line `line` (color), false if bad.
+/// Apply rc line `line` (color), false if bad.
 bool prefs_color(string line)
 {
     Argument[] args;
@@ -412,8 +418,8 @@ bool prefs_color(string line)
     return false;
 }
 
-// Replace the lines `owned` accepts with `repl`, where the first one was.
-// Others, like ignored ones, stay as written.
+/// Replace the lines `owned` accepts with `repl`, where the first one was.
+/// Others, like ignored ones, stay as written.
 void prefs_replace(ref string[] text, string[] repl, bool function(string) owned)
 {
     string[] kept;
@@ -433,6 +439,7 @@ void prefs_replace(ref string[] text, string[] repl, bool function(string) owned
     text = kept[0 .. at] ~ repl ~ kept[at .. $];
 }
 
+/// rc lines `text` as file contents, newline-terminated.
 string prefs_text(const(string)[] text)
 {
     return text.length ? join(text, "\n") ~ "\n" : "";
@@ -454,7 +461,7 @@ unittest
     assert(p.columns == 24);
     assert(p.charset == &CP437);
 
-    // Only the effective line changes; untouched defaults add nothing.
+    // Only the effective line changes. Untouched defaults add nothing.
     p.columns = 0;
     p.minimap = false;
     p.fieldTips = false;

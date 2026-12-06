@@ -58,6 +58,7 @@ private bool jpeg_in_scan(ubyte m)
 /// Bytes read per step while looking for the end of entropy-coded data.
 private enum JPEG_SCAN_STEP = 16 * 1024;
 
+/// JPEG parser for the structure overlay.
 final class JpegStructure : IStructure
 {
     string name()

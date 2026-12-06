@@ -1,5 +1,5 @@
 /// Background jobs modeled on .NET's BackgroundWorker: `doWork` runs on its own
-/// thread; all other callbacks run on the UI thread via worker_pump.
+/// thread. All other callbacks run on the UI thread via worker_pump.
 ///
 /// Workers post to a locked queue and call `worker_wake`. Events are tagged
 /// with a generation so a restarted run never receives stale events.
@@ -46,13 +46,13 @@ final class BackgroundWorker
         thread.start();
     }
 
-    /// Request a stop; doWork must poll canceled.
+    /// Request a stop. doWork must poll canceled.
     void cancel()
     {
         atomicStore(cancelFlag, true);
     }
 
-    /// Cancel, join, and drop the run; workDone never fires. For owners going away.
+    /// Cancel, join, and drop the run. workDone never fires. For owners going away.
     void abandon()
     {
         if (running == false)
@@ -106,6 +106,7 @@ final class BackgroundWorker
     bool running;
     Exception error;    // worker writes, UI reads after join
 
+    /// Worker thread body: run doWork, then post done.
     void threadMain()
     {
         try
@@ -172,6 +173,7 @@ shared static this()
     queueLock = new Mutex();
 }
 
+/// Queue `e` for worker_pump and wake the UI loop.
 void post(Event e)
 {
     synchronized (queueLock)

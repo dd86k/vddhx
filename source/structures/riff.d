@@ -28,6 +28,7 @@ string riff_name(const(ubyte)[] head)
 /// LIST nesting past this is one data span.
 private enum RIFF_MAX_NESTING = 6;
 
+/// RIFF parser for the structure overlay.
 final class RiffStructure : IStructure
 {
     /// Parser for a RIFF file named `format` (see riff_name).

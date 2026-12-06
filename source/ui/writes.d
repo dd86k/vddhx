@@ -23,7 +23,7 @@ struct WritePrompt
     View* view;
     bool insert;    /// patternInsert, else patternReplace.
     bool ranged;    /// -range form: text starts with a range.
-    bool selected;  /// Multi-byte selection; `high` is valid.
+    bool selected;  /// Multi-byte selection. `high` is valid.
     long low, high;
 }
 /// Ditto.

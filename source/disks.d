@@ -51,6 +51,8 @@ unittest
 
 private:
 
+/// Disks from /sys/block, each followed by its partitions. Skips memory-backed
+/// and empty ones.
 version (linux)
 Disk[] disks_scan()
 {
@@ -116,6 +118,7 @@ version (linux)
             return null;
     }
 
+    /// Integer `/sys` value, 0 if missing.
     long sysLong(string path)
     {
         import std.conv : to;
@@ -157,6 +160,7 @@ version (linux)
     }
 }
 
+/// Physical drives, then lettered volumes.
 version (Windows)
 Disk[] disks_scan()
 {
@@ -214,6 +218,7 @@ version (Windows)
     enum DWORD IOCTL_DISK_GET_DRIVE_GEOMETRY_EX = 0x000700A0;
     enum DWORD IOCTL_STORAGE_QUERY_PROPERTY     = 0x002D1400;
 
+    /// Size of disk `h` in bytes, 0 if unknown.
     long deviceSize(HANDLE h)
     {
         // DISK_GEOMETRY_EX: a 24-byte DISK_GEOMETRY, then the size.
@@ -251,6 +256,7 @@ version (Windows)
         return vendor.length ? vendor ~ " " ~ product : product;
     }
 
+    /// UTF-8 copy of NUL-terminated `s`.
     string fromWide(const(wchar)* s)
     {
         import std.utf : toUTF8;
@@ -261,6 +267,7 @@ version (Windows)
     }
 }
 
+/// No enumeration on this platform.
 static if (DISKS_LISTED == false)
 Disk[] disks_scan()
 {

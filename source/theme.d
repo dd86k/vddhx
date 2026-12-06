@@ -1,10 +1,11 @@
 /// Colors by role (bytes, structure fields, UI), set by ddhx's `color` schemes.
 ///
-/// High-coverage roles (data, text, padding) are muted on purpose; vivid
+/// High-coverage roles (data, text, padding) are muted on purpose. Vivid
 /// colors go to rare fields. Keep it that way.
 /// Authors: dd86k <dd@dax.moe>
 module theme;
 
+import std.algorithm.comparison : clamp;
 import std.algorithm.sorting : sort;
 import std.array : array, split, join;
 import std.ascii : isAlphaNum, isHexDigit;
@@ -40,17 +41,13 @@ private Color theme_shade(Color c)
     int lum = (c.r * 30 + c.g * 59 + c.b * 11) / 100;
     int d = lum >= 128 ? -STEP : STEP;
     return Color(
-        cast(ubyte) clamp8(c.r + d),
-        cast(ubyte) clamp8(c.g + d),
-        cast(ubyte) clamp8(c.b + d),
+        cast(ubyte) clamp(c.r + d, 0, 255),
+        cast(ubyte) clamp(c.g + d, 0, 255),
+        cast(ubyte) clamp(c.b + d, 0, 255),
         c.a);
 }
 
-private int clamp8(int v)
-{
-    return v < 0 ? 0 : (v > 255 ? 255 : v);
-}
-
+/// Color of structure role `role` from the theme in use.
 private Color theme_base(StructureRole role)
 {
     switch (role) with (StructureRole) {
@@ -256,13 +253,13 @@ static assert(SCHEMES.length == Scheme.max + 1);
 /// Glyph, outline or thumb color of `s`: its override, else the theme's.
 Color theme_fg(Scheme s)
 {
-    return custom[s][0].a ? custom[s][0] : base[s][0];
+    return custom[s][0].a ? custom[s][0] : schemeColors[s][0];
 }
 
 /// Wash, face or track color of `s`, alpha 0 if it has none.
 Color theme_bg(Scheme s)
 {
-    return custom[s][1].a ? custom[s][1] : base[s][1];
+    return custom[s][1].a ? custom[s][1] : schemeColors[s][1];
 }
 
 /// Hex view colors other than the bytes'.
@@ -335,7 +332,7 @@ bool theme_set(Scheme s, string spec)
     if (editable == false || theme_parse(s, spec, c) == false)
         return false;
     foreach (size_t side; 0 .. 2)
-        base[s][side] = c[side].a ? c[side] : THEMES[parent].colors[s][side];
+        schemeColors[s][side] = c[side].a ? c[side] : THEMES[parent].colors[s][side];
     changed = true;
     ++stamp;
     return true;
@@ -354,7 +351,7 @@ void theme_reset(Scheme s)
 {
     if (editable == false)
         return;
-    base[s] = THEMES[parent].colors[s];
+    schemeColors[s] = THEMES[parent].colors[s];
     changed = true;
     ++stamp;
 }
@@ -364,7 +361,7 @@ void theme_reset_all()
 {
     if (editable == false)
         return;
-    base = THEMES[parent].colors;
+    schemeColors = THEMES[parent].colors;
     changed = true;
     ++stamp;
 }
@@ -402,7 +399,7 @@ bool theme_use(string name)
         return false;
 
     fileLines = text.lineSplitter.array;
-    theme_read(fileLines, path, base, parent);
+    theme_read(fileLines, path, schemeColors, parent);
     active = name;
     userTheme = user;
     changed = false;
@@ -917,7 +914,7 @@ fill = ui-accent.fg
 `;
 
 /// Theme colors by scheme: foreground, then background.
-__gshared Color[2][SCHEMES.length] base = theme_initial();
+__gshared Color[2][SCHEMES.length] schemeColors = theme_initial();
 /// Overrides from color lines, alpha 0 where unset.
 __gshared Color[2][SCHEMES.length] custom;
 /// Name of the theme in use.
@@ -983,7 +980,7 @@ string[] theme_names()
 /// Use built-in theme `i`.
 void theme_builtin(size_t i)
 {
-    base = THEMES[i].colors;
+    schemeColors = THEMES[i].colors;
     parent = i;
     active = THEMES[i].name;
     userTheme = ThemeName.init;
@@ -1091,7 +1088,7 @@ string[] theme_lines()
 /// Side of `s` for theme_lines, null if it matches the base theme.
 string theme_diff(Scheme s, size_t side)
 {
-    Color c = base[s][side];
+    Color c = schemeColors[s][side];
     return c == THEMES[parent].colors[s][side] ? null : theme_name(c);
 }
 
@@ -1305,13 +1302,13 @@ unittest
         "color selection :#102030",
         "color nope red",
     ];
-    theme_read(text, "test", base, parent);
+    theme_read(text, "test", schemeColors, parent);
     fileLines = text;
     userTheme = ThemeName("mine");
     assert(parent == 1);
-    assert(base[Scheme.zero][0] == Color(205, 49, 49, 255)); // bad line skipped
-    assert(base[Scheme.selection][1] == Color(0x10, 0x20, 0x30, 255));
-    assert(base[Scheme.normal] == THEMES[1].colors[Scheme.normal]);
+    assert(schemeColors[Scheme.zero][0] == Color(205, 49, 49, 255)); // bad line skipped
+    assert(schemeColors[Scheme.selection][1] == Color(0x10, 0x20, 0x30, 255));
+    assert(schemeColors[Scheme.normal] == THEMES[1].colors[Scheme.normal]);
 
     // Edits: an empty side takes the base theme's, Reset drops the line.
     assert(theme_set(Scheme.cursor, "white"));

@@ -28,7 +28,7 @@ public struct Entry
     string keywords;
 }
 
-/// Disk listing only where disks_list supports it; else a typed path.
+/// Disk listing only where disks_list supports it, else a typed path.
 enum string OPEN_DEVICE_LABEL = DISKS_LISTED ? "Open Disk..." : "Open Path...";
 
 /// Omnibar '>' commands: the menu actions. ddhx document commands join as
@@ -418,7 +418,7 @@ public void ui_omni_run(int id)
     case CMD_MARK_SAVE:  ui_marks_save_dialog(); break;
     case CMD_REPLACE_FILE: ui_file_write_dialog(false); break;
     case CMD_INSERT_FILE:  ui_file_write_dialog(true);  break;
-    // Reopens the box in another mode next frame; don't give the panel focus.
+    // Reopens the box in another mode next frame. Don't give the panel focus.
     case CMD_GOTO:      ui_omni_open(OMNI_ADDRESS);  return;
     case CMD_FIND:      ui_omni_open(OMNI_FIND);     return;
     case CMD_FIND_BACK: ui_find_back_prompt();       return;

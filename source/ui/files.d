@@ -29,7 +29,7 @@ import ui.host;
 package:
 
 /// Path from the async Open dialog, consumed next frame. The callback may run
-/// off-thread; the atomic flag orders the buffer write.
+/// off-thread. The atomic flag orders the buffer write.
 __gshared char[4096] pendingPath;
 shared bool pendingReady;
 
@@ -55,7 +55,7 @@ __gshared Document* marksFrom;
 /// Ditto for Insert File and Replace with File.
 __gshared View* fileWriteTo;
 
-/// Ditto for Save As. The callback does no GC work; the write happens on the
+/// Ditto for Save As. The callback does no GC work. The write happens on the
 /// main thread.
 __gshared char[4096] pendingSavePath;
 shared bool pendingSaveReady;
@@ -81,7 +81,8 @@ void ui_on_file_picked(const(char)[] path) nothrow
     ui_wakeup();
 }
 
-// All native file dialogs go through here so scripted runs can answer them.
+/// Show a native Open (or Save if `save`) dialog, `picked` gets the path. All
+/// file dialogs go through here so scripted runs can answer them.
 void ui_file_dialog(PickFn picked, bool save, const(PickFilter)[] filters = null)
 {
     version (Screenshots)
@@ -103,8 +104,8 @@ public void ui_open_dialog()
     ui_file_dialog(&ui_on_file_picked, false);
 }
 
-/// Open `path` in a tab of the focused pane. Replaces an untouched scratch tab;
-/// on failure nothing changes (logged).
+/// Open `path` in a tab of the focused pane. Replaces an untouched scratch tab.
+/// On failure nothing changes (logged).
 ///
 /// Already-open files are shown, not reopened. `here` forces a view in the
 /// focused pane (drops). Always one document, possibly several views.
@@ -153,7 +154,7 @@ bool ui_show(Document* doc, bool here)
 
     if (v.kind == ViewKind.hex && scratchEmpty(*scratch))
     {
-        // Reuse the view; the scratch document goes only if this was its last view.
+        // Reuse the view. The scratch document goes only if this was its last view.
         // New document, so any diff is over.
         diff_unlink(v);
         ui_end_typing(scratch);
@@ -202,7 +203,7 @@ string ui_path_key(string path)
         return path;
 }
 
-/// Load `path` as a document, or null on failure (logged, status bar; nothing
+/// Load `path` as a document, or null on failure (logged, status bar, nothing
 /// else changes). Already-open files return the existing document: two
 /// documents on one file would have separate editors, undo and bookmarks, and
 /// the last save would win.
@@ -258,17 +259,17 @@ bool ui_fixed(Document* d)
     return src && (src.caps() & DocCaps.replace) == 0;
 }
 
-/// Untouched scratch buffer (no path, edits or bytes); Open replaces it.
+/// Untouched scratch buffer (no path, edits or bytes). Open replaces it.
 bool scratchEmpty(ref Document d)
 {
     return d.path.length == 0 && d.editor && d.editor.edited() == false && d.editor.size() == 0;
 }
 
 /// Save to `path` and mark saved. Writes a temp file beside it, then renames
-/// atomically; the source handle keeps the old inode, so the editor and undo
+/// atomically. The source handle keeps the old inode, so the editor and undo
 /// survive. Returns false (file untouched) on failure.
 ///
-/// Disks and devices write in place to their own path; another path gets a
+/// Disks and devices write in place to their own path. Another path gets a
 /// copy, leaving the edits pending.
 bool saveTo(ref Document d, string path)
 {
@@ -316,7 +317,7 @@ bool saveTo(ref Document d, string path)
     catch (Exception e)
     {
         try { if (exists(tmp)) remove(tmp); }
-        catch (Exception) {} // best effort; report the original error
+        catch (Exception) {} // best effort. Report the original error
         logError("save failed: %s", e.msg);
         return false;
     }
@@ -385,7 +386,7 @@ void ui_on_save_picked(const(char)[] path) nothrow
     ui_wakeup();
 }
 
-/// Toggle read-only. Enabling just blocks edits; disabling on a disk without
+/// Toggle read-only. Enabling just blocks edits. Disabling on a disk without
 /// write access reopens it writable first (nothing lost: no edits got through).
 public void ui_toggle_readonly()
 {
@@ -672,7 +673,7 @@ void ui_save_pending(string dest)
             return;
         }
 
-        // Disk copies are snapshots; the tab stays on the disk.
+        // Disk copies are snapshots. The tab stays on the disk.
         bool saved = saveTo(*d, dest);
         if (saved && ui_fixed(d) == false)
         {
@@ -798,7 +799,7 @@ public void ui_recent_clear()
     ui_status("recent files cleared");
 }
 
-/// Prompt for a disk or a typed path; for devices the native dialog doesn't
+/// Prompt for a disk or a typed path. For devices the native dialog doesn't
 /// show.
 public void ui_open_device_prompt()
 {

@@ -47,7 +47,7 @@ __gshared string[] omniRecentDetail;
 /// recent_stamp the details were made for.
 __gshared uint omniRecentFor = uint.max;
 
-/// Which question the prompt is answering; OmniMode.prompt doesn't say.
+/// Which question the prompt is answering. OmniMode.prompt doesn't say.
 enum PromptKind
 {
     markName,
@@ -62,7 +62,7 @@ enum PromptKind
 /// Ditto. Only valid while the box is in OmniMode.prompt.
 __gshared PromptKind promptKind;
 
-/// Whether the omnibar has the keyboard; main checks before routing keys.
+/// Whether the omnibar has the keyboard, main checks before routing keys.
 public bool ui_omni_active()
 {
     return omni_shown(omni);
@@ -112,7 +112,7 @@ const(OmniItem)[] ui_omni_items()
     {
     case OmniMode.switcher:
         // One row per view (one file in two panes is two places). Detail shows the
-        // pane number (what Ctrl+1..9 takes) when split, else the path; the path is
+        // pane number (what Ctrl+1..9 takes) when split, else the path. The path is
         // matched either way. Row ids index omniTabs (pane + tab).
         size_t at;
         bool split = ui_pane_count() > 1;
@@ -162,7 +162,7 @@ const(OmniItem)[] ui_omni_items()
             put(e.label, bind_keys(e.id), e.id, false, false, e.keywords);
         break;
     case OmniMode.address:
-        // Pinned readout of the offset; not filtered.
+        // Pinned readout of the offset. Not filtered.
         string label, detail;
         ui_goto_preview(label, detail);
         put(label, detail, 0, false, true);
@@ -183,7 +183,7 @@ const(OmniItem)[] ui_omni_items()
             put(flabel, fdetail, FIND_RUN, false, true);
             break;
         }
-        // Pinned: matched by prefix here; the box's fuzzy ranking would misorder them.
+        // Pinned: matched by prefix here. The box's fuzzy ranking would misorder them.
         foreach (int i; 0 .. cast(int) SEARCH_PREFIXES.length)
             if (ui_find_offers(SEARCH_PREFIXES[i].text, word))
                 put(SEARCH_PREFIXES[i].text, SEARCH_PREFIXES[i].what, i, false, true);
@@ -226,7 +226,7 @@ const(OmniItem)[] ui_omni_items()
                 put(ui_row_text(head[0 .. used]), bytes, cast(int) i);
                 continue;
             }
-            // Named marks show the name, with the address in the detail; both searchable
+            // Named marks show the name, with the address in the detail. Both searchable
             // ("@magic", "@1f40").
             char[128] detail = void;
             put(mark.name,
@@ -244,7 +244,7 @@ const(OmniItem)[] ui_omni_items()
                 "reads " ~ STRUCTURE_FORMATS, -1, false, true);
             break;
         }
-        // Role as a hidden keyword ("#checksum" finds CRC); the color already shows
+        // Role as a hidden keyword ("#checksum" finds CRC). The color already shows
         // it.
         foreach (size_t i, ref const(StructureSpan) s; spans)
         {
@@ -334,7 +334,7 @@ struct Preview
 /// Ditto.
 __gshared Preview preview;
 
-/// Move the caret along the '#' list as rows are highlighted; Enter confirms.
+/// Move the caret along the '#' list as rows are highlighted. Enter confirms.
 /// Centered below the box, since a minimal reveal would land under it.
 void ui_struct_preview(OmniMode mode)
 {
@@ -392,7 +392,7 @@ __gshared char[] rowArena;
 /// Ditto.
 __gshared size_t rowUsed;
 
-/// Copy `text` into the arena; valid until the next frame's rows.
+/// Copy `text` into the arena. Valid until the next frame's rows.
 string ui_row_text(const(char)[] text)
 {
     if (rowUsed + text.length > rowArena.length)
@@ -404,7 +404,7 @@ string ui_row_text(const(char)[] text)
 }
 
 /// Complete the highlighted row into the query ('/' prefixes, hash names):
-/// replaces the partial word, keeps the rest, box stays open. Tab always; Enter
+/// replaces the partial word, keeps the rest, box stays open. Tab always. Enter
 /// falls back to running on other rows.
 /// Returns: false if nothing to complete.
 bool ui_omni_complete(OmniMode mode, int id)
@@ -415,7 +415,7 @@ bool ui_omni_complete(OmniMode mode, int id)
         return false;
 
     // Own buffer: the tail slices the box text omni_refill overwrites. Sized for a
-    // full box plus the longest prefix (sformat throws instead of truncating);
+    // full box plus the longest prefix (sformat throws instead of truncating).
     // omni_refill trims.
     char[256] line = void;
     const(char)[] rest = omni_query(omni)[ui_find_word().length .. $];
@@ -528,7 +528,7 @@ void ui_omni_accept(OmniMode mode, int id, bool transfer = false)
         focusedView.hex.takeFocus = true;
         break;
     case OmniMode.structure:
-        // Id indexes the cached spans; no edits happened since the list was built.
+        // Id indexes the cached spans. No edits happened since the list was built.
         bool whole;
         const(StructureSpan)[] spans = structure_spans(focusedDoc.structure, STRUCT_ROWS, whole);
         if (id >= 0 && id < spans.length && spans[id].length > 0)

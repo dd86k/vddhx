@@ -140,6 +140,7 @@ private immutable ZipField[] ZIP_LOCATOR64_FIELDS = [
     ZipField(StructureRole.count, "total disks", 4),
 ];
 
+/// ZIP parser for the structure overlay.
 final class ZipStructure : IStructure
 {
     string name()
@@ -230,7 +231,7 @@ final class ZipStructure : IStructure
             {
                 if (got[i] != 'P' || got[i + 1] != 'K')
                     continue;
-                uint sig = got[i] | (got[i + 1] << 8) | (got[i + 2] << 16) | (got[i + 3] << 24);
+                uint sig = zip_u32(got, i);
                 if (sig == ZIP_LOCAL || sig == ZIP_CENTRAL || sig == ZIP_END ||
                     sig == ZIP_END64 || sig == ZIP_LOCATOR64)
                 {
@@ -350,7 +351,7 @@ final class ZipStructure : IStructure
                 if (got[i] != 'P' || got[i + 1] != 'K')
                     continue;
                 long p = at + cast(long) i;
-                uint sig = got[i] | (got[i + 1] << 8) | (got[i + 2] << 16) | (got[i + 3] << 24);
+                uint sig = zip_u32(got, i);
                 if (sig == ZIP_DESCRIPTOR && b.peekAt(p + 8, width) == p - dataAt)
                 {
                     dataLen = p - dataAt;

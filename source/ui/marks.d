@@ -91,7 +91,7 @@ public void ui_mark_name()
         return;
     }
 
-    // The run may start before the caret; key on its start.
+    // The run may start before the caret. Key on its start.
     markPrompt = MarkPrompt(&focusedDoc(), focusedDoc.marks[index].at);
     promptKind = PromptKind.markName;
     omni_prompt(omni, "name this run of bytes", focusedDoc.marks[index].name);

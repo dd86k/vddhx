@@ -18,7 +18,7 @@ import ui.host;
 
 package:
 
-/// Toggle window chrome; saved immediately like all settings.
+/// Toggle window chrome. Saved immediately like all settings.
 public void ui_toggle_minimap()
 {
     prefs.minimap = prefs.minimap == false;
@@ -189,14 +189,14 @@ Offset ui_offset(long at, bool pad = false)
     return Offset(at, focusedView.hex.offsetBase, pad);
 }
 
-/// Panel text lane hook; bound per frame in ui_pane to the document.
+/// Panel text lane hook. Bound per frame in ui_pane to the document.
 const(char)[] ui_charset_text(ubyte value, void* user)
 {
     return (cast(const(Document)*) user).charset.glyph(value);
 }
 
-/// Set the focused view's bytes per row; 0 fits the pane. Per view (splits may
-/// differ); splits inherit it.
+/// Set the focused view's bytes per row. 0 fits the pane. Per view (splits may
+/// differ). Splits inherit it.
 /// Returns: False if out of range, view unchanged.
 public bool ui_columns_set(int cols)
 {
@@ -215,7 +215,7 @@ int ui_columns()
     return focusedView.hex.autoColumns ? 0 : focusedView.hex.columns;
 }
 
-/// Width text for prompt rows. Arena-backed; see ui_columns_label for the
+/// Width text for prompt rows. Arena-backed, see ui_columns_label for the
 /// menu's copy.
 string ui_columns_name(int cols)
 {
@@ -246,7 +246,7 @@ bool ui_columns_parse(const(char)[] typed, out int cols)
     if (text.length == 0)
         return false;
 
-    // ddhx accepts both; "autoresize" is its option name.
+    // ddhx accepts both. "autoresize" is its option name.
     if (text == "auto" || text == "autoresize")
         return true; // auto is 0
 
@@ -283,8 +283,8 @@ unittest
     assert(ui_columns_parse("999999999999", cols) == false); // over int
 }
 
-/// Prompt for columns. A prompt, not a cycle, so any count can be typed;
-/// common widths are listed.
+/// Prompt for columns. A prompt, not a cycle, so any count can be typed.
+/// Common widths are listed.
 public void ui_columns_prompt()
 {
     if (ui_on_hex() == false)
@@ -296,7 +296,7 @@ public void ui_columns_prompt()
     omni_select(omni, ui_columns_index(ui_columns()));
 }
 
-/// Prompt for the text lane charset. Closed list; typing narrows it.
+/// Prompt for the text lane charset. Closed list. Typing narrows it.
 public void ui_charset_prompt()
 {
     if (ui_on_hex() == false)
@@ -324,7 +324,7 @@ public void ui_address_prompt()
 /// Suggested widths (0 = auto). Others are typed.
 immutable int[5] COLUMN_SUGGESTED = [ 8, 16, 24, 32, 0 ];
 
-/// Suggested widths plus the current one if not among them; ascending, auto
+/// Suggested widths plus the current one if not among them. Ascending, auto
 /// last. The current width needs a row since the highlight opens on it and
 /// browsing applies rows.
 /// Returns: Entries filled in `offered`.
@@ -434,7 +434,7 @@ void ui_columns_rows(scope void delegate(string, string, int, bool, bool, string
     }
     else if (query.length)
     {
-        // Everything else is filtered out; an empty list looks unresponsive.
+        // Everything else is filtered out. An empty list looks unresponsive.
         put("not a column count", "a number up to 256, or auto", -1, false, true, null);
     }
 
@@ -512,7 +512,7 @@ struct SettingPreview
 /// Ditto.
 __gshared SettingPreview settingPreview;
 
-/// Apply the highlighted row while browsing; reverted by ui_setting_restore
+/// Apply the highlighted row while browsing. Reverted by ui_setting_restore
 /// unless taken.
 void ui_setting_preview(OmniMode mode)
 {
@@ -555,7 +555,7 @@ void ui_setting_rewind()
     if (settingPreview.active == false)
         return;
 
-    // Use the captured view/document; still valid since the box has the keyboard.
+    // Use the captured view/document. Still valid since the box has the keyboard.
     settingPreview.view.hex.columns = settingPreview.columns;
     settingPreview.view.hex.autoColumns = settingPreview.autoColumns;
     settingPreview.doc.charset = settingPreview.charset;
@@ -575,7 +575,7 @@ void ui_setting_drop()
     settingPreview = SettingPreview.init;
 }
 
-/// Apply the columns prompt answer; `id` is the width.
+/// Apply the columns prompt answer. `id` is the width.
 void ui_columns_commit(int id)
 {
     if (id < 0) // the invalid-input row

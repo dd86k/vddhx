@@ -26,8 +26,8 @@ ubyte[] hexRead(long pos, ubyte[] buf, void* user)
 /// Panel color hook: class color, dimmed or highlighted in a diff. `user` is
 /// the View (hex.colorUser): the diff belongs to the drawn view.
 ///
-/// Marks override the diff color (white text); the diff still shows via the
-/// wash. Only the reporting side is diff-colored; see Diff.
+/// Marks override the diff color (white text). The diff still shows via the
+/// wash. Only the reporting side is diff-colored, see Diff.
 Color hexColor(size_t offset, ubyte value, void* user)
 {
     View* v = cast(View*) user;
@@ -54,7 +54,7 @@ Color hexColor(size_t offset, ubyte value, void* user)
 
 /// Byte role: structure field role, else the classifier's. Shared by grid
 /// colors and breadcrumbs so they agree. `shade` is set on alternating
-/// same-role fields; classifier bytes are never shaded.
+/// same-role fields. Classifier bytes are never shaded.
 StructureRole byteRole(View* v, size_t offset, ubyte value, out bool shade)
 {
     // Containers (`none`) fall through to the classifier.
@@ -207,7 +207,7 @@ bool viewByte(View* v, size_t at, out ubyte value)
     return true;
 }
 
-/// Structure byte source for `d`; read failures become short reads (runs in a
+/// Structure byte source for `d`. Read failures become short reads (runs in a
 /// frame).
 StructureReadFn documentReader(Document* d)
 {
@@ -384,7 +384,7 @@ void ui_end_typing(Document* d)
 }
 
 /// Panel history hooks: undo/redo and return the change position for the
-/// caret. Updates `user`'s view size; other views update in ui_frame.
+/// caret. Updates `user`'s view size. Other views update in ui_frame.
 long hexUndo(void* user)
 {
     View* v = cast(View*) user;
@@ -449,12 +449,12 @@ public void ui_view_prepare(View* v)
     v.hex.colors = theme_hex();
     v.hex.colorStamp = theme_stamp();
 
-    // Charset is per document; rebind each frame so moved tabs follow.
+    // Charset is per document. Rebind each frame so moved tabs follow.
     v.hex.textFn    = &ui_charset_text;
     v.hex.textUser  = cast(void*) v.doc;
     v.hex.textLabel = v.doc.charset.id;
 
-    // Other views of a busy document stay readable; only the waiting view is
+    // Other views of a busy document stay readable. Only the waiting view is
     // locked (its caret is about to move).
     v.hex.readOnly = ui_busy(v.doc) || v.doc.restricted;
     v.hex.locked   = ui_locked(v);

@@ -45,7 +45,7 @@ void icon_apply(Host window)
     window.icon(icon);
 }
 
-/// Executable's directory (where assets/ ships); "." if unknown.
+/// Executable's directory (where assets/ ships). "." if unknown.
 string exeDir()
 {
     try return thisExePath().dirName;

@@ -18,7 +18,7 @@ import ui;
 package:
 
 /// The find box's parsed pattern, the part before `--` when replacing. Cached
-/// across frames since the parser allocates; reparsed only when the text
+/// across frames since the parser allocates. Reparsed only when the text
 /// changes.
 bool ui_find_needle(out Needle needle)
 {
@@ -51,7 +51,7 @@ bool ui_find_replacing()
 }
 
 /// Row id for "run the search" (readout and notices). Other '/' ids index
-/// SEARCH_PREFIXES; must not overlap.
+/// SEARCH_PREFIXES. Must not overlap.
 enum int FIND_RUN = -1;
 
 /// First query token, which must carry the prefix.
@@ -77,13 +77,13 @@ bool ui_find_offers(const(char)[] text, const(char)[] word)
 }
 
 /// '/' readout: the pattern's bytes.
-/// Returns: false if no pattern yet; `label`/`detail` then hold the notice.
+/// Returns: false if no pattern yet. `label`/`detail` then hold the notice.
 bool ui_find_preview(out string label, out string detail)
 {
     Needle needle;
     if (ui_find_needle(needle) == false)
     {
-        // Name the prefix being typed; ddhx's parser doesn't say where it failed.
+        // Name the prefix being typed. ddhx's parser doesn't say where it failed.
         immutable(SearchPrefix)* pfx = search_prefix_of(ui_find_word());
         label  = "not a pattern yet";
         detail = pfx ? pfx.what : "a pattern opens with what it is";
@@ -125,7 +125,7 @@ bool ui_find_preview(out string label, out string detail)
         at += text.length;
     }
 
-    // With runs the count is a minimum; say so.
+    // With runs the count is a minimum. Say so.
     size_t least = search_least(needle);
     char[64] count = void;
     label  = ui_row_text(buf[0 .. at]);
@@ -474,7 +474,7 @@ public void ui_find_repeat(bool backward)
 /// element stays selected so it repeats (ddhx drops it).
 ///
 /// `select` (Shift) keeps the anchor and selects the crossed bytes. It compares
-/// byte-wise from the first unselected byte; comparing from where the last
+/// byte-wise from the first unselected byte. Comparing from where the last
 /// press stopped would stall on its own run.
 public void ui_skip_element(bool backward, bool select = false)
 {
@@ -510,7 +510,7 @@ public void ui_skip_element(bool backward, bool select = false)
             return;
         }
     }
-    // Nothing after the append slot; backward still works.
+    // Nothing after the append slot. Backward still works.
     if (from >= total && backward == false)
         return;
 

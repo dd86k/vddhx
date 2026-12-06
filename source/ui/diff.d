@@ -15,7 +15,7 @@ package:
 /// Two views compared byte for byte, offset-aligned.
 ///
 /// Pairs views, not documents, so one file can be compared against two others.
-/// A view is in at most one Diff. `base` keeps its normal colors; only
+/// A view is in at most one Diff. `base` keeps its normal colors. Only
 /// `against` is tinted and reads the peer's bytes.
 ///
 /// NOTE: Strictly offset-aligned (byte n vs n), wrong after an insertion.
@@ -23,10 +23,10 @@ package:
 /// row = offset / columns everywhere else. A separate feature.
 struct Diff
 {
-    /// View the diff was started from; normal colors.
+    /// View the diff was started from. Normal colors.
     View* base;
 
-    /// View opened against it; carries the coloring. Never `base`.
+    /// View opened against it. Carries the coloring. Never `base`.
     View* against;
 }
 
@@ -81,7 +81,7 @@ void diff_link(View* a, View* b)
     a.diff = d;
     b.diff = d;
 
-    // Sync scroll now so they open aligned; caches fill on next draw.
+    // Sync scroll now so they open aligned. Caches fill on next draw.
     hex_set_top_offset(b.hex, hex_top_offset(a.hex));
     a.topSeen  = hex_top_offset(a.hex);
     b.topSeen  = a.topSeen;
@@ -132,7 +132,7 @@ bool diff_peer_byte(View* v, size_t offset, out ubyte value)
     return true;
 }
 
-/// Peer read block; a screen is a few thousand bytes at most.
+/// Peer read block. A screen is a few thousand bytes at most.
 enum size_t DIFF_BLOCK = 8 * 1024;
 
 /// Open dialog for "Compare With...".
@@ -150,7 +150,7 @@ public void ui_compare_dialog()
 /// and a future two-file command line.
 public void ui_compare_with(string path)
 {
-    // The source tab may be gone (non-modal dialog); fall back to the front tab.
+    // The source tab may be gone (non-modal dialog). Fall back to the front tab.
     View* left = compareFrom;
     compareFrom = null;
     if (left is null || ui_view_pane(left) is null)
@@ -221,7 +221,7 @@ public void ui_diff_step(bool backward)
 }
 
 /// Keep both sides of each diff at the same offset. The leader is whichever
-/// moved since last draw (compared to topSeen; scrolling has no hook).
+/// moved since last draw (compared to topSeen, scrolling has no hook).
 ///
 /// Only front tabs are read (background views didn't move), but background
 /// peers are written so they're aligned when shown. Called after all panes

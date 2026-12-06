@@ -4,7 +4,7 @@
 /// Parsing is incremental: the cache only drives a parser up to the offset
 /// asked for. Spans nest but never straddle, so they're a sorted array with
 /// parent links (binary search, walk up for ancestors). Parsers must register
-/// in ascending order; seeking backwards is unsupported.
+/// in ascending order. Seeking backwards is unsupported.
 ///
 /// An edit reparses from the start of the outermost span covering it, so a
 /// parser registering one span over the whole document reparses everything on
@@ -101,7 +101,7 @@ unittest
     assert(structure_classify(0xff, ebcdic) == StructureRole.control);    // U+009F
     assert(structure_classify(0xca, ebcdic) == StructureRole.unmapped);
 
-    // CP437 covers all 256, nothing unmapped; C0 is still control despite glyphs.
+    // CP437 covers all 256, nothing unmapped. C0 is still control despite glyphs.
     immutable(Charset)* cp437 = findCharset("cp437");
     assert(structure_classify(0x80, cp437) == StructureRole.printable); // 'Ç'
     assert(structure_classify(0x01, cp437) == StructureRole.control);   // draws '☺'
@@ -123,7 +123,7 @@ unittest
         {
             ubyte value = cast(ubyte) i;
             StructureRole role = structure_classify(value, set);
-            assert(role != StructureRole.none); // never none; see StructureRole.none
+            assert(role != StructureRole.none); // never none, see StructureRole.none
             if (role == StructureRole.printable)
                 assert(set.printable(value));
             else if (role == StructureRole.unmapped)
@@ -151,11 +151,11 @@ struct StructureSpan
     bool shade;
 }
 
-/// Read into `buf` from `at`; returns the bytes read (short at end of document).
+/// Read into `buf` from `at`. Returns the bytes read (short at end of document).
 alias StructureReadFn = ubyte[] delegate(long at, ubyte[] buf);
 
-/// Document parser. The cache calls `parse` repeatedly with increasing targets;
-/// the builder keeps the resume position between calls.
+/// Document parser. The cache calls `parse` repeatedly with increasing targets.
+/// The builder keeps the resume position between calls.
 ///
 /// A span may depend on bytes before it and up to STRUCTURE_LOOKAHEAD bytes
 /// past its end, no further, so an edit only reparses spans near it.
@@ -168,7 +168,7 @@ interface IStructure
     /// Returns: false when done.
     bool parse(ref StructureBuilder b, long until);
 
-    /// Reset parser state after an edit; parsing resumes from an earlier offset.
+    /// Reset parser state after an edit. Parsing resumes from an earlier offset.
     /// The cursor is reset by the cache. Caches (e.g. interning) may be kept.
     void forget();
 }
@@ -177,14 +177,14 @@ interface IStructure
 /// that follows it). See structure_invalidate.
 enum STRUCTURE_LOOKAHEAD = 8;
 
-/// Max nesting depth; deeper open() calls are dropped.
+/// Max nesting depth. Deeper open() calls are dropped.
 private enum STRUCTURE_MAX_DEPTH = 8;
 
 /// Parser output: a cursor, the reader, and the spans.
 /// `at` is the only state kept between parse calls.
 struct StructureBuilder
 {
-    /// Next field position. field()/open() advance it; parsers may seek forward.
+    /// Next field position. field()/open() advance it. Parsers may seek forward.
     long at;
     /// Document size in bytes, updated by structure_resize() after edits.
     long size;
@@ -282,7 +282,7 @@ struct StructureBuilder
             reached(at);
     }
 
-    /// Open a container at the cursor; the cursor doesn't move. `length` -1: close()
+    /// Open a container at the cursor. The cursor doesn't move. `length` -1: close()
     /// measures it.
     ///
     /// No role: color belongs to the leaves. A role per record would color the
@@ -301,7 +301,7 @@ struct StructureBuilder
         stack[depth++] = cast(int) index;
     }
 
-    /// Close the innermost container; measures it if open() was given -1.
+    /// Close the innermost container. Measures it if open() was given -1.
     void close()
     {
         if (dropped)
@@ -346,6 +346,7 @@ struct StructureBuilder
     StructureRole lastRole;
     bool lastShade;
 
+    /// Add a span at the cursor under the open record, its index.
     size_t emit(StructureRole role, string name, long length, bool shade = false)
     {
         int parent = depth > 0 ? stack[depth - 1] : -1;
@@ -353,7 +354,7 @@ struct StructureBuilder
         assert(parent < 0 || length < 0 || (*spans)[parent].length < 0 ||
             at + length <= (*spans)[parent].at + (*spans)[parent].length, "span past its container");
         (*spans) ~= StructureSpan(at, length, role, name, depth, parent, shade);
-        return spans.length > 0 ? spans.length - 1 : 0; // @suppress(dscanner.suspicious.length_subtraction)
+        return spans.length - 1; // @suppress(dscanner.suspicious.length_subtraction)
     }
 }
 
@@ -400,7 +401,7 @@ unittest
 /// A structure bound to a document, with its spans parsed so far.
 struct StructureCache
 {
-    private: // fields only; struct used in ui
+    private: // fields only. Struct used in ui
 
     IStructure impl;
     StructureSpan[] spans;
@@ -468,7 +469,7 @@ bool structure_level(ref StructureCache c, long at, int level, out StructureSpan
 }
 
 /// Role at `at`, innermost span wins.
-/// Returns: StructureRole.none if uncovered; classify the byte instead.
+/// Returns: StructureRole.none if uncovered. Classify the byte instead.
 StructureRole structure_role(ref StructureCache c, long at)
 {
     StructureSpan span;
@@ -544,7 +545,7 @@ void structure_resize(ref StructureCache c, long size)
 /// Index of the innermost span holding `at`, or -1.
 ///
 /// Sorted by start, children after parents: the last span starting at or
-/// before `at` is the candidate; if it ends too early, the answer is one of its
+/// before `at` is the candidate. If it ends too early, the answer is one of its
 /// ancestors.
 private ptrdiff_t structure_index(ref StructureCache c, long at)
 {
@@ -580,6 +581,7 @@ private ptrdiff_t structure_index(ref StructureCache c, long at)
     return i;
 }
 
+/// Whether span `s` covers offset `at`.
 private bool structure_holds(ref const(StructureSpan) s, long at)
 {
     return at >= s.at && at < s.at + s.length;
@@ -941,7 +943,7 @@ unittest
     assert(spans[6].shade);
     assert(spans[1].shade == false);          // container excluded
 
-    // Containers don't break the run; gaps do.
+    // Containers don't break the run. Gaps do.
     spans = null;
     b = StructureBuilder.init;
     b.spans = &spans;

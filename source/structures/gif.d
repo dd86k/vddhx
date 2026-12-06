@@ -18,6 +18,7 @@ private long gif_table_size(ulong packed)
     return 3L << ((packed & 7) + 1);
 }
 
+/// GIF parser for the structure overlay.
 final class GifStructure : IStructure
 {
     string name()

@@ -69,6 +69,7 @@ private immutable BmpField[] BMP_CORE = [
     BmpField(StructureRole.scalar, "bit count", 2),
 ];
 
+/// BMP parser for the structure overlay.
 final class BmpStructure : IStructure
 {
     string name()

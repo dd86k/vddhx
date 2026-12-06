@@ -158,7 +158,7 @@ public bool address_number(const(char)[] text, out long value) pure nothrow @saf
     text = strip(text);
 
     int radix = 10;
-    // Prefixes need a digit after; "07" is 7 in either base.
+    // Prefixes need a digit after. "07" is 7 in either base.
     // And no, std.conv.parse does not do any prefix detection.
     if (text.length > 2 && text[0] == '0' && (text[1] == 'x' || text[1] == 'X'))
     {

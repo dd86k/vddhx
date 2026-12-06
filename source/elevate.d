@@ -1,8 +1,8 @@
 /// Privileged opens: an elevated copy of vddhx opens the target and hands the
 /// handle back, so the editor never runs privileged.
 ///
-/// Posix: pkexec; the fd comes back over a socketpair on stdin/stdout (the only
-/// fds pkexec keeps). Windows: UAC; the helper duplicates the handle into this
+/// Posix: pkexec. The fd comes back over a socketpair on stdin/stdout (the only
+/// fds pkexec keeps). Windows: UAC. The helper duplicates the handle into this
 /// process and exits with its value.
 module elevate;
 
@@ -13,7 +13,7 @@ import std.file : thisExePath;
 import ddhx.document : INVALID_OSHANDLE, OSHANDLE;
 import os.error : OSException;
 
-/// Argument for the elevated copy; main passes the rest to elevate_helper
+/// Argument for the elevated copy, main passes the rest to elevate_helper
 /// before SDL init.
 enum string ELEVATE_ARG = "--elevated-open";
 
@@ -26,7 +26,7 @@ struct Elevated
     bool write;
     /// Replaces the handle of the open document at `path` (Reload).
     bool reload;
-    /// INVALID_OSHANDLE on failure; owned by the poller.
+    /// INVALID_OSHANDLE on failure. Owned by the poller.
     OSHANDLE handle = INVALID_OSHANDLE;
     /// Failure reason for the status bar.
     string error;
@@ -51,7 +51,7 @@ bool elevate_denied(Exception e)
 }
 
 /// Request `path` opened by an elevated copy. Runs on its own thread since the
-/// OS prompt can wait indefinitely; `wake` is called once elevate_poll has an
+/// OS prompt can wait indefinitely. `wake` is called once elevate_poll has an
 /// answer. `reload` is passed back in the answer.
 /// Returns: false if a request is already pending.
 bool elevate_request(string path, bool write, bool reload, void function() nothrow wake)
@@ -85,11 +85,6 @@ bool elevate_poll(out Elevated answer)
 
 private __gshared Elevated pending;
 private shared bool running, finished;
-
-private string selfPath()
-{
-    return thisExePath();
-}
 
 /// Windows helper exit code bit marking a Win32 error in the low 16 bits.
 private enum uint FAILED = 0x8000_0000;
@@ -149,6 +144,7 @@ version (Posix)
         return send(fd < 0 ? errno : 0, fd);
     }
 
+    /// Send `status` and `fd` (if valid) down stdout, 0 on success.
     private int send(int status, int fd)
     {
         iovec iov = iovec(&status, status.sizeof);
@@ -170,6 +166,7 @@ version (Posix)
         return sendmsg(1, &msg, 0) < 0 ? 1 : 0;
     }
 
+    /// Run the helper under pkexec and fill `job` with its fd or error.
     private void elevate_run(ref Elevated job)
     {
         import core.stdc.string : strerror;
@@ -186,7 +183,7 @@ version (Posix)
         {
             File chan;
             chan.fdopen(sv[1], "r+b"); // owns sv[1] now, the child's end
-            pid = spawnProcess(["pkexec", selfPath(), ELEVATE_ARG, job.path, job.write ? "rw" : "r"],
+            pid = spawnProcess(["pkexec", thisExePath(), ELEVATE_ARG, job.path, job.write ? "rw" : "r"],
                 chan, chan, stderr, null, Config.none);
         }
 
@@ -265,6 +262,7 @@ version (Windows)
         return cast(int) dup;
     }
 
+    /// Run the helper through UAC and fill `job` with its handle or error.
     private void elevate_run(ref Elevated job)
     {
         import std.format : format;
@@ -278,7 +276,7 @@ version (Windows)
         sei.cbSize = sei.sizeof;
         sei.fMask = SEE_MASK_NOCLOSEPROCESS;
         sei.lpVerb = "runas"w.ptr;
-        sei.lpFile = selfPath().toUTF16z;
+        sei.lpFile = thisExePath().toUTF16z;
         sei.lpParameters = params.toUTF16z;
         sei.nShow = SW_HIDE;
         if (ShellExecuteExW(&sei) == FALSE)

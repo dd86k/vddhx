@@ -45,7 +45,7 @@ uint hex_radix(HexBase base)
     }
 }
 
-/// Glyph color for the byte at `offset`. `value` saves a buffer read;
+/// Glyph color for the byte at `offset`. `value` saves a buffer read.
 /// `user` is HexView.colorUser.
 alias HexColorFn = Color function(size_t offset, ubyte value, void* user);
 
@@ -81,7 +81,7 @@ struct HexSpan
 ///
 /// Counted from the top so all bytes of a record share a border regardless of
 /// depth. Returns an extent, not a color: adjacent same-kind fields are still
-/// separate boxes; cells join only when their spans start at the same place.
+/// separate boxes. Cells join only when their spans start at the same place.
 /// Offset-only, so rows above and below can be queried to merge multi-row
 /// spans.
 alias HexSpanFn = bool function(long pos, int level, ref HexSpan span, void* user);
@@ -101,7 +101,7 @@ alias HexInsertFn = void function(long pos, ubyte value, void* user);
 /// Remove `len` bytes at `pos`.
 alias HexRemoveFn = void function(long pos, long len, void* user);
 
-/// Step edit history; returns the touched offset (undo: region start, redo: its
+/// Step edit history. Returns the touched offset (undo: region start, redo: its
 /// end) for the caret, or -1 if nothing left.
 alias HexUndoFn = long function(void* user);
 /// Ditto.
@@ -151,7 +151,7 @@ struct HexColors
 /// Max row width, drawn or auto-fitted.
 enum int HEX_COLUMNS_MAX = 256;
 
-/// Panel state and config. Persist across frames; data and options may change
+/// Panel state and config. Persist across frames. Data and options may change
 /// per frame.
 struct HexView
 {
@@ -164,18 +164,18 @@ struct HexView
     bool autoColumns;
     /// Address of the first byte, for showing file offsets of a slice.
     long baseAddress;
-    /// Minimum offset digits; widened as needed.
+    /// Minimum offset digits. Widened as needed.
     int offsetDigits = 8;
     /// Base of the offset column and lane headers. Bytes stay hex.
     HexBase offsetBase;
-    /// Minimap ribbon; false shows a plain scrollbar instead. Read per frame.
+    /// Minimap ribbon. False shows a plain scrollbar instead. Read per frame.
     bool minimap = true;
 
     /// Caret, the moving end of the selection.
     size_t cursor;
     /// Fixed end. Selection is [anchor, cursor].
     size_t anchor;
-    /// Caret exists; set on the first click or key.
+    /// Caret exists. Set on the first click or key.
     bool active;
 
     /// Take keyboard focus on the next draw (after opening a file or switching
@@ -199,7 +199,7 @@ struct HexView
 
     /// Optional per-byte background wash, drawn under the glyphs. See HexBackFn.
     HexBackFn backFn;
-    /// Minimap form of backFn; null leaves the ribbon class-colored.
+    /// Minimap form of backFn. Null leaves the ribbon class-colored.
     HexBackSpanFn backSpanFn;
     /// Opaque pointer forwarded to both background hooks.
     void* backUser;
@@ -215,7 +215,7 @@ struct HexView
     HexSpanFn spanFn;
     /// Opaque pointer forwarded to spanFn.
     void* spanUser;
-    /// Bordered nesting levels from the outermost; 0 for none. More than 1 just
+    /// Bordered nesting levels from the outermost. 0 for none. More than 1 just
     /// makes a grid of the grid.
     int spanDepth = 1;
 
@@ -223,14 +223,14 @@ struct HexView
     HexReadFn readFn;
     /// Opaque pointer forwarded to readFn.
     void* readUser;
-    /// Owner's edit counter; the cached window is reread when it or the scroll
+    /// Owner's edit counter. The cached window is reread when it or the scroll
     /// changes. Null: reread every frame.
     const(uint)* revision;
     /// Document size, with readFn. Updated by the panel's own edits so it's
     /// consistent within the frame.
     long dataSize;
 
-    /// Write hooks; all three make the panel editable (hex digits, Backspace/
+    /// Write hooks. All three make the panel editable (hex digits, Backspace/
     /// Delete, Insert toggles mode). Addressed by document offset, so editing
     /// requires readFn.
     HexReplaceFn replaceFn;
@@ -251,7 +251,7 @@ struct HexView
     /// writeUser.
     HexGroupFn groupFn;
 
-    /// Insert splices bytes in; overwrite (default) edits in place.
+    /// Insert splices bytes in. Overwrite (default) edits in place.
     bool insertMode;
 
     /// Refuse edits. The caret can still move.
@@ -269,7 +269,7 @@ struct HexView
     // Horizontal scroll of the byte lanes, in glyphs so the edge never splits
     // one. The offset column stays pinned.
     int leftCol;
-    // Rows that fit, measured per frame; for hex_set_caret scrolling between
+    // Rows that fit, measured per frame. For hex_set_caret scrolling between
     // frames.
     int visRows = 1;
     // Row area top and row height, for callers measuring overlap in pixels.
@@ -281,7 +281,7 @@ struct HexView
     // Last grid width minus scrollbar, for auto columns. 0 until measured.
     int bodyW;
 
-    // Next hex digit is the low nibble; reset on caret moves. editByte holds the
+    // Next hex digit is the low nibble. Reset on caret moves. editByte holds the
     // high nibble's result.
     bool editLow;
     ubyte editByte;
@@ -319,7 +319,7 @@ struct HexView
 
 /// Copy a panel for a split view: caret, selection, scroll, columns and mode
 /// carry over. Per-frame scratch buffers are dropped (sharing them would mix
-/// the panels' reads). Hooks keep the source's user pointers; repoint them
+/// the panels' reads). Hooks keep the source's user pointers. Repoint them
 /// before drawing.
 HexView hex_split(ref HexView src)
 {
@@ -365,13 +365,13 @@ unittest
     assert(b.insertMode);
     assert(b.topRow == 9);
 
-    // Scratch isn't shared...
+    // Scratch isn't shared.
     assert(b.windowBuf is null);
     assert(b.windowLen == 0);
     assert(b.mapCells is null);
     assert(b.mapForCells == 0);
 
-    // ...and the source keeps its own.
+    // And the source keeps its own.
     assert(a.windowBuf.length == 64);
     assert(a.mapCells.length == 8);
 }
@@ -407,7 +407,7 @@ void hex_reset_scroll(ref HexView v)
     v.leftCol = 0;
 }
 
-/// Offset of the first visible byte. For syncing panels (diff); offsets, since
+/// Offset of the first visible byte. For syncing panels (diff). Offsets, since
 /// panels may differ in columns.
 long hex_top_offset(ref const(HexView) v)
 {
@@ -416,7 +416,7 @@ long hex_top_offset(ref const(HexView) v)
 }
 
 /// Scroll so the row holding `offset` is on top (rounded down to the row).
-/// Unclamped; the next frame clamps it.
+/// Unclamped. The next frame clamps it.
 void hex_set_top_offset(ref HexView v, long offset)
 {
     int cols = v.columns > 0 ? v.columns : 16;
@@ -475,6 +475,7 @@ size_t hex_sel_low(ref const(HexView) v)
     return v.cursor < v.anchor ? v.cursor : v.anchor;
 }
 
+/// Highest selected index (== lowest for a bare caret).
 size_t hex_sel_high(ref const(HexView) v)
 {
     return v.cursor > v.anchor ? v.cursor : v.anchor;
@@ -744,6 +745,7 @@ unittest
     assert(hex_fit_columns(int.max, 1, 8) == HEX_COLUMNS_MAX);
 }
 
+/// Layout of `cols` bytes per row after `offsetDigits` offset digits (8 if 0).
 HexLayout hex_layout(int offsetDigits, int cols, int charW)
 {
     if (offsetDigits <= 0) offsetDigits = 8;
@@ -779,6 +781,7 @@ unittest
     assert(hex_layout(0, 16, 1).offsetDigits == 8);
 }
 
+/// Digits for every supported base, lowercase.
 immutable char[16] HEX_DIGITS = "0123456789abcdef";
 
 /// `digits` chars of `value` in `base` into buf, most significant first.
@@ -933,12 +936,14 @@ long hex_edge_scroll(ref HexView v, int past, int rowH)
     return past < 0 ? -n : n;
 }
 
+/// Stop edge scrolling, see hex_edge_scroll.
 void hex_edge_stop(ref HexView v)
 {
     v.edgeAt = MonoTime.init;
     v.edgeRows = 0;
 }
 
+/// Byte index of cell `i` on `row`, or -1 past either end.
 long hex_index(long row, int cols, int i, size_t total)
 {
     if (row < 0)
@@ -1227,7 +1232,7 @@ unittest
     assert(editor.undo() < 0);
 }
 
-/// Scroll the caret into view after a keyboard move; the grid re-clamps.
+/// Scroll the caret into view after a keyboard move. The grid re-clamps.
 /// Horizontally reveals the hex pair right of the pinned offset column,
 /// scrolling fully left if it fits there.
 void hex_reveal(ref HexView v, size_t cursor, int cols, int visibleRows)
@@ -1694,7 +1699,7 @@ unittest
 
 unittest
 {
-    // Reader thread over a slice; `user` points at it. Slow, so release lands
+    // Reader thread over a slice. `user` points at it. Slow, so release lands
     // mid-way.
     static ubyte[] readMem(long pos, ubyte[] buf, void* user)
     {
@@ -1758,7 +1763,7 @@ unittest
     hex_map_release(v.readUser);
 }
 
-/// Read up to buf.length bytes at `pos`; returns what's available.
+/// Read up to buf.length bytes at `pos`. Returns what's available.
 ubyte[] hex_probe(ref HexView v, long pos, ubyte[] buf)
 {
     if (v.readFn)
@@ -1774,10 +1779,10 @@ ubyte[] hex_probe(ref HexView v, long pos, ubyte[] buf)
 }
 
 /// Color votes over one or more samples, via the panel's scheme so ribbon and
-/// grid match. Class only; washes are added by hex_map_wash.
+/// grid match. Class only. Washes are added by hex_map_wash.
 struct HexVotes
 {
-    // Few colors from hex_classify; extras past the cap don't vote.
+    // Few colors from hex_classify. Extras past the cap don't vote.
     Color[8] pal;
     int[8] hits;
     int n;
@@ -1824,6 +1829,7 @@ Color hex_dominant(ref const(HexView) v, const(ubyte)[] chunk, long baseOff)
     return votes.best();
 }
 
+/// Whether colors `a` and `b` are the same, alpha included.
 bool hex_coleq(Color a, Color b)
 {
     return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
@@ -1837,7 +1843,7 @@ unittest
     assert(hex_coleq(a, Color(1, 2, 3, 5)) == false); // alpha counts
 }
 
-/// Text lane characters for a byte; `scratch` holds single-char results.
+/// Text lane characters for a byte. `scratch` holds single-char results.
 const(char)[] hex_text(ref const(HexView) v, ubyte b, char[] scratch)
 {
     if (v.textFn)
@@ -1885,7 +1891,7 @@ int hex_caret_nib(ref const(HexView) v)
     return v.editLow ? 1 : 0;
 }
 
-/// Whether two cells are in the same span (same start; see HexSpanFn).
+/// Whether two cells are in the same span (same start, see HexSpanFn).
 bool hex_span_joins(bool hasA, ref const(HexSpan) a, bool hasB, ref const(HexSpan) b)
 {
     return hasA && hasB && a.start == b.start;
