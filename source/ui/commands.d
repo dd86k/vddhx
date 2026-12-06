@@ -36,6 +36,7 @@ enum string OPEN_DEVICE_LABEL = DISKS_LISTED ? "Open Disk..." : "Open Path...";
 public enum
 {
     CMD_NEW_TAB, CMD_OPEN, CMD_OPEN_DEVICE, CMD_RECENT_CLEAR,
+    CMD_PROJECT_OPEN, CMD_PROJECT_SAVE, CMD_PROJECT_SAVE_AS,
     CMD_COMPARE, CMD_COMPARE_STOP, CMD_DIFF_NEXT, CMD_DIFF_PREV, CMD_DIFF_CARET,
     CMD_SAVE, CMD_SAVE_AS,
     CMD_CLOSE_TAB, CMD_CLOSE_OTHERS, CMD_READONLY, CMD_REFRESH, CMD_RELOAD,
@@ -69,6 +70,9 @@ public immutable Entry[] COMMANDS = [
     Entry(OPEN_DEVICE_LABEL,        "", CMD_OPEN_DEVICE,   "disk drive device volume partition physical raw block "
         ~ "path type"),
     Entry("Clear Recent Files",     "", CMD_RECENT_CLEAR,  "history forget recently opened files mru"),
+    Entry("Open Project...",        "", CMD_PROJECT_OPEN,  "workspace session load restore vddhxproj"),
+    Entry("Save Project",           "", CMD_PROJECT_SAVE,  "workspace session store write vddhxproj"),
+    Entry("Save Project As...",     "", CMD_PROJECT_SAVE_AS, "workspace session store write export vddhxproj"),
     Entry("Compare With...",        "", CMD_COMPARE,       "diff difference against versus changes"),
     Entry("Stop Comparing",         "", CMD_COMPARE_STOP,  "undiff end diff close comparison"),
     Entry("Next Difference",        "", CMD_DIFF_NEXT,     "diff compare change hunk forward"),
@@ -177,10 +181,11 @@ public immutable MenuDef[] MENUS = [
         MenuRow(OPEN_DEVICE_LABEL, CMD_OPEN_DEVICE),
         MenuRow("Open Recent", MENU_RECENT),
         MenuRow(),
+        MenuRow("Open Project...", CMD_PROJECT_OPEN),
+        MenuRow("Save Project", CMD_PROJECT_SAVE),
+        MenuRow("Save Project As...", CMD_PROJECT_SAVE_AS),
+        MenuRow(),
         MenuRow("Compare With...", CMD_COMPARE),
-        MenuRow("Stop Comparing", CMD_COMPARE_STOP),
-        MenuRow("Next Difference", CMD_DIFF_NEXT),
-        MenuRow("Previous Difference", CMD_DIFF_PREV),
         MenuRow("Sync Caret", CMD_DIFF_CARET),
         MenuRow(),
         MenuRow("Save", CMD_SAVE),
@@ -341,6 +346,8 @@ public void ui_pump()
         case Pick.compare:   ui_compare_with(picked); break;
         case Pick.marksLoad: ui_marks_load(picked); break;
         case Pick.marksSave: ui_marks_save(picked); break;
+        case Pick.projectOpen: ui_project_open(picked); break;
+        case Pick.projectSave: ui_project_write(picked); break;
         case Pick.replaceFile: ui_file_write(picked, false); break;
         case Pick.insertFile:  ui_file_write(picked, true); break;
         case Pick.font:      prefs.font = picked;     ui_fonts(true); break;
@@ -368,6 +375,9 @@ public void ui_omni_run(int id)
     case CMD_NEW_TAB:   ui_new_tab();          break;
     case CMD_OPEN:      ui_open_dialog();      break;
     case CMD_RECENT_CLEAR: ui_recent_clear(); break;
+    case CMD_PROJECT_OPEN:    ui_project_open_dialog();    break;
+    case CMD_PROJECT_SAVE:    ui_project_save();           break;
+    case CMD_PROJECT_SAVE_AS: ui_project_save_as();        break;
     case CMD_READONLY:  ui_toggle_readonly();  break;
     case CMD_REFRESH:   ui_refresh();          break;
     case CMD_RELOAD:    ui_reload();           break;

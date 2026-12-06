@@ -15,5 +15,6 @@ public import
     ui.navigate,
     ui.omni,
     ui.panel,
+    ui.projects,
     ui.view,
     ui.writes;

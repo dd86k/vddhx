@@ -8,6 +8,7 @@ version (Screenshots):
 
 import core.thread : Thread;
 import core.time : msecs;
+import std.algorithm.searching : canFind;
 import std.file : exists, mkdirRecurse, read, remove, tempDir, write;
 import std.format : format;
 import std.path : buildPath;
@@ -65,6 +66,7 @@ int keys_run(Host h)
     keys_refresh(files);
     keys_reload(files);
     keys_diff(files);
+    keys_project(files);
     uiPickAuto = null;
 
     keys_quit();
@@ -448,10 +450,10 @@ void keys_quit()
 /// `start`: noise. `nav`: zeros with needles at NEEDLE_A and NEEDLE_B. `drop`,
 /// `edit`: copies. `diff`: `nav` changed at DIFF_A and DIFF_B, plus a tail.
 /// `saved`, `fresh`, `marks`: don't exist yet. `piece`: PIECE. `empty`: no
-/// bytes.
+/// bytes. `project`: two panes over `nav` and `diff`, plus a missing file.
 struct Files
 {
-    string start, nav, drop, edit, saved, fresh, marks, diff, piece, empty;
+    string start, nav, drop, edit, saved, fresh, marks, diff, piece, empty, project;
 }
 
 enum size_t NAV_SIZE = 0x1000; /// Size of `nav` and `start`.
@@ -489,6 +491,7 @@ Files keys_files()
     f.diff  = buildPath(dir, "diff.bin");
     f.piece = buildPath(dir, "piece.bin");
     f.empty = buildPath(dir, "empty.bin");
+    f.project = buildPath(dir, "test.vddhxproj");
     write(f.start, noise);
     write(f.nav, bytes);
     write(f.drop, bytes);
@@ -500,6 +503,9 @@ Files keys_files()
     write(f.diff, other);
     write(f.piece, PIECE);
     write(f.empty, null);
+    write(f.project, "version 1\ndocument nav.bin\n  mark 0x10 4 head\n  view 1\n    caret 0x123\n" ~
+        "document diff.bin\n  view 2\n    caret 0x40\ndocument gone.bin\n  view 3\n" ~
+        "layout\n  split right 1 1\n    tabs 1\n    tabs 2 3\nfocus 2\n");
     foreach (string gone; [ f.saved, f.fresh, f.marks ])
         if (exists(gone))
             remove(gone);
@@ -1005,4 +1011,37 @@ void keys_diff(ref const(Files) f)
 
     press('2', CTRL);
     press('w', CTRL); // ends the diff
+}
+
+/// Open a project in place of the workspace, save it back, open it again.
+void keys_project(ref const(Files) f)
+{
+    ConfirmAuto confirm = uiConfirmAuto;
+    uiConfirmAuto = ConfirmAuto.discard;
+    scope (exit)
+        uiConfirmAuto = confirm;
+
+    uiPickAuto = f.project;
+    run("Open Project");
+    frame();
+    Probe p = ui_probe();
+    expect(p.docs == 2 && p.panes == 2, "Open Project replaces the workspace, skipping a missing file");
+    expect(p.pane == 1 && p.path == f.diff && p.cursor == 0x40, "focusing its view");
+    press('1', CTRL);
+    p = ui_probe();
+    expect(p.path == f.nav && p.cursor == 0x123 && p.marks == 1, "with carets and bookmarks");
+
+    goto_("0x200");
+    run("Save Project");
+    frame();
+    string text = cast(string) read(f.project);
+    expect(text.canFind("caret 0x200") && text.canFind("gone.bin") == false,
+        "Save Project writes back to it, without the missing file");
+
+    press('2', CTRL);
+    run("Open Project");
+    frame();
+    p = ui_probe();
+    expect(p.panes == 2 && p.pane == 0 && p.path == f.nav && p.cursor == 0x200,
+        "opening it again restores the saved state");
 }

@@ -40,6 +40,8 @@ enum Pick
     compare,     /// Diff against compareFrom.
     marksLoad,   /// Load bookmarks into marksFrom.
     marksSave,   /// Save the bookmarks of marksFrom.
+    projectOpen, /// Open as a project, replacing the workspace.
+    projectSave, /// Save the workspace as a project.
     replaceFile, /// Overwrite at the caret of fileWriteTo.
     insertFile,  /// Insert at the caret of fileWriteTo.
     font,        /// Set as the UI font.

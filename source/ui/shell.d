@@ -14,7 +14,7 @@ import std.path : baseName;
 
 import dentrite.containers : CrossAlign, aligned, column, expanded, panel;
 import dentrite.command : Command, command;
-import dentrite.dock : DockNode, DockSpace, DockView, Zone;
+import dentrite.dock : DockKind = Kind, DockNode, DockSpace, DockView, PaneContent, Zone;
 import dentrite.geom : Point, Size;
 import dentrite.host : Host;
 import dentrite.node : Constraints, Key, KeyEvent, Live, Mod, Node;
@@ -33,6 +33,7 @@ import ui;
 import ui.host;
 import elite : ELITE_TITLE;
 import preferences : prefs;
+import project : ProjectNode;
 import recent : recent_count, recent_files, recent_stamp;
 import ui.crumbs : CrumbStyle, Crumbs;
 import ui.elite : ELITE_PANE, elite_close, elite_show;
@@ -521,23 +522,8 @@ void shell_sync()
         View** pv = id in views;
         if (pv is null || id in live)
             continue; // not a view, or still open
-        View* v = *pv;
         dock.removePane(id);
-        if (HexGrid* g = v in grids)
-        {
-            g.dispose();
-            grids.remove(v);
-        }
-        crumbs.remove(v);
-        if (Node* page = v in pages)
-        {
-            page.dispose();
-            pages.remove(v);
-        }
-        pageFocus.remove(v);
-        hashes_drop(v);
-        views.remove(id);
-        ids.remove(v);
+        shell_forget(*pv);
     }
 
     if (moved)
@@ -557,6 +543,146 @@ void shell_sync()
         wanted = want;
     }
     shell_order();
+}
+
+/// Dispose the content of closed view `v` and forget its pane id. Out of the
+/// dock already.
+void shell_forget(View* v)
+{
+    if (HexGrid* g = v in grids)
+    {
+        g.dispose();
+        grids.remove(v);
+    }
+    crumbs.remove(v);
+    if (Node* page = v in pages)
+    {
+        page.dispose();
+        pages.remove(v);
+    }
+    pageFocus.remove(v);
+    hashes_drop(v);
+    if (string* id = v in ids)
+        views.remove(*id);
+    ids.remove(v);
+}
+
+/// Dock layout as a project tree, holding only the views in `saved` under
+/// their project ids. Null when none of them is docked.
+package ProjectNode shell_layout(const(uint[View*]) saved)
+{
+    return shell_layout_node(dock.space.root, saved);
+}
+
+/// Ditto for `n`. Stacks left empty go, and a split left with one child gives
+/// way to it.
+ProjectNode shell_layout_node(DockNode n, const(uint[View*]) saved)
+{
+    ProjectNode node = new ProjectNode;
+    if (n.kind == DockKind.tabs)
+    {
+        foreach (size_t i, string id; n.panes)
+        {
+            View** v = id in views;
+            const(uint)* pid = v ? *v in saved : null;
+            if (pid is null)
+                continue;
+            if (i == n.active)
+                node.active = node.tabs.length;
+            node.tabs ~= *pid;
+        }
+        return node.tabs.length ? node : null;
+    }
+
+    foreach (size_t i, DockNode c; n.children)
+    {
+        ProjectNode child = shell_layout_node(c, saved);
+        if (child is null)
+            continue;
+        node.children ~= child;
+        node.shares ~= n.shares[i];
+    }
+    if (node.children.length <= 1)
+        return node.children.length ? node.children[0] : null;
+    node.down = n.vertical;
+    return node;
+}
+
+/// Dock tree for project `layout`, `byId` giving the views. Ids it lacks (files
+/// that failed to open) get placeholder panes for DockView.restore to drop.
+DockNode shell_dock_node(ProjectNode layout, View*[uint] byId)
+{
+    if (layout.split)
+    {
+        DockNode[] kids;
+        foreach (ProjectNode c; layout.children)
+            kids ~= shell_dock_node(c, byId);
+        DockNode n = DockNode.split(layout.down, kids);
+        n.shares = null;
+        foreach (double share; layout.shares)
+            n.shares ~= cast(float) share;
+        return n;
+    }
+    string[] panes;
+    foreach (uint id; layout.tabs)
+    {
+        View** v = id in byId;
+        panes ~= v ? shell_id(*v) : format("missing%u", id);
+    }
+    DockNode n = DockNode.stack(panes);
+    n.active = layout.active;
+    return n;
+}
+
+/// Replace every view with `all`, placed by project `layout` (views it misses
+/// join the first pane), then rebuild the panes from the dock. `byId` maps the
+/// layout's ids, `focus` is the project's focused view id or 0.
+/// NOTE: Drop the old documents first. Their views are forgotten here.
+package void shell_restore(ProjectNode layout, View*[uint] byId, View*[] all, uint focus)
+{
+    elite_close(dock);
+    View*[] old = views.values;
+
+    DockSpace space = new DockSpace(layout ? shell_dock_node(layout, byId) : DockNode.stack());
+    if (View** f = focus in byId)
+        space.focus = shell_id(*f);
+    syncing = true;
+    dock.restore(space, (string id) {
+        View** v = id in views;
+        if (v is null)
+            return PaneContent.init;
+        return PaneContent(shell_content(*v), ui_view_title(*v));
+    });
+    syncing = false;
+    foreach (View* v; old)
+        shell_forget(v);
+
+    panes = null;
+    focused = null;
+    shell_adopt();
+
+    // Unplaced views, then a scratch tab if nothing opened.
+    foreach (View* v; all)
+    {
+        if (ui_view_pane(v) !is null)
+            continue;
+        if (panes.length == 0)
+            panes ~= newPane();
+        panes[0].views ~= v;
+    }
+    if (panes.length == 0)
+        ui_new_tab();
+
+    focused = panes[0];
+    if (View** f = focus in byId)
+        if (Pane* p = ui_view_pane(*f))
+        {
+            focused = p;
+            p.current = countUntil(p.views, *f);
+        }
+    focusedView.hex.takeFocus = true;
+    shell_sync();
+    shell_dirty();
 }
 
 /// Put the model's panes in dock reading order, for Ctrl+1..9 and pane cycling.
