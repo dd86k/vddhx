@@ -91,6 +91,43 @@ private string selfPath()
     return thisExePath();
 }
 
+/// Windows helper exit code bit marking a Win32 error in the low 16 bits.
+private enum uint FAILED = 0x8000_0000;
+
+/// What a Windows helper exit code holds.
+private enum HelperExit
+{
+    handle, /// Handle duplicated into this process.
+    error,  /// Win32 error.
+    crash,  /// Neither, the helper died: crash status or D runtime exit.
+}
+
+/// Read Windows helper exit `code`, `value` gets the handle, Win32 error or
+/// the code itself.
+private HelperExit helper_exit(uint code, out uint value)
+{
+    if ((code & 0xFFFF_0000) == FAILED)
+    {
+        value = code & 0xFFFF;
+        return HelperExit.error;
+    }
+    value = code;
+    // Kernel handles are nonzero multiples of 4 below FAILED.
+    if (code == 0 || (code & 3) != 0 || (code & FAILED) != 0)
+        return HelperExit.crash;
+    return HelperExit.handle;
+}
+
+unittest
+{
+    uint v;
+    assert(helper_exit(0x8000_0005, v) == HelperExit.error && v == 5);     // access denied
+    assert(helper_exit(0x1A4, v) == HelperExit.handle && v == 0x1A4);
+    assert(helper_exit(0xC000_0005, v) == HelperExit.crash);               // access violation
+    assert(helper_exit(1, v) == HelperExit.crash);                         // uncaught D exception
+    assert(helper_exit(0, v) == HelperExit.crash);
+}
+
 version (Posix)
 {
     import core.sys.posix.sys.socket;
@@ -188,8 +225,11 @@ version (Windows)
 {
     import core.sys.windows.windows;
 
-    /// Set in exit codes carrying a Win32 error; never set in a handle.
-    private enum uint FAILED = 0x8000_0000;
+    /// Exit code for Win32 error `err`, see helper_exit.
+    private int failed(DWORD err)
+    {
+        return FAILED | (err & 0xFFFF);
+    }
 
     /// Elevated side: open `args[0]` (`args[1]`: "r" or "rw"), duplicate the handle
     /// into process `args[2]`, exit with its value.
@@ -199,28 +239,28 @@ version (Windows)
         import std.utf : toUTF16z;
 
         if (args.length < 3)
-            return FAILED | ERROR_INVALID_PARAMETER;
+            return failed(ERROR_INVALID_PARAMETER);
         DWORD access = GENERIC_READ | (args[1] == "rw" ? GENERIC_WRITE : 0);
         DWORD pid;
         try
             pid = args[2].to!DWORD;
         catch (Exception)
-            return FAILED | ERROR_INVALID_PARAMETER;
+            return failed(ERROR_INVALID_PARAMETER);
 
         HANDLE parent = OpenProcess(PROCESS_DUP_HANDLE, FALSE, pid);
         if (parent is null)
-            return FAILED | GetLastError();
+            return failed(GetLastError());
         scope(exit) CloseHandle(parent);
 
         HANDLE h = CreateFileW(args[0].toUTF16z, access, FILE_SHARE_READ | FILE_SHARE_WRITE,
             null, OPEN_EXISTING, 0, null);
         if (h == INVALID_HANDLE_VALUE)
-            return FAILED | GetLastError();
+            return failed(GetLastError());
 
         HANDLE dup;
         if (DuplicateHandle(GetCurrentProcess(), h, parent, &dup, 0, FALSE,
                 DUPLICATE_SAME_ACCESS | DUPLICATE_CLOSE_SOURCE) == FALSE)
-            return FAILED | GetLastError();
+            return failed(GetLastError());
         // Handles only use 32 significant bits, even on 64-bit.
         return cast(int) dup;
     }
@@ -255,11 +295,18 @@ version (Windows)
         DWORD code;
         if (GetExitCodeProcess(sei.hProcess, &code) == FALSE)
             throw new OSException("GetExitCodeProcess");
-        if (code & FAILED)
-            job.error = new OSException(null, code & ~FAILED).msg;
-        else if (code == 0)
-            job.error = "the elevated copy failed";
-        else
-            job.handle = cast(HANDLE) cast(size_t) code;
+        uint value;
+        final switch (helper_exit(code, value))
+        {
+        case HelperExit.handle:
+            job.handle = cast(HANDLE) cast(size_t) value;
+            break;
+        case HelperExit.error:
+            job.error = new OSException(null, value).msg;
+            break;
+        case HelperExit.crash:
+            job.error = format("the elevated copy failed (exit code 0x%08X)", value);
+            break;
+        }
     }
 }
