@@ -142,7 +142,7 @@ public immutable Entry[] COMMANDS = [
     Entry("Offset Format...",       "", CMD_ADDRESS,       "address offsets base radix hex hexadecimal dec decimal "
         ~ "oct octal"),
     Entry("Hash...",                "", CMD_HASH,          "checksum digest crc crc32 crc64 md5 sha sha1 sha256 "
-        ~ "sha512 ripemd fingerprint verify"),
+        ~ "sha512 sha3 shake blake2 blake2b blake2s blake3 ripemd fingerprint verify"),
     Entry("Settings",               "", CMD_SETTINGS,      "preferences options configure defaults rc vddhxrc"),
     Entry("Keyboard Shortcuts...",  "", CMD_KEYS,          "keys chords bindings help cheat sheet"),
     Entry("About vddhx",            "", CMD_ABOUT,         "version credits license help"),

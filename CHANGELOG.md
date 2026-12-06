@@ -9,6 +9,13 @@ Rules:
 - Better to keep entries closest to the actual intent: "Bookmarks survive closing
   the tab" is clearer than "Bookmarks are written to a sidecar file".
 
+## Unreleased
+
+### Added
+
+- **Tools**: Hash... adds SHA-3, SHAKE128, SHAKE256, BLAKE2b, BLAKE2s and
+  BLAKE3.
+
 ## v0.3.0
 
 Quality of life enhancements, additional Structure definitions, and migrated
