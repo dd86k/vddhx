@@ -99,7 +99,9 @@ int main(string[] args)
 
     try
     {
-        build(root, prefix, noClean == false, dynamicCrt, skipPackages);
+        // Only the repo's own install folder is safe to wipe.
+        bool ownPrefix = WINDOWS && prefix == defaultPrefix;
+        build(root, prefix, noClean == false, ownPrefix, dynamicCrt, skipPackages);
     }
     catch (Exception ex)
     {
@@ -113,7 +115,8 @@ int main(string[] args)
     return 0;
 }
 
-void build(string root, string prefix, bool clean, bool dynamicCrt, bool skipPackages)
+/// Builds and installs the three libraries into `prefix`, emptied first when `ownPrefix` and `clean`.
+void build(string root, string prefix, bool clean, bool ownPrefix, bool dynamicCrt, bool skipPackages)
 {
     string sdlDir = buildPath(root, "SDL");
     string ftDir  = buildPath(root, "freetype");
@@ -164,6 +167,15 @@ void build(string root, string prefix, bool clean, bool dynamicCrt, bool skipPac
             throw new Exception(format("required tool '%s' not found on PATH", tool));
         else
             writeln(format("  %-6s %s", tool, path));
+    }
+
+    // cmake --install leaves files it no longer installs, and an old archive there
+    // (e.g. a HarfBuzz with Uniscribe from SDL_ttf) links in place of the new one.
+    if (clean && ownPrefix && exists(prefix))
+    {
+        writeln(dryRun ? "(dry) remove " : "Removing stale ", prefix);
+        if (dryRun == false)
+            rmdirRecurse(prefix);
     }
 
     checkout(sdlDir, "https://github.com/libsdl-org/SDL.git", SDL_TAG);
@@ -566,7 +578,8 @@ void checkDubLibs(string root, string libDir)
 {
     // druntime links the C ones, dentrite the three built here.
     static immutable string[] linked = ["SDL3", "SDL3-static", "freetype", "harfbuzz"];
-    static immutable string[] implicit = WINDOWS ? linked : linked ~ ["c", "m", "dl", "pthread", "rt"];
+    // harfbuzz.pc asks for m everywhere, the MSVC CRT carries it.
+    static immutable string[] implicit = WINDOWS ? linked ~ ["m"] : linked ~ ["c", "m", "dl", "pthread", "rt"];
 
     string[] libs;
     foreach (string pc; ["sdl3.pc", "freetype2.pc", "harfbuzz.pc"])

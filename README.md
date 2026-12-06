@@ -33,7 +33,7 @@ dub build
 ```
 
 The `static` configuration links all three in instead, for a binary that runs
-with nothing installed. This is the way to build on Windows. It needs the
+with nothing installed, and is the default on Windows. It needs the
 libraries built first, which `tools/build-libs.d` does, into `~/.local` or
 `.\install` on Windows:
 

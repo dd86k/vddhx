@@ -1032,6 +1032,7 @@ unittest
     import dentrite.widgets.button : Button;
     import dentrite.access : AccessInfo, Role;
     import dentrite.node : PointerKind;
+    import std.exception : collectException;
     import std.file : remove, tempDir, write;
     import std.path : buildPath;
     import omnibar : OmniItem, OmniMode, omni_mode, omni_shown;
@@ -1060,8 +1061,9 @@ unittest
     // Fonts open by path, an unknown name is refused and the font in use stays.
     string fontPath = buildPath(tempDir, "vddhx-shell-font.ttf");
     write(fontPath, font);
+    // NOTE: Windows refuses while dentrite keeps the font mapped, until exit.
     scope (exit)
-        remove(fontPath);
+        collectException(remove(fontPath));
     assert(host_set_font(true, fontPath) && host_font_spec(true) == fontPath);
     assert(host_set_font(true, "no such font family") == false);
     assert(host_font_spec(true) == fontPath);

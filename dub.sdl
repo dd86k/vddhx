@@ -23,10 +23,11 @@ lflags "/ENTRY:mainCRTStartup" platform="windows-dmd"
 # Embedded last-resort font (source/main.d)
 stringImportPaths "assets/fonts"
 
-# Default, empty to take defaults (even if dscanner yells, it's fine), and
-# first to be the default configuration
+# Default on Posix, first so dub picks it there
 # dub build             # SDL3, FreeType and HarfBuzz from the system
+# NOTE: Windows has no system libraries to take, so static is its default.
 configuration "application" {
+	platforms "posix"
 }
 
 # dub build -c static   # all three linked in, from tools/build-libs.d
