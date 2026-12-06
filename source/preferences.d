@@ -261,8 +261,6 @@ string prefs_get(ref const(Prefs) p, string key)
     }
 }
 
-private:
-
 /// `value` as one argument for the file: bare, single-quoted if it has spaces
 /// or quotes, double-quoted with escapes if it also has a single quote.
 string prefs_quote(string value)
@@ -275,6 +273,8 @@ string prefs_quote(string value)
         return "'" ~ value ~ "'";
     return `"` ~ value.replace(`\`, `\\`).replace(`"`, `\"`) ~ `"`;
 }
+
+private:
 
 /// Parse on/off `value` into `field`, false if neither. Same values as ddhx's
 /// configuration.boolean.

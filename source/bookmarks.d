@@ -10,7 +10,7 @@ import std.algorithm.mutation : SwapStrategy;
 import std.algorithm.sorting : sort;
 import std.array : appender, Appender;
 import std.conv : ConvException, parse;
-import std.format : formattedWrite;
+import std.format : format;
 import std.string : tr, indexOfAny, lineSplitter, strip, stripLeft;
 
 import address : address_number;
@@ -207,12 +207,18 @@ string bookmark_format(const(Bookmark)[] list)
     text.put("# ddhx bookmarks\n");
     foreach (ref const(Bookmark) b; list)
     {
-        text.formattedWrite("0x%x\t%d", b.at, b.length);
-        if (b.name.length)
-            text.formattedWrite("\t%s", tr(b.name, "\r\n", "  "));
+        text.put(bookmark_line(b));
         text.put('\n');
     }
     return text.data;
+}
+
+/// One bookmark_format line for `b`, without the newline.
+string bookmark_line(ref const(Bookmark) b)
+{
+    if (b.name.length == 0)
+        return format("0x%x\t%d", b.at, b.length);
+    return format("0x%x\t%d\t%s", b.at, b.length, tr(b.name, "\r\n", "  "));
 }
 
 /// Parse bookmark_format text, sorted and merged into `list`. Blank lines and
@@ -226,31 +232,45 @@ string bookmark_parse(const(char)[] text, out Bookmark[] list, out size_t line)
         if (rest.length == 0 || rest[0] == '#')
             continue;
 
-        ptrdiff_t space = indexOfAny(rest, " \t");
-        if (space <= 0)
-            return "expected '<address> <length>'";
-
         Bookmark b;
-        if (address_number(rest[0 .. space], b.at) == false)
-            return "invalid address";
-        rest = stripLeft(rest[space .. $]);
-        try b.length = parse!long(rest);
-        catch (ConvException)
-            return "invalid length";
-        if (rest.length && rest[0] != ' ' && rest[0] != '\t')
-            return "invalid length";
-        if (b.length <= 0)
-            return "length must be positive";
-        if (b.at > long.max - b.length)
-            return "bookmark ends past the largest offset";
-        b.name = strip(rest).idup;
+        if (string error = bookmark_parse_line(rest, b))
+            return error;
         list ~= b;
     }
 
     line = 0;
+    bookmark_sort(list);
+    return null;
+}
+
+/// Parse one bookmark_line, stripped, into `b`. Returns null, or the error.
+string bookmark_parse_line(const(char)[] text, out Bookmark b)
+{
+    ptrdiff_t space = indexOfAny(text, " \t");
+    if (space <= 0)
+        return "expected '<address> <length>'";
+
+    if (address_number(text[0 .. space], b.at) == false)
+        return "invalid address";
+    text = stripLeft(text[space .. $]);
+    try b.length = parse!long(text);
+    catch (ConvException)
+        return "invalid length";
+    if (text.length && text[0] != ' ' && text[0] != '\t')
+        return "invalid length";
+    if (b.length <= 0)
+        return "length must be positive";
+    if (b.at > long.max - b.length)
+        return "bookmark ends past the largest offset";
+    b.name = strip(text).idup;
+    return null;
+}
+
+/// Sort parsed bookmarks by offset and merge overlaps, as the module requires.
+void bookmark_sort(ref Bookmark[] list)
+{
     sort!((a, b) => a.at < b.at, SwapStrategy.stable)(list);
     bookmark_merge(list);
-    return null;
 }
 
 /// Add a bookmark, absorbing overlapping ones and touching same-named ones.
