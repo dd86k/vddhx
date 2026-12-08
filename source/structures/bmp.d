@@ -29,44 +29,51 @@ private struct BmpField
 {
     StructureRole role;
     string name;
-    uint width;
+    StructureType type;
+    long width; // untyped fields only
+
+    /// Size in bytes.
+    long size() const
+    {
+        return type == StructureType.none ? width : cast(long) structure_type_size(type);
+    }
 }
 
 /// BITMAPV5HEADER fields. Older versions stop early.
 private immutable BmpField[] BMP_INFO = [
-    BmpField(StructureRole.length, "header size", 4),
-    BmpField(StructureRole.scalar, "width", 4),
-    BmpField(StructureRole.scalar, "height", 4),
-    BmpField(StructureRole.scalar, "planes", 2),
-    BmpField(StructureRole.scalar, "bit count", 2),
-    BmpField(StructureRole.flags, "compression", 4),
-    BmpField(StructureRole.length, "image size", 4),
-    BmpField(StructureRole.scalar, "x pixels per meter", 4),
-    BmpField(StructureRole.scalar, "y pixels per meter", 4),
-    BmpField(StructureRole.count, "colors used", 4),
-    BmpField(StructureRole.count, "colors important", 4),
-    BmpField(StructureRole.flags, "red mask", 4),
-    BmpField(StructureRole.flags, "green mask", 4),
-    BmpField(StructureRole.flags, "blue mask", 4),
-    BmpField(StructureRole.flags, "alpha mask", 4),
-    BmpField(StructureRole.magic, "color space", 4),
-    BmpField(StructureRole.data, "endpoints", 36),
-    BmpField(StructureRole.scalar, "red gamma", 4),
-    BmpField(StructureRole.scalar, "green gamma", 4),
-    BmpField(StructureRole.scalar, "blue gamma", 4),
-    BmpField(StructureRole.flags, "intent", 4),
-    BmpField(StructureRole.offset, "profile offset", 4),
-    BmpField(StructureRole.length, "profile size", 4),
-    BmpField(StructureRole.reserved, "reserved", 4),
+    BmpField(StructureRole.length, "header size", StructureType.u32),
+    BmpField(StructureRole.scalar, "width", StructureType.i32),
+    BmpField(StructureRole.scalar, "height", StructureType.i32),
+    BmpField(StructureRole.scalar, "planes", StructureType.u16),
+    BmpField(StructureRole.scalar, "bit count", StructureType.u16),
+    BmpField(StructureRole.flags, "compression", StructureType.u32),
+    BmpField(StructureRole.length, "image size", StructureType.u32),
+    BmpField(StructureRole.scalar, "x pixels per meter", StructureType.i32),
+    BmpField(StructureRole.scalar, "y pixels per meter", StructureType.i32),
+    BmpField(StructureRole.count, "colors used", StructureType.u32),
+    BmpField(StructureRole.count, "colors important", StructureType.u32),
+    BmpField(StructureRole.flags, "red mask", StructureType.u32),
+    BmpField(StructureRole.flags, "green mask", StructureType.u32),
+    BmpField(StructureRole.flags, "blue mask", StructureType.u32),
+    BmpField(StructureRole.flags, "alpha mask", StructureType.u32),
+    BmpField(StructureRole.magic, "color space", StructureType.none, 4),
+    BmpField(StructureRole.data, "endpoints", StructureType.none, 36),
+    BmpField(StructureRole.scalar, "red gamma", StructureType.u32),
+    BmpField(StructureRole.scalar, "green gamma", StructureType.u32),
+    BmpField(StructureRole.scalar, "blue gamma", StructureType.u32),
+    BmpField(StructureRole.flags, "intent", StructureType.u32),
+    BmpField(StructureRole.offset, "profile offset", StructureType.u32),
+    BmpField(StructureRole.length, "profile size", StructureType.u32),
+    BmpField(StructureRole.reserved, "reserved", StructureType.none, 4),
 ];
 
 /// BITMAPCOREHEADER fields (OS/2 1.x).
 private immutable BmpField[] BMP_CORE = [
-    BmpField(StructureRole.length, "header size", 4),
-    BmpField(StructureRole.scalar, "width", 2),
-    BmpField(StructureRole.scalar, "height", 2),
-    BmpField(StructureRole.scalar, "planes", 2),
-    BmpField(StructureRole.scalar, "bit count", 2),
+    BmpField(StructureRole.length, "header size", StructureType.u32),
+    BmpField(StructureRole.scalar, "width", StructureType.u16),
+    BmpField(StructureRole.scalar, "height", StructureType.u16),
+    BmpField(StructureRole.scalar, "planes", StructureType.u16),
+    BmpField(StructureRole.scalar, "bit count", StructureType.u16),
 ];
 
 /// BMP parser for the structure overlay.
@@ -80,6 +87,8 @@ final class BmpStructure : IStructure
     bool parse(ref StructureBuilder b, long until)
     in (b.at >= 0 && b.at < until, "parse past its target")
     {
+        b.order = StructureOrder.little;
+
         // Missing bytes peek as 0. The info header holds at least its size.
         ulong pixelOffset = b.peekAt(10, 4);
         long infoSize = cast(long) b.peekAt(14, 4);
@@ -135,10 +144,10 @@ final class BmpStructure : IStructure
         b.open("file header", b.fit(14));
         bool whole =
             b.fieldFit(StructureRole.magic, "signature", 2) &&
-            b.fieldFit(StructureRole.length, "file size", 4) &&
+            b.scalarFit(StructureRole.length, "file size", StructureType.u32) &&
             b.fieldFit(StructureRole.reserved, "reserved", 2) &&
             b.fieldFit(StructureRole.reserved, "reserved", 2) &&
-            b.fieldFit(StructureRole.offset, "pixel offset", 4);
+            b.scalarFit(StructureRole.offset, "pixel offset", StructureType.u32);
         b.close();
         return whole;
     }
@@ -159,15 +168,18 @@ final class BmpStructure : IStructure
         long known = size == 64 ? 40 : size;
         foreach (ref const(BmpField) f; fields)
         {
-            if (b.at + f.width > start + known)
+            if (b.at + f.size > start + known)
                 break;
-            if (b.at + f.width > stop) // cut by the document end
+            if (b.at + f.size > stop) // cut by the document end
             {
                 if (b.at < stop)
                     b.field(f.role, f.name, stop - b.at);
                 break;
             }
-            b.field(f.role, f.name, f.width);
+            if (f.type == StructureType.none)
+                b.field(f.role, f.name, f.width);
+            else
+                b.scalar(f.role, f.name, f.type);
         }
         if (b.at < stop)
             b.field(StructureRole.data, size == 64 ? "OS/2 fields" : "extra", stop - b.at);
@@ -185,11 +197,11 @@ final class BmpStructure : IStructure
             return;
         }
         b.open("bit masks", size);
-        b.field(StructureRole.flags, "red mask", 4);
-        b.field(StructureRole.flags, "green mask", 4);
-        b.field(StructureRole.flags, "blue mask", 4);
+        b.scalar(StructureRole.flags, "red mask", StructureType.u32);
+        b.scalar(StructureRole.flags, "green mask", StructureType.u32);
+        b.scalar(StructureRole.flags, "blue mask", StructureType.u32);
         if (size == 16)
-            b.field(StructureRole.flags, "alpha mask", 4);
+            b.scalar(StructureRole.flags, "alpha mask", StructureType.u32);
         b.close();
     }
 }

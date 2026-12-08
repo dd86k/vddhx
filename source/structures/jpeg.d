@@ -4,7 +4,6 @@
 module structures.jpeg;
 
 import std.conv : to;
-import std.system : Endian;
 
 import structure;
 
@@ -69,6 +68,8 @@ final class JpegStructure : IStructure
     bool parse(ref StructureBuilder b, long until)
     in (b.at >= 0 && b.at < until, "parse past its target")
     {
+        b.order = StructureOrder.big;
+
         // Past EOI: an edit there resumes in what follows it.
         if (endAt >= 0)
         {
@@ -132,14 +133,14 @@ final class JpegStructure : IStructure
         }
 
         long head = b.at;
-        ulong length = b.peekAt(head + 2, 2, Endian.bigEndian);
+        ulong length = b.peekAt(head + 2, 2);
         long total = length < 2 ? 4 : 2 + cast(long) length;
         bool whole = total <= b.left();
         long stop = head + (whole ? total : b.left());
 
         b.open(name, stop - head);
         b.field(StructureRole.magic, "marker", 2);
-        b.fieldFit(StructureRole.length, "length", 2);
+        b.scalarFit(StructureRole.length, "length", StructureType.u16);
         if (b.at < stop)
             payload(b, m[1], stop);
         b.close();
@@ -154,35 +155,35 @@ final class JpegStructure : IStructure
         if (sof && stop - b.at >= 6)
         {
             ulong n = b.peekAt(b.at + 5, 1);
-            b.field(StructureRole.scalar, "precision", 1);
-            b.field(StructureRole.scalar, "height", 2);
-            b.field(StructureRole.scalar, "width", 2);
-            b.field(StructureRole.count, "components", 1);
+            b.scalar(StructureRole.scalar, "precision", StructureType.u8);
+            b.scalar(StructureRole.scalar, "height", StructureType.u16);
+            b.scalar(StructureRole.scalar, "width", StructureType.u16);
+            b.scalar(StructureRole.count, "components", StructureType.u8);
             for (ulong i; i < n && stop - b.at >= 3; ++i)
             {
                 b.open("component", 3);
-                b.field(StructureRole.scalar, "id", 1);
-                b.field(StructureRole.flags, "sampling", 1);
-                b.field(StructureRole.scalar, "quantization table", 1);
+                b.scalar(StructureRole.scalar, "id", StructureType.u8);
+                b.scalar(StructureRole.flags, "sampling", StructureType.u8);
+                b.scalar(StructureRole.scalar, "quantization table", StructureType.u8);
                 b.close();
             }
         }
         else if (m == 0xda && stop - b.at >= 1)
         {
             ulong n = b.peek(1);
-            b.field(StructureRole.count, "components", 1);
+            b.scalar(StructureRole.count, "components", StructureType.u8);
             for (ulong i; i < n && stop - b.at >= 2; ++i)
             {
                 b.open("component", 2);
-                b.field(StructureRole.scalar, "id", 1);
-                b.field(StructureRole.flags, "tables", 1);
+                b.scalar(StructureRole.scalar, "id", StructureType.u8);
+                b.scalar(StructureRole.flags, "tables", StructureType.u8);
                 b.close();
             }
             if (stop - b.at >= 3)
             {
-                b.field(StructureRole.scalar, "spectral start", 1);
-                b.field(StructureRole.scalar, "spectral end", 1);
-                b.field(StructureRole.flags, "approximation", 1);
+                b.scalar(StructureRole.scalar, "spectral start", StructureType.u8);
+                b.scalar(StructureRole.scalar, "spectral end", StructureType.u8);
+                b.scalar(StructureRole.flags, "approximation", StructureType.u8);
             }
         }
         else if (m == 0xdb)
@@ -194,7 +195,7 @@ final class JpegStructure : IStructure
                 if (stop - b.at < size)
                     break;
                 b.open("table", size);
-                b.field(StructureRole.flags, "precision and id", 1);
+                b.scalar(StructureRole.flags, "precision and id", StructureType.u8);
                 b.field(StructureRole.data, "values", size - 1);
                 b.close();
             }
@@ -213,7 +214,7 @@ final class JpegStructure : IStructure
                 if (stop - b.at < 17 + symbols)
                     break;
                 b.open("table", 17 + symbols);
-                b.field(StructureRole.flags, "class and id", 1);
+                b.scalar(StructureRole.flags, "class and id", StructureType.u8);
                 b.field(StructureRole.count, "code counts", 16);
                 if (symbols)
                     b.field(StructureRole.data, "symbols", symbols);
@@ -221,7 +222,7 @@ final class JpegStructure : IStructure
             }
         }
         else if (m == 0xdd && stop - b.at >= 2)
-            b.field(StructureRole.scalar, "restart interval", 2);
+            b.scalar(StructureRole.scalar, "restart interval", StructureType.u16);
         else if (m == 0xfe)
             b.field(StructureRole.text, "comment", stop - b.at);
         else if (m >= 0xe0 && m <= 0xef)
@@ -249,12 +250,12 @@ final class JpegStructure : IStructure
         b.field(StructureRole.text, "identifier", n + 1);
         if (jfif && stop - b.at >= 9)
         {
-            b.field(StructureRole.scalar, "version", 2);
-            b.field(StructureRole.flags, "units", 1);
-            b.field(StructureRole.scalar, "x density", 2);
-            b.field(StructureRole.scalar, "y density", 2);
-            b.field(StructureRole.scalar, "thumbnail width", 1);
-            b.field(StructureRole.scalar, "thumbnail height", 1);
+            b.scalar(StructureRole.scalar, "version", StructureType.u16);
+            b.scalar(StructureRole.flags, "units", StructureType.u8);
+            b.scalar(StructureRole.scalar, "x density", StructureType.u16);
+            b.scalar(StructureRole.scalar, "y density", StructureType.u16);
+            b.scalar(StructureRole.scalar, "thumbnail width", StructureType.u8);
+            b.scalar(StructureRole.scalar, "thumbnail height", StructureType.u8);
             if (b.at < stop)
                 b.field(StructureRole.data, "thumbnail", stop - b.at);
         }

@@ -45,6 +45,8 @@ final class RiffStructure : IStructure
     bool parse(ref StructureBuilder b, long until)
     in (b.at >= 0 && b.at < until, "parse past its target")
     {
+        b.order = StructureOrder.little;
+
         if (b.at == 0 && header(b) == false)
             return false;
         // Resumes land on a span start (see structure_invalidate).
@@ -95,7 +97,7 @@ final class RiffStructure : IStructure
         b.open("RIFF", b.fit(12));
         bool whole =
             b.fieldFit(StructureRole.magic, "id", 4) &&
-            b.fieldFit(StructureRole.length, "size", 4) &&
+            b.scalarFit(StructureRole.length, "size", StructureType.u32) &&
             b.fieldFit(StructureRole.magic, "form", 4);
         b.close();
         return whole;
@@ -135,7 +137,7 @@ final class RiffStructure : IStructure
 
         b.open(tag, whole ? padded : stop - head);
         b.field(StructureRole.magic, "id", 4);
-        b.field(StructureRole.length, "size", 4);
+        b.scalar(StructureRole.length, "size", StructureType.u32);
 
         long room = stop - b.at;
         long payload = cast(long) declared < room ? cast(long) declared : room;
@@ -171,21 +173,21 @@ final class RiffStructure : IStructure
     {
         if (stop - b.at >= 16)
         {
-            b.field(StructureRole.flags, "format", 2);
-            b.field(StructureRole.count, "channels", 2);
-            b.field(StructureRole.scalar, "sample rate", 4);
-            b.field(StructureRole.scalar, "byte rate", 4);
-            b.field(StructureRole.scalar, "block align", 2);
-            b.field(StructureRole.scalar, "bits per sample", 2);
+            b.scalar(StructureRole.flags, "format", StructureType.u16);
+            b.scalar(StructureRole.count, "channels", StructureType.u16);
+            b.scalar(StructureRole.scalar, "sample rate", StructureType.u32);
+            b.scalar(StructureRole.scalar, "byte rate", StructureType.u32);
+            b.scalar(StructureRole.scalar, "block align", StructureType.u16);
+            b.scalar(StructureRole.scalar, "bits per sample", StructureType.u16);
         }
         if (stop - b.at >= 2)
         {
             ulong extra = b.peek(2);
-            b.field(StructureRole.length, "extension size", 2);
+            b.scalar(StructureRole.length, "extension size", StructureType.u16);
             if (extra >= 22 && stop - b.at >= 22)
             {
-                b.field(StructureRole.scalar, "valid bits", 2);
-                b.field(StructureRole.flags, "channel mask", 4);
+                b.scalar(StructureRole.scalar, "valid bits", StructureType.u16);
+                b.scalar(StructureRole.flags, "channel mask", StructureType.u32);
                 b.field(StructureRole.magic, "subformat", 16);
             }
         }

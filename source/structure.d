@@ -17,6 +17,7 @@ import std.format : format;
 import std.system : Endian;
 
 import ddhx.charset : Charset, ASCII;
+import ddhx.inspector : InspectorType, byteSize;
 
 /// Span or byte role. The theme maps each to a color.
 enum StructureRole
@@ -43,6 +44,89 @@ enum StructureRole
     checksum,
     reserved,
     data,
+}
+
+/// Byte order of a span, `none` where it means nothing (text, magic, data).
+/// Containers carry one too, so fields inside take it as their region's.
+enum StructureOrder : ubyte
+{
+    none,
+    little,
+    big,
+}
+
+/// Number type of a field, `none` for anything else. Same order as ddhx's
+/// InspectorType, one past it.
+enum StructureType : ubyte
+{
+    none,
+    u8,
+    u16,
+    u32,
+    u64,
+    i8,
+    i16,
+    i32,
+    i64,
+    f32,
+    f64,
+}
+
+/// Size in bytes of `type`, 0 for `none`.
+size_t structure_type_size(StructureType type)
+{
+    final switch (type)
+    {
+    case StructureType.none:
+        return 0;
+    case StructureType.u8, StructureType.i8:
+        return 1;
+    case StructureType.u16, StructureType.i16:
+        return 2;
+    case StructureType.u32, StructureType.i32, StructureType.f32:
+        return 4;
+    case StructureType.u64, StructureType.i64, StructureType.f64:
+        return 8;
+    }
+}
+
+/// ddhx inspector type for `type`, which can't be `none`.
+InspectorType structure_inspector_type(StructureType type)
+in (type != StructureType.none)
+{
+    return cast(InspectorType)(type - 1);
+}
+
+/// Unsigned type `width` bytes wide, `none` for other widths.
+StructureType structure_unsigned(size_t width)
+{
+    switch (width)
+    {
+    case 1: return StructureType.u8;
+    case 2: return StructureType.u16;
+    case 4: return StructureType.u32;
+    case 8: return StructureType.u64;
+    default: return StructureType.none;
+    }
+}
+
+/// Phobos byte order for `order`, little-endian for `none`.
+Endian structure_endian(StructureOrder order)
+{
+    return order == StructureOrder.big ? Endian.bigEndian : Endian.littleEndian;
+}
+
+unittest
+{
+    static foreach (string m; __traits(allMembers, InspectorType))
+        assert(structure_inspector_type(__traits(getMember, StructureType, m)) ==
+            __traits(getMember, InspectorType, m));
+    foreach (StructureType t; StructureType.u8 .. StructureType.max)
+        assert(structure_type_size(t) == byteSize(structure_inspector_type(t)));
+    assert(structure_type_size(StructureType.f64) == 8);
+    assert(structure_unsigned(4) == StructureType.u32);
+    assert(structure_unsigned(3) == StructureType.none);
+    assert(structure_endian(StructureOrder.none) == Endian.littleEndian);
 }
 
 /// Role of a byte no structure claims, one of the classifier buckets.
@@ -149,6 +233,10 @@ struct StructureSpan
     /// Alternates across adjacent same-role fields (e.g. IHDR's scalars) so
     /// the theme can tell them apart.
     bool shade;
+    /// Number type, `none` unless registered by scalar().
+    StructureType type;
+    /// Byte order, `none` if it means nothing here. See structure_order.
+    StructureOrder order;
 }
 
 /// Read into `buf` from `at`. Returns the bytes read (short at end of document).
@@ -188,6 +276,9 @@ struct StructureBuilder
     long at;
     /// Document size in bytes, updated by structure_resize() after edits.
     long size;
+    /// Byte order given to containers and scalar fields. open() saves it,
+    /// close() restores it, and it survives between parse calls and edits.
+    StructureOrder order;
 
     /// Read `buf.length` bytes from `from`, short at end of document. Counts
     /// toward the look-ahead check.
@@ -214,15 +305,28 @@ struct StructureBuilder
             reach = end;
     }
 
-    /// Unsigned scalar of `width` bytes at the cursor, without advancing.
+    /// Unsigned scalar of `width` bytes at the cursor, without advancing, in
+    /// the builder's order (little-endian if none).
     /// Returns: 0 if the document ends inside it.
-    ulong peek(size_t width, Endian endian = Endian.littleEndian)
+    ulong peek(size_t width)
+    {
+        return peekAt(at, width, structure_endian(order));
+    }
+
+    /// Ditto, in `endian`.
+    ulong peek(size_t width, Endian endian)
     {
         return peekAt(at, width, endian);
     }
 
     /// Ditto, at `from`.
-    ulong peekAt(long from, size_t width, Endian endian = Endian.littleEndian)
+    ulong peekAt(long from, size_t width)
+    {
+        return peekAt(from, width, structure_endian(order));
+    }
+
+    /// Ditto, in `endian`.
+    ulong peekAt(long from, size_t width, Endian endian)
     {
         if (width == 0 || width > 8)
             return 0;
@@ -267,12 +371,39 @@ struct StructureBuilder
 
     /// Register a leaf of `length` bytes at the cursor and advance past it.
     void field(StructureRole role, string name, long length)
+    {
+        leaf(role, name, length, StructureType.none, StructureOrder.none);
+    }
+
+    /// Register a number field of `type` at the cursor in the builder's order
+    /// and advance past it.
+    void scalar(StructureRole role, string name, StructureType type)
+    in (type != StructureType.none, "scalar without a type")
+    {
+        leaf(role, name, structure_type_size(type), type, order);
+    }
+
+    /// Ditto, cut at the end of the document as a plain field, none if nothing
+    /// is left. Returns false if cut.
+    bool scalarFit(StructureRole role, string name, StructureType type)
+    in (type != StructureType.none, "scalar without a type")
+    {
+        long length = cast(long) structure_type_size(type);
+        if (left() < length)
+            return fieldFit(role, name, length);
+        scalar(role, name, type);
+        return true;
+    }
+
+    /// Register a leaf at the cursor and advance past it.
+    private void leaf(StructureRole role, string name, long length,
+        StructureType type, StructureOrder order)
     in (length > 0, "empty field")
     in (at >= 0 && at + length <= size, "field past the document end")
     {
         // Leaves only, so containers between same-role fields don't break the run.
         bool shade = role == lastRole && at == lastEnd && !lastShade;
-        emit(role, name, length, shade);
+        emit(role, name, length, shade, type, order);
 
         lastRole = role;
         lastShade = shade;
@@ -297,7 +428,8 @@ struct StructureBuilder
         }
         // Emit before incrementing depth: the parent link needs the container's own
         // depth.
-        size_t index = emit(StructureRole.none, name, length);
+        size_t index = emit(StructureRole.none, name, length, false, StructureType.none, order);
+        orders[depth] = order;
         stack[depth++] = cast(int) index;
     }
 
@@ -312,7 +444,8 @@ struct StructureBuilder
         if (depth <= 0)
             return;
 
-        StructureSpan* s = &(*spans)[stack[--depth]];
+        order = orders[--depth];
+        StructureSpan* s = &(*spans)[stack[depth]];
         if (s.length < 0)
             s.length = at - s.at;
         assert(s.length > 0, "empty container");
@@ -326,6 +459,7 @@ struct StructureBuilder
     StructureReadFn readFn;
     StructureSpan[]* spans;
     int[STRUCTURE_MAX_DEPTH] stack;
+    StructureOrder[STRUCTURE_MAX_DEPTH] orders; // order before each open
     int depth;
     int dropped; // opens dropped past the cap, for close() to match
 
@@ -347,13 +481,14 @@ struct StructureBuilder
     bool lastShade;
 
     /// Add a span at the cursor under the open record, its index.
-    size_t emit(StructureRole role, string name, long length, bool shade = false)
+    size_t emit(StructureRole role, string name, long length, bool shade,
+        StructureType type, StructureOrder order)
     {
         int parent = depth > 0 ? stack[depth - 1] : -1;
         assert(spans.length == 0 || (*spans)[$ - 1].at <= at, "spans out of order");
         assert(parent < 0 || length < 0 || (*spans)[parent].length < 0 ||
             at + length <= (*spans)[parent].at + (*spans)[parent].length, "span past its container");
-        (*spans) ~= StructureSpan(at, length, role, name, depth, parent, shade);
+        (*spans) ~= StructureSpan(at, length, role, name, depth, parent, shade, type, order);
         return spans.length - 1; // @suppress(dscanner.suspicious.length_subtraction)
     }
 }
@@ -476,6 +611,18 @@ StructureRole structure_role(ref StructureCache c, long at)
     return structure_at(c, at, span) ? span.role : StructureRole.none;
 }
 
+/// Byte order in force at `at`: the innermost span's, else its nearest
+/// container's. Returns: StructureOrder.none if no span sets one, so the
+/// document's order applies.
+StructureOrder structure_order(ref StructureCache c, long at)
+{
+    ptrdiff_t i = structure_index(c, at);
+    for (; i >= 0; i = c.spans[i].parent)
+        if (c.spans[i].order != StructureOrder.none)
+            return c.spans[i].order;
+    return StructureOrder.none;
+}
+
 /// All spans, parsing up to `budget` of them. `whole` is false if cut short.
 /// Spans are kept, so repeat calls are free.
 const(StructureSpan)[] structure_spans(ref StructureCache c, size_t budget, out bool whole)
@@ -515,6 +662,8 @@ void structure_invalidate(ref StructureCache c, long from)
     if (c.impl)
         c.impl.forget();
     c.builder.at = resume;
+    if (c.builder.depth > 0)
+        c.builder.order = c.builder.orders[0];
     c.builder.depth = 0;
     c.builder.dropped = 0;
     c.builder.reach = 0;
@@ -1055,4 +1204,55 @@ unittest
     assertNotThrown!AssertError(structure_test_bind(new PeekStructure(STRUCTURE_LOOKAHEAD, false), new ubyte[64]));
     assertThrown!AssertError(structure_test_bind(new PeekStructure(STRUCTURE_LOOKAHEAD + 1, false), new ubyte[64]));
     assertNotThrown!AssertError(structure_test_bind(new PeekStructure(0, true), new ubyte[64]));
+}
+
+// Byte order scope, scalars and structure_order
+unittest
+{
+    // Big-endian magic and u16, a little-endian record of a u32 and a text
+    // field, then a big-endian u32 cut by the document end.
+    static final class OrderStructure : IStructure
+    {
+        string name() { return "order"; }
+        void forget() {}
+
+        bool parse(ref StructureBuilder b, long until)
+        {
+            b.order = StructureOrder.big;
+            b.field(StructureRole.magic, "magic", 2);
+            b.scalar(StructureRole.length, "size", StructureType.u16);
+            b.order = StructureOrder.little;
+            b.open("record", 8);
+            assert(b.peek(2) == 0x0201);
+            b.scalar(StructureRole.count, "count", StructureType.u32);
+            b.field(StructureRole.text, "text", 4);
+            b.close();
+            assert(b.order == StructureOrder.little);
+            b.order = StructureOrder.big;
+            assert(b.peek(2) == 0x0102);
+            assert(b.scalarFit(StructureRole.offset, "offset", StructureType.u32) == false);
+            return false;
+        }
+    }
+
+    ubyte[] doc = [ 'M', 'G', 0, 4, 1, 2, 3, 4, 'a', 'b', 'c', 'd', 1, 2 ];
+    StructureCache c = structure_test_bind(new OrderStructure(), doc);
+
+    StructureSpan s;
+    assert(structure_at(c, 0, s) && s.type == StructureType.none && s.order == StructureOrder.none);
+    assert(structure_order(c, 0) == StructureOrder.none);
+    assert(structure_at(c, 2, s) && s.type == StructureType.u16 && s.order == StructureOrder.big);
+    assert(structure_order(c, 3) == StructureOrder.big);
+
+    assert(structure_ancestor(c, 4, 1, s) && s.name == "record" && s.order == StructureOrder.little);
+    assert(structure_at(c, 4, s) && s.type == StructureType.u32 && s.length == 4);
+    assert(structure_order(c, 4) == StructureOrder.little);
+
+    // Text has no order of its own, the record's applies.
+    assert(structure_at(c, 8, s) && s.order == StructureOrder.none);
+    assert(structure_order(c, 8) == StructureOrder.little);
+
+    // Cut scalar: a plain field.
+    assert(structure_at(c, 12, s) && s.type == StructureType.none && s.length == 2);
+    assert(structure_order(c, 12) == StructureOrder.none);
 }

@@ -67,77 +67,78 @@ private struct ZipField
 {
     StructureRole role;
     string name;
-    int width;
+    StructureType type;
+    long width; // untyped fields only
 }
 
 /// Local file header, 30 bytes.
 private immutable ZipField[] ZIP_LOCAL_FIELDS = [
-    ZipField(StructureRole.magic, "signature", 4),
-    ZipField(StructureRole.scalar, "version needed", 2),
-    ZipField(StructureRole.flags, "flags", 2),
-    ZipField(StructureRole.flags, "compression", 2),
-    ZipField(StructureRole.timestamp, "modified time", 2),
-    ZipField(StructureRole.timestamp, "modified date", 2),
-    ZipField(StructureRole.checksum, "crc-32", 4),
-    ZipField(StructureRole.length, "compressed size", 4),
-    ZipField(StructureRole.length, "uncompressed size", 4),
-    ZipField(StructureRole.length, "name length", 2),
-    ZipField(StructureRole.length, "extra length", 2),
+    ZipField(StructureRole.magic, "signature", StructureType.none, 4),
+    ZipField(StructureRole.scalar, "version needed", StructureType.u16),
+    ZipField(StructureRole.flags, "flags", StructureType.u16),
+    ZipField(StructureRole.flags, "compression", StructureType.u16),
+    ZipField(StructureRole.timestamp, "modified time", StructureType.u16),
+    ZipField(StructureRole.timestamp, "modified date", StructureType.u16),
+    ZipField(StructureRole.checksum, "crc-32", StructureType.u32),
+    ZipField(StructureRole.length, "compressed size", StructureType.u32),
+    ZipField(StructureRole.length, "uncompressed size", StructureType.u32),
+    ZipField(StructureRole.length, "name length", StructureType.u16),
+    ZipField(StructureRole.length, "extra length", StructureType.u16),
 ];
 
 /// Central directory header, 46 bytes.
 private immutable ZipField[] ZIP_CENTRAL_FIELDS = [
-    ZipField(StructureRole.magic, "signature", 4),
-    ZipField(StructureRole.scalar, "version made by", 2),
-    ZipField(StructureRole.scalar, "version needed", 2),
-    ZipField(StructureRole.flags, "flags", 2),
-    ZipField(StructureRole.flags, "compression", 2),
-    ZipField(StructureRole.timestamp, "modified time", 2),
-    ZipField(StructureRole.timestamp, "modified date", 2),
-    ZipField(StructureRole.checksum, "crc-32", 4),
-    ZipField(StructureRole.length, "compressed size", 4),
-    ZipField(StructureRole.length, "uncompressed size", 4),
-    ZipField(StructureRole.length, "name length", 2),
-    ZipField(StructureRole.length, "extra length", 2),
-    ZipField(StructureRole.length, "comment length", 2),
-    ZipField(StructureRole.scalar, "disk start", 2),
-    ZipField(StructureRole.flags, "internal attributes", 2),
-    ZipField(StructureRole.flags, "external attributes", 4),
-    ZipField(StructureRole.offset, "local header offset", 4),
+    ZipField(StructureRole.magic, "signature", StructureType.none, 4),
+    ZipField(StructureRole.scalar, "version made by", StructureType.u16),
+    ZipField(StructureRole.scalar, "version needed", StructureType.u16),
+    ZipField(StructureRole.flags, "flags", StructureType.u16),
+    ZipField(StructureRole.flags, "compression", StructureType.u16),
+    ZipField(StructureRole.timestamp, "modified time", StructureType.u16),
+    ZipField(StructureRole.timestamp, "modified date", StructureType.u16),
+    ZipField(StructureRole.checksum, "crc-32", StructureType.u32),
+    ZipField(StructureRole.length, "compressed size", StructureType.u32),
+    ZipField(StructureRole.length, "uncompressed size", StructureType.u32),
+    ZipField(StructureRole.length, "name length", StructureType.u16),
+    ZipField(StructureRole.length, "extra length", StructureType.u16),
+    ZipField(StructureRole.length, "comment length", StructureType.u16),
+    ZipField(StructureRole.scalar, "disk start", StructureType.u16),
+    ZipField(StructureRole.flags, "internal attributes", StructureType.u16),
+    ZipField(StructureRole.flags, "external attributes", StructureType.u32),
+    ZipField(StructureRole.offset, "local header offset", StructureType.u32),
 ];
 
 /// End of central directory record, 22 bytes.
 private immutable ZipField[] ZIP_END_FIELDS = [
-    ZipField(StructureRole.magic, "signature", 4),
-    ZipField(StructureRole.scalar, "disk", 2),
-    ZipField(StructureRole.scalar, "central directory disk", 2),
-    ZipField(StructureRole.count, "disk entries", 2),
-    ZipField(StructureRole.count, "total entries", 2),
-    ZipField(StructureRole.length, "central directory size", 4),
-    ZipField(StructureRole.offset, "central directory offset", 4),
-    ZipField(StructureRole.length, "comment length", 2),
+    ZipField(StructureRole.magic, "signature", StructureType.none, 4),
+    ZipField(StructureRole.scalar, "disk", StructureType.u16),
+    ZipField(StructureRole.scalar, "central directory disk", StructureType.u16),
+    ZipField(StructureRole.count, "disk entries", StructureType.u16),
+    ZipField(StructureRole.count, "total entries", StructureType.u16),
+    ZipField(StructureRole.length, "central directory size", StructureType.u32),
+    ZipField(StructureRole.offset, "central directory offset", StructureType.u32),
+    ZipField(StructureRole.length, "comment length", StructureType.u16),
 ];
 
 /// Zip64 end of central directory record, 56 bytes.
 private immutable ZipField[] ZIP_END64_FIELDS = [
-    ZipField(StructureRole.magic, "signature", 4),
-    ZipField(StructureRole.length, "record size", 8),
-    ZipField(StructureRole.scalar, "version made by", 2),
-    ZipField(StructureRole.scalar, "version needed", 2),
-    ZipField(StructureRole.scalar, "disk", 4),
-    ZipField(StructureRole.scalar, "central directory disk", 4),
-    ZipField(StructureRole.count, "disk entries", 8),
-    ZipField(StructureRole.count, "total entries", 8),
-    ZipField(StructureRole.length, "central directory size", 8),
-    ZipField(StructureRole.offset, "central directory offset", 8),
+    ZipField(StructureRole.magic, "signature", StructureType.none, 4),
+    ZipField(StructureRole.length, "record size", StructureType.u64),
+    ZipField(StructureRole.scalar, "version made by", StructureType.u16),
+    ZipField(StructureRole.scalar, "version needed", StructureType.u16),
+    ZipField(StructureRole.scalar, "disk", StructureType.u32),
+    ZipField(StructureRole.scalar, "central directory disk", StructureType.u32),
+    ZipField(StructureRole.count, "disk entries", StructureType.u64),
+    ZipField(StructureRole.count, "total entries", StructureType.u64),
+    ZipField(StructureRole.length, "central directory size", StructureType.u64),
+    ZipField(StructureRole.offset, "central directory offset", StructureType.u64),
 ];
 
 /// Zip64 end of central directory locator, 20 bytes.
 private immutable ZipField[] ZIP_LOCATOR64_FIELDS = [
-    ZipField(StructureRole.magic, "signature", 4),
-    ZipField(StructureRole.scalar, "zip64 end disk", 4),
-    ZipField(StructureRole.offset, "zip64 end offset", 8),
-    ZipField(StructureRole.count, "total disks", 4),
+    ZipField(StructureRole.magic, "signature", StructureType.none, 4),
+    ZipField(StructureRole.scalar, "zip64 end disk", StructureType.u32),
+    ZipField(StructureRole.offset, "zip64 end offset", StructureType.u64),
+    ZipField(StructureRole.count, "total disks", StructureType.u32),
 ];
 
 /// ZIP parser for the structure overlay.
@@ -151,6 +152,8 @@ final class ZipStructure : IStructure
     bool parse(ref StructureBuilder b, long until)
     in (b.at >= 0 && b.at < until, "parse past its target")
     {
+        b.order = StructureOrder.little;
+
         // Past the end record: an edit there stays trailing data.
         if (endAt >= 0)
         {
@@ -250,7 +253,8 @@ final class ZipStructure : IStructure
     bool fields(ref StructureBuilder b, const(ZipField)[] list)
     {
         foreach (ref const(ZipField) f; list)
-            if (b.fieldFit(f.role, f.name, f.width) == false)
+            if ((f.type == StructureType.none ? b.fieldFit(f.role, f.name, f.width) :
+                b.scalarFit(f.role, f.name, f.type)) == false)
                 return false;
         return true;
     }
@@ -318,9 +322,9 @@ final class ZipStructure : IStructure
         b.open("data descriptor", size);
         if (size == 4 + 4 + 2 * width)
             b.field(StructureRole.magic, "signature", 4);
-        b.field(StructureRole.checksum, "crc-32", 4);
-        b.field(StructureRole.length, "compressed size", width);
-        b.field(StructureRole.length, "uncompressed size", width);
+        b.scalar(StructureRole.checksum, "crc-32", StructureType.u32);
+        b.scalar(StructureRole.length, "compressed size", structure_unsigned(width));
+        b.scalar(StructureRole.length, "uncompressed size", structure_unsigned(width));
         b.close();
     }
 
@@ -405,7 +409,7 @@ final class ZipStructure : IStructure
                 n = stop - b.at - 4;
             b.open(zip_extra_name(id), 4 + n);
             b.field(StructureRole.magic, "id", 2);
-            b.field(StructureRole.length, "size", 2);
+            b.scalar(StructureRole.length, "size", StructureType.u16);
             if (n > 0)
                 b.field(StructureRole.data, "data", n);
             b.close();
@@ -462,7 +466,7 @@ final class ZipStructure : IStructure
         b.open(name);
         bool whole =
             b.fieldFit(StructureRole.magic, "signature", 4) &&
-            b.fieldFit(StructureRole.length, "size", width);
+            b.scalarFit(StructureRole.length, "size", structure_unsigned(width));
         if (whole)
             b.fieldFit(StructureRole.data, "data", n);
         b.close();
@@ -557,6 +561,9 @@ unittest
     assert(structure_ancestor(c, 0, 1, s) && s.name == "a.txt" && s.length == 45);
     assert(structure_at(c, 10, s) && s.role == StructureRole.timestamp);
     assert(structure_at(c, 18, s) && s.name == "compressed size");
+    assert(s.type == StructureType.u32 && s.order == StructureOrder.little);
+    assert(structure_at(c, 0, s) && s.type == StructureType.none);
+    assert(structure_order(c, 0) == StructureOrder.little); // from the entry
     assert(structure_at(c, 30, s) && s.name == "file name" && s.length == 5);
     assert(structure_at(c, 37, s) && s.name == "size");
     assert(structure_ancestor(c, 37, 1, s) && s.name == "Unix owner" && s.length == 7);

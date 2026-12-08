@@ -29,6 +29,8 @@ final class GifStructure : IStructure
     bool parse(ref StructureBuilder b, long until)
     in (b.at >= 0 && b.at < until, "parse past its target")
     {
+        b.order = StructureOrder.little;
+
         // Past the trailer: an edit there stays trailing data.
         if (endAt >= 0)
         {
@@ -90,11 +92,11 @@ final class GifStructure : IStructure
             return false;
         b.open("screen descriptor", b.fit(7));
         bool whole =
-            b.fieldFit(StructureRole.scalar, "width", 2) &&
-            b.fieldFit(StructureRole.scalar, "height", 2) &&
-            b.fieldFit(StructureRole.flags, "flags", 1) &&
-            b.fieldFit(StructureRole.scalar, "background color", 1) &&
-            b.fieldFit(StructureRole.scalar, "aspect ratio", 1);
+            b.scalarFit(StructureRole.scalar, "width", StructureType.u16) &&
+            b.scalarFit(StructureRole.scalar, "height", StructureType.u16) &&
+            b.scalarFit(StructureRole.flags, "flags", StructureType.u8) &&
+            b.scalarFit(StructureRole.scalar, "background color", StructureType.u8) &&
+            b.scalarFit(StructureRole.scalar, "aspect ratio", StructureType.u8);
         b.close();
         return whole;
     }
@@ -148,28 +150,28 @@ final class GifStructure : IStructure
         StructureRole role = StructureRole.data;
         if (label == 0xf9 && fixed == 4 && b.left() >= 5)
         {
-            b.field(StructureRole.length, "block size", 1);
-            b.field(StructureRole.flags, "flags", 1);
-            b.field(StructureRole.scalar, "delay", 2);
-            b.field(StructureRole.scalar, "transparent color", 1);
+            b.scalar(StructureRole.length, "block size", StructureType.u8);
+            b.scalar(StructureRole.flags, "flags", StructureType.u8);
+            b.scalar(StructureRole.scalar, "delay", StructureType.u16);
+            b.scalar(StructureRole.scalar, "transparent color", StructureType.u8);
         }
         else if (label == 0xff && fixed == 11 && b.left() >= 12)
         {
-            b.field(StructureRole.length, "block size", 1);
+            b.scalar(StructureRole.length, "block size", StructureType.u8);
             b.field(StructureRole.text, "identifier", 8);
             b.field(StructureRole.text, "auth code", 3);
         }
         else if (label == 0x01 && fixed == 12 && b.left() >= 13)
         {
-            b.field(StructureRole.length, "block size", 1);
-            b.field(StructureRole.scalar, "left", 2);
-            b.field(StructureRole.scalar, "top", 2);
-            b.field(StructureRole.scalar, "width", 2);
-            b.field(StructureRole.scalar, "height", 2);
-            b.field(StructureRole.scalar, "cell width", 1);
-            b.field(StructureRole.scalar, "cell height", 1);
-            b.field(StructureRole.scalar, "foreground color", 1);
-            b.field(StructureRole.scalar, "background color", 1);
+            b.scalar(StructureRole.length, "block size", StructureType.u8);
+            b.scalar(StructureRole.scalar, "left", StructureType.u16);
+            b.scalar(StructureRole.scalar, "top", StructureType.u16);
+            b.scalar(StructureRole.scalar, "width", StructureType.u16);
+            b.scalar(StructureRole.scalar, "height", StructureType.u16);
+            b.scalar(StructureRole.scalar, "cell width", StructureType.u8);
+            b.scalar(StructureRole.scalar, "cell height", StructureType.u8);
+            b.scalar(StructureRole.scalar, "foreground color", StructureType.u8);
+            b.scalar(StructureRole.scalar, "background color", StructureType.u8);
             role = StructureRole.text;
         }
         else if (label == 0xfe)
@@ -188,15 +190,15 @@ final class GifStructure : IStructure
         scope (exit) b.close();
         bool whole =
             b.fieldFit(StructureRole.magic, "separator", 1) &&
-            b.fieldFit(StructureRole.scalar, "left", 2) &&
-            b.fieldFit(StructureRole.scalar, "top", 2) &&
-            b.fieldFit(StructureRole.scalar, "width", 2) &&
-            b.fieldFit(StructureRole.scalar, "height", 2) &&
-            b.fieldFit(StructureRole.flags, "flags", 1);
+            b.scalarFit(StructureRole.scalar, "left", StructureType.u16) &&
+            b.scalarFit(StructureRole.scalar, "top", StructureType.u16) &&
+            b.scalarFit(StructureRole.scalar, "width", StructureType.u16) &&
+            b.scalarFit(StructureRole.scalar, "height", StructureType.u16) &&
+            b.scalarFit(StructureRole.flags, "flags", StructureType.u8);
         if (whole && (packed & 0x80))
             whole = b.fieldFit(StructureRole.data, "local color table", gif_table_size(packed));
         return whole &&
-            b.fieldFit(StructureRole.scalar, "LZW code size", 1) &&
+            b.scalarFit(StructureRole.scalar, "LZW code size", StructureType.u8) &&
             subBlocks(b, StructureRole.data);
     }
 
@@ -210,10 +212,10 @@ final class GifStructure : IStructure
             ulong n = b.peek(1);
             if (n == 0)
             {
-                b.field(StructureRole.length, "terminator", 1);
+                b.scalar(StructureRole.length, "terminator", StructureType.u8);
                 return true;
             }
-            b.field(StructureRole.length, "size", 1);
+            b.scalar(StructureRole.length, "size", StructureType.u8);
             if (b.fieldFit(role, name, n) == false)
                 return false;
         }

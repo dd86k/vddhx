@@ -28,6 +28,8 @@ final class PngStructure : IStructure
     bool parse(ref StructureBuilder b, long until)
     in (b.at >= 0 && b.at < until, "parse past its target")
     {
+        b.order = StructureOrder.big;
+
         // Past IEND: an edit there stays trailing data.
         if (endAt >= 0)
         {
@@ -100,7 +102,7 @@ final class PngStructure : IStructure
         else if (payload > 0)
             b.field(StructureRole.data, "data", payload);
         if (whole)
-            b.field(StructureRole.checksum, "crc", 4);
+            b.scalar(StructureRole.checksum, "crc", StructureType.u32);
         b.close();
         assert(b.at == head + length, "chunk misplaced the cursor");
 
@@ -121,7 +123,10 @@ final class PngStructure : IStructure
     {
         if (name)
             b.open(name, size);
-        b.field(StructureRole.length, "length", size < 4 ? size : 4);
+        if (size < 4)
+            b.field(StructureRole.length, "length", size);
+        else
+            b.scalar(StructureRole.length, "length", StructureType.u32);
         if (size > 4)
             b.field(StructureRole.magic, "type", size - 4);
         if (name)
@@ -132,13 +137,13 @@ final class PngStructure : IStructure
     void ihdr(ref StructureBuilder b)
     in (b.left() >= 13 + 4)
     {
-        b.field(StructureRole.scalar, "width", 4);
-        b.field(StructureRole.scalar, "height", 4);
-        b.field(StructureRole.scalar, "bit depth", 1);
-        b.field(StructureRole.flags, "color type", 1);
-        b.field(StructureRole.flags, "compression", 1);
-        b.field(StructureRole.flags, "filter", 1);
-        b.field(StructureRole.flags, "interlace", 1);
+        b.scalar(StructureRole.scalar, "width", StructureType.u32);
+        b.scalar(StructureRole.scalar, "height", StructureType.u32);
+        b.scalar(StructureRole.scalar, "bit depth", StructureType.u8);
+        b.scalar(StructureRole.flags, "color type", StructureType.u8);
+        b.scalar(StructureRole.flags, "compression", StructureType.u8);
+        b.scalar(StructureRole.flags, "filter", StructureType.u8);
+        b.scalar(StructureRole.flags, "interlace", StructureType.u8);
     }
 }
 
@@ -206,6 +211,13 @@ unittest
     assert(structure_at(c, 24, s) && s.name == "bit depth" && s.length == 1);
     assert(structure_at(c, 28, s) && s.name == "interlace");
     assert(structure_at(c, 29, s) && s.role == StructureRole.checksum && s.name == "crc");
+
+    // Numbers are typed big-endian, the type name has no order but its chunk does.
+    assert(structure_at(c, 16, s) && s.type == StructureType.u32 && s.order == StructureOrder.big);
+    assert(structure_at(c, 24, s) && s.type == StructureType.u8);
+    assert(structure_at(c, 12, s) && s.type == StructureType.none && s.order == StructureOrder.none);
+    assert(structure_order(c, 12) == StructureOrder.big);
+    assert(structure_order(c, 0) == StructureOrder.none); // signature, top level
 
     assert(structure_ancestor(c, 16, 1, s));
     assert(s.name == "IHDR" && s.at == 8 && s.length == 25 && s.role == StructureRole.none);
