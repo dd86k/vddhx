@@ -66,7 +66,7 @@ struct Document
     uint structureRev;
 
     /// Byte order for the inspector and find scalars (`u16:`, `f32:`, `utf16:`).
-    /// Structures specify their own per field.
+    /// A structure field with its own order overrides it at the caret.
     Endian endian = Endian.littleEndian;
 
     /// Background find/skip/hash. Null until first used. Edits are refused while it
@@ -822,6 +822,22 @@ public bool ui_on_hex()
     return focusedView.kind == ViewKind.hex;
 }
 
+/// Byte order a structure field gives offset `at` of `d` in `endian`, false
+/// if none does.
+bool ui_field_endian(Document* d, long at, out Endian endian)
+{
+    StructureOrder order = structure_order(d.structure, at);
+    endian = structure_endian(order);
+    return order != StructureOrder.none;
+}
+
+/// Byte order in force at offset `at` of `d`: the field's, else the document's.
+Endian ui_endian_at(Document* d, long at)
+{
+    Endian field;
+    return ui_field_endian(d, at, field) ? field : d.endian;
+}
+
 /// Status bar text into `buf`: the status message if any (`message` set),
 /// else the caret readout, empty on non-hex tabs.
 public const(char)[] ui_status_line(char[] buf, out bool message)
@@ -846,6 +862,7 @@ public const(char)[] ui_status_line(char[] buf, out bool message)
     s.insert = h.insertMode;
     s.readonly = focusedDoc.restricted;
     s.endian = focusedDoc.endian;
+    s.inField = ui_field_endian(&focusedDoc(), s.selLow, s.field);
     s.charset = focusedDoc.charset;
     s.marks = focusedDoc.marks;
     return status_line(buf, s, prefs.statusFormat, prefs.statusSelection);

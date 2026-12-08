@@ -8,7 +8,7 @@ version (Screenshots):
 
 import core.thread : Thread;
 import core.time : msecs;
-import std.algorithm.searching : canFind;
+import std.algorithm.searching : canFind, endsWith;
 import std.file : exists, mkdirRecurse, read, remove, tempDir, write;
 import std.format : format;
 import std.path : buildPath;
@@ -23,7 +23,7 @@ import dentrite.geom : Point;
 
 import bindings;
 import ddlogger;
-import omnibar : OmniMode;
+import omnibar : OmniItem, OmniMode;
 import preferences : prefs;
 import ui;
 import ui.host : host_paste, host_size;
@@ -62,6 +62,7 @@ int keys_run(Host h)
     keys_write(files);
     keys_file_write(files);
     keys_inspect();
+    keys_structure_order(files);
     keys_hash();
     keys_refresh(files);
     keys_reload(files);
@@ -451,9 +452,10 @@ void keys_quit()
 /// `edit`: copies. `diff`: `nav` changed at DIFF_A and DIFF_B, plus a tail.
 /// `saved`, `fresh`, `marks`: don't exist yet. `piece`: PIECE. `empty`: no
 /// bytes. `project`: two panes over `nav` and `diff`, plus a missing file.
+/// `png`: PNG_FILE.
 struct Files
 {
-    string start, nav, drop, edit, saved, fresh, marks, diff, piece, empty, project;
+    string start, nav, drop, edit, saved, fresh, marks, diff, piece, empty, project, png;
 }
 
 enum size_t NAV_SIZE = 0x1000; /// Size of `nav` and `start`.
@@ -463,6 +465,13 @@ enum size_t DIFF_A = 0x10;     /// First run `diff` changes.
 enum size_t DIFF_B = 0x200;    /// Second, one byte.
 /// Contents of Files.piece.
 immutable ubyte[] PIECE = [ 0xde, 0xad, 0xbe, 0xef ];
+/// Contents of Files.png: signature, a 16x16 IHDR, IEND. Width at 0x10.
+immutable ubyte[] PNG_FILE = [
+    0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a,
+    0, 0, 0, 13, 'I', 'H', 'D', 'R',
+    0, 0, 0, 16, 0, 0, 0, 16, 8, 6, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 'I', 'E', 'N', 'D', 0, 0, 0, 0,
+];
 
 /// Write test files to the temp dir, delete old outputs, return their paths.
 Files keys_files()
@@ -492,6 +501,7 @@ Files keys_files()
     f.piece = buildPath(dir, "piece.bin");
     f.empty = buildPath(dir, "empty.bin");
     f.project = buildPath(dir, "test.vddhxproj");
+    f.png   = buildPath(dir, "order.png");
     write(f.start, noise);
     write(f.nav, bytes);
     write(f.drop, bytes);
@@ -503,6 +513,7 @@ Files keys_files()
     write(f.diff, other);
     write(f.piece, PIECE);
     write(f.empty, null);
+    write(f.png, PNG_FILE);
     write(f.project, "version 1\ndocument nav.bin\n  mark 0x10 4 head\n  view 1\n    caret 0x123\n" ~
         "document diff.bin\n  view 2\n    caret 0x40\ndocument gone.bin\n  view 3\n" ~
         "layout\n  split right 1 1\n    tabs 1\n    tabs 2 3\nfocus 2\n");
@@ -867,6 +878,62 @@ void keys_inspect()
     expect(ui_peek(0) == 0x12, "=u8 256 is refused");
     inspect("u32 le");
     expect(ui_peek(0) == 0x12 && ui_peek(3) == 0x78, "=u32 le only filters");
+}
+
+/// Byte order of structure fields: status bar, inspector writes.
+void keys_structure_order(ref const(Files) f)
+{
+    uiPickAuto = f.png;
+    press('o', CTRL);
+    expect(ui_probe().path == f.png, "the PNG opens");
+
+    // Status bar: the document's order, then a field's when it differs.
+    char[256] buf = void;
+    bool message;
+    const(char)[] line;
+    goto_("0x10");
+    ui_status_dismiss();
+    line = ui_status_line(buf, message);
+    expect(line.endsWith("  LE[BE]"), format("a big-endian field shows after the document's order: %s", line));
+    goto_("0");
+    ui_status_dismiss();
+    line = ui_status_line(buf, message);
+    expect(line.canFind("  LE") && line.canFind('[') == false, "the signature has no order");
+
+    // Inspector: the field's order first, its type marked.
+    goto_("0x10");
+    press('i', ALT);
+    string marked;
+    string first;
+    foreach (ref const OmniItem it; ui_omni_items())
+    {
+        if (it.marked)
+            marked ~= it.label ~ ";";
+        if (first is null && it.label.endsWith("BE", "LE"))
+            first = it.label;
+    }
+    expect(marked == "u32 BE;", "the inspector marks the field's type: " ~ marked);
+    expect(first == "u16 BE", "and lists its order first: " ~ first);
+    press(Key.escape);
+
+    // A little-endian document, IHDR's width big-endian.
+    goto_("0x10");
+    press('i', ALT);
+    type("u32 32");
+    press(Key.enter);
+    expect(ui_peek(0x10) == 0 && ui_peek(0x13) == 32, "a write into a field takes its order");
+    press('z', CTRL);
+    expect(ui_peek(0x13) == 16, "one Ctrl+Z undoes it");
+
+    // The signature has none: the document's.
+    goto_("0");
+    press('i', ALT);
+    type("u16 1");
+    press(Key.enter);
+    expect(ui_peek(0) == 1 && ui_peek(1) == 0, "a write outside fields takes the document's order");
+    press('z', CTRL);
+    expect(ui_peek(0) == 0x89, "one Ctrl+Z undoes it");
+    press('w', CTRL);
 }
 
 /// Hash prompt, its completion, and the hashes tab it fills.

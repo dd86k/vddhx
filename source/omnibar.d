@@ -71,7 +71,7 @@ struct OmniItem
     string keywords;
     /// Returned on accept (tab index, command code). -1: no action.
     int id = -1;
-    /// Unsaved-changes dot.
+    /// Accent dot: unsaved changes, the current tab, the field under the caret.
     bool marked;
     /// Never filtered, sorted first. For computed modes.
     bool pinned;

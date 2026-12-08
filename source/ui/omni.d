@@ -203,7 +203,7 @@ const(OmniItem)[] ui_omni_items()
         char[64] value = void;
         foreach (int i; 0 .. cast(int) INSPECT.length)
             put(ui_inspect_row(i).label,
-                ui_row_text(ui_inspect_value(i, bytes, value)), i);
+                ui_row_text(ui_inspect_value(i, bytes, value)), i, ui_inspect_field(i));
         break;
     case OmniMode.bookmark:
         if (focusedDoc.marks.length == 0)
