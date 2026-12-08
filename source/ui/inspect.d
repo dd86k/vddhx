@@ -50,10 +50,13 @@ enum size_t INSPECT_SINGLES = 2;
 enum size_t INSPECT_ORDERED = (INSPECT.length - INSPECT_SINGLES) / 2;
 static assert(INSPECT.length == INSPECT_SINGLES + 2 * INSPECT_ORDERED);
 
-/// Toggle the document's byte order. No message: the status bar shows it.
-public void ui_endian_toggle()
+/// Flip the byte order at the caret: its structure field's, with `record` its
+/// record's, else the document's. No message: the status bar shows it.
+public void ui_endian_toggle(bool record = false)
 {
     if (ui_on_hex() == false)
+        return;
+    if (structure_flip(focusedDoc.structure, ui_inspect_at(), record))
         return;
     focusedDoc.endian = focusedDoc.endian == Endian.littleEndian
         ? Endian.bigEndian : Endian.littleEndian;
@@ -92,7 +95,7 @@ bool ui_inspect_field(int index)
         return false;
     immutable(Inspect) row = ui_inspect_row(index);
     return row.type == structure_inspector_type(span.type) &&
-        (byteSize(row.type) == 1 || row.endian == structure_endian(span.order));
+        (byteSize(row.type) == 1 || row.endian == ui_inspect_endian());
 }
 
 /// Bytes for the inspector (widest type), from the selection start. Short reads

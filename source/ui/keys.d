@@ -880,7 +880,7 @@ void keys_inspect()
     expect(ui_peek(0) == 0x12 && ui_peek(3) == 0x78, "=u32 le only filters");
 }
 
-/// Byte order of structure fields: status bar, inspector writes.
+/// Byte order of structure fields: status bar, inspector writes, flips.
 void keys_structure_order(ref const(Files) f)
 {
     uiPickAuto = f.png;
@@ -933,6 +933,46 @@ void keys_structure_order(ref const(Files) f)
     expect(ui_peek(0) == 1 && ui_peek(1) == 0, "a write outside fields takes the document's order");
     press('z', CTRL);
     expect(ui_peek(0) == 0x89, "one Ctrl+Z undoes it");
+
+    // Toggle flips the field at the caret, alone, until an edit reparses it.
+    const(char)[] statusAt(string where)
+    {
+        goto_(where);
+        ui_status_dismiss();
+        return ui_status_line(buf, message);
+    }
+    bool big;
+    goto_("0x10");
+    run("Toggle Byte Order");
+    expect(statusAt("0x10").endsWith("  LE"), "Toggle flips the field under the caret");
+    expect(ui_menu_toggle(CMD_ENDIAN, big) && big == false, "the check mark follows the field");
+    expect(statusAt("0x14").endsWith("  LE[BE]"), "the next field keeps its order");
+    goto_("0x10");
+    press('i', ALT);
+    type("u32 32");
+    press(Key.enter);
+    expect(ui_peek(0x10) == 32 && ui_peek(0x13) == 0, "a flipped field writes in its new order");
+    expect(statusAt("0x10").endsWith("  LE[BE]"), "an edit drops the flip");
+    press('z', CTRL);
+    expect(ui_peek(0x13) == 16, "one Ctrl+Z undoes it");
+
+    // Record: every field inside follows, a second flip restores it.
+    goto_("0x10");
+    run("Toggle Record Byte Order");
+    expect(statusAt("0x14").endsWith("  LE") && statusAt("0x10").endsWith("  LE"),
+        "Toggle Record flips every field in the record");
+    goto_("0x10");
+    run("Toggle Record Byte Order");
+    expect(statusAt("0x14").endsWith("  LE[BE]"), "flipping again restores the format's order");
+
+    // Outside fields: the document's.
+    goto_("0");
+    run("Toggle Byte Order");
+    expect(statusAt("0").endsWith("  BE") && statusAt("0x10").endsWith("  BE"),
+        "outside fields the document flips");
+    goto_("0");
+    run("Toggle Byte Order");
+    expect(statusAt("0x10").endsWith("  LE[BE]"), "and flips back");
     press('w', CTRL);
 }
 

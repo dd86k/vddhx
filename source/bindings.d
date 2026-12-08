@@ -173,6 +173,7 @@ immutable Command[] BINDABLE = [
     Command("toggle-breadcrumbs", CMD_CRUMBS,       ""),
     Command("toggle-field-tooltips", CMD_FIELD_TIPS, ""),
     Command("toggle-endian",    CMD_ENDIAN,         ""),
+    Command("toggle-endian-record", CMD_ENDIAN_RECORD, ""),
     Command("columns",          CMD_COLUMNS,        ""),
     Command("charset",          CMD_CHARSET,        ""),
     Command("address",          CMD_ADDRESS,        ""),

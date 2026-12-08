@@ -51,7 +51,7 @@ public enum
     CMD_SPLIT, CMD_SPLIT_DOWN, CMD_CLOSE_PANE, CMD_PANE_NEXT, CMD_PANE_PREV,
     CMD_TAB_MOVE, CMD_TAB_LEFT, CMD_TAB_RIGHT,
     CMD_ZOOM_IN, CMD_ZOOM_OUT, CMD_ZOOM_RESET,
-    CMD_MINIMAP, CMD_CRUMBS, CMD_FIELD_TIPS, CMD_ENDIAN, CMD_COLUMNS, CMD_CHARSET, CMD_ADDRESS,
+    CMD_MINIMAP, CMD_CRUMBS, CMD_FIELD_TIPS, CMD_ENDIAN, CMD_ENDIAN_RECORD, CMD_COLUMNS, CMD_CHARSET, CMD_ADDRESS,
     CMD_HASH,
     CMD_SETTINGS, CMD_KEYS, CMD_ABOUT, CMD_QUIT,
     // Key bindings only.
@@ -140,6 +140,8 @@ public immutable Entry[] COMMANDS = [
     Entry("Toggle Field Tooltips",  "", CMD_FIELD_TIPS,    "hover pointer mouse field structure format tip popup"),
     Entry("Toggle Byte Order",      "", CMD_ENDIAN,        "endian endianness little big le be swap order inspector "
         ~ "pattern"),
+    Entry("Toggle Record Byte Order", "", CMD_ENDIAN_RECORD, "endian endianness little big le be swap order "
+        ~ "structure container region field"),
     Entry("Columns...",             "", CMD_COLUMNS,       "width row bytes per line wrap 8 16 24 32 auto fit resize"),
     Entry("Character Set...",       "", CMD_CHARSET,       "charset encoding text lane ascii cp437 ibm dos oem "
         ~ "ebcdic mainframe mac roman latin1 iso 8859 win1252 windows"),
@@ -245,6 +247,7 @@ public immutable MenuDef[] MENUS = [
     MenuDef("&View", [
         MenuRow("Inspect Bytes...", CMD_INSPECT),
         MenuRow("Big Endian", CMD_ENDIAN),
+        MenuRow("Flip Record Byte Order", CMD_ENDIAN_RECORD),
         MenuRow("Columns...", CMD_COLUMNS),
         MenuRow("Character Set...", CMD_CHARSET),
         MenuRow("Offset Format...", CMD_ADDRESS),
@@ -273,7 +276,8 @@ public bool ui_menu_toggle(int id, out bool on)
     switch (id)
     {
     case CMD_READONLY:  on = focusedDoc.restricted;                 return true;
-    case CMD_ENDIAN:    on = focusedDoc.endian == Endian.bigEndian; return true;
+    case CMD_ENDIAN:    on = (ui_on_hex() ? ui_inspect_endian() : focusedDoc.endian) == Endian.bigEndian;
+        return true;
     case CMD_MINIMAP:   on = prefs.minimap;                         return true;
     case CMD_CRUMBS:    on = prefs.crumbs;                          return true;
     case CMD_FIELD_TIPS: on = prefs.fieldTips;                      return true;
@@ -404,6 +408,7 @@ public void ui_omni_run(int id)
     case CMD_CRUMBS:    ui_toggle_crumbs();    break;
     case CMD_FIELD_TIPS: ui_toggle_field_tips(); break;
     case CMD_ENDIAN:    ui_endian_toggle();    break;
+    case CMD_ENDIAN_RECORD: ui_endian_toggle(true); break;
     case CMD_FIND_NEXT: ui_find_repeat(false); break;
     case CMD_FIND_PREV: ui_find_repeat(true);  break;
     case CMD_FIND_REPLACE_NEXT: ui_replace_repeat(); break;

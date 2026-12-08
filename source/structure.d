@@ -12,6 +12,8 @@
 /// Authors: dd86k <dd@dax.moe>
 module structure;
 
+import std.algorithm.searching : canFind;
+import std.algorithm.mutation : remove;
 import std.conv : to;
 import std.format : format;
 import std.system : Endian;
@@ -545,6 +547,9 @@ struct StructureCache
 
     // Last answer, so in-order walks skip the search. See structure_index.
     size_t hint;
+
+    // Indices of spans whose byte order the user flipped. See structure_flip.
+    size_t[] flips;
 }
 
 /// Bind a structure and document to a cache, clearing it.
@@ -612,15 +617,44 @@ StructureRole structure_role(ref StructureCache c, long at)
 }
 
 /// Byte order in force at `at`: the innermost span's, else its nearest
-/// container's. Returns: StructureOrder.none if no span sets one, so the
-/// document's order applies.
+/// container's, inverted once per flipped span holding `at`.
+/// Returns: StructureOrder.none if no span sets one, so the document's order
+/// applies.
 StructureOrder structure_order(ref StructureCache c, long at)
+{
+    StructureOrder order;
+    bool flip;
+    for (ptrdiff_t i = structure_index(c, at); i >= 0; i = c.spans[i].parent)
+    {
+        if (order == StructureOrder.none)
+            order = c.spans[i].order;
+        if (c.flips.canFind(i))
+            flip = !flip;
+    }
+    if (flip == false || order == StructureOrder.none)
+        return order;
+    return order == StructureOrder.little ? StructureOrder.big : StructureOrder.little;
+}
+
+/// Flip the byte order of the span supplying it at `at`, or with `record` of
+/// the nearest container with one, so everything inside follows. Flipping
+/// again undoes it. Flips last until an edit reparses the span.
+/// Returns: false if no such span, so the document's order applies.
+bool structure_flip(ref StructureCache c, long at, bool record)
 {
     ptrdiff_t i = structure_index(c, at);
     for (; i >= 0; i = c.spans[i].parent)
-        if (c.spans[i].order != StructureOrder.none)
-            return c.spans[i].order;
-    return StructureOrder.none;
+        if (c.spans[i].order != StructureOrder.none &&
+            (record == false || c.spans[i].role == StructureRole.none))
+            break;
+    if (i < 0)
+        return false;
+
+    size_t before = c.flips.length;
+    c.flips = c.flips.remove!(f => f == i);
+    if (c.flips.length == before)
+        c.flips ~= i;
+    return true;
 }
 
 /// All spans, parsing up to `budget` of them. `whole` is false if cut short.
@@ -645,7 +679,7 @@ const(StructureSpan)[] structure_spans(ref StructureCache c, size_t budget, out 
 /// it, whose registration may depend on changed bytes. Spans are dropped, not
 /// shifted like bookmarks. Spans ending up to STRUCTURE_LOOKAHEAD bytes before
 /// `from` are reparsed too, as they may have read it, or been cut short by
-/// the end of the document.
+/// the end of the document. Flips on dropped spans go with them.
 void structure_invalidate(ref StructureCache c, long from)
 {
     long resume = from;
@@ -659,6 +693,7 @@ void structure_invalidate(ref StructureCache c, long from)
 
     c.spans.length = keep;
     c.spans.assumeSafeAppend();
+    c.flips = c.flips.remove!(f => f >= keep);
     if (c.impl)
         c.impl.forget();
     c.builder.at = resume;
@@ -1255,4 +1290,24 @@ unittest
     // Cut scalar: a plain field.
     assert(structure_at(c, 12, s) && s.type == StructureType.none && s.length == 2);
     assert(structure_order(c, 12) == StructureOrder.none);
+
+    // Flips: a field alone, a record with everything inside, undone by a
+    // second flip, dropped with the span on edit.
+    assert(structure_flip(c, 4, false));
+    assert(structure_order(c, 4) == StructureOrder.big);
+    assert(structure_order(c, 8) == StructureOrder.little);
+    assert(structure_flip(c, 8, true));
+    assert(structure_order(c, 4) == StructureOrder.little);
+    assert(structure_order(c, 8) == StructureOrder.big);
+    assert(structure_flip(c, 4, false));
+    assert(structure_order(c, 4) == StructureOrder.big);
+    assert(structure_flip(c, 0, false) == false);
+    assert(structure_flip(c, 0, true) == false);
+    assert(structure_flip(c, 2, true) == false); // top-level field, no record
+    assert(structure_flip(c, 2, false));
+    assert(structure_order(c, 2) == StructureOrder.little);
+
+    structure_invalidate(c, 13); // reparses from the record
+    assert(structure_order(c, 2) == StructureOrder.little);
+    assert(c.flips == [ 1 ]); // the u16 before it
 }
