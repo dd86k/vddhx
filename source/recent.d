@@ -111,7 +111,7 @@ void recent_update(scope void delegate(ref string[]) change)
         rename(tmp, filePath);
     }
     catch (Exception e)
-        logWarn("%s: %s", filePath, e.msg);
+        logWarning("%s: %s", filePath, e.msg);
 }
 
 /// Read the list at `path` into `into`, empty if the file is missing.
@@ -130,7 +130,7 @@ bool recent_read(string path, ref string[] into)
     }
     catch (Exception e)
     {
-        logWarn("%s: %s", path, e.msg);
+        logWarning("%s: %s", path, e.msg);
         return false;
     }
 

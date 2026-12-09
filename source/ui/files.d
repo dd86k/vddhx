@@ -671,7 +671,7 @@ void ui_save_pending(string dest)
         {
             ui_status("%s is open in another tab; close it first",
                 ui_clip(baseName(dest), 40));
-            logWarn("save as: %s is already open as another document", dest);
+            logWarning("save as: %s is already open as another document", dest);
             return;
         }
 
@@ -689,7 +689,7 @@ void ui_save_pending(string dest)
             then();
         return;
     }
-    logWarn("save as: the document was closed before a destination was chosen");
+    logWarning("save as: the document was closed before a destination was chosen");
 }
 
 /// Prompt buttons, by index.

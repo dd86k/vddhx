@@ -91,7 +91,7 @@ void prefs_load()
         text = readText(path);
     catch (Exception e)
     {
-        logWarn("%s: %s", path, e.msg);
+        logWarning("%s: %s", path, e.msg);
         return;
     }
 
@@ -117,7 +117,7 @@ bool prefs_save()
 {
     if (savePath is null)
     {
-        logWarn("no place to save settings");
+        logWarning("no place to save settings");
         return false;
     }
 
@@ -337,17 +337,17 @@ void prefs_parse(ref Prefs p, const(string)[] text, string path)
             if (prefs_binding(line, b))
                 bind_apply(b);
             else
-                logWarn("%s:%u: ignored: %s", path, i + 1, line);
+                logWarning("%s:%u: ignored: %s", path, i + 1, line);
             continue;
         }
         if (key == "color")
         {
             if (prefs_color(line) == false)
-                logWarn("%s:%u: ignored: %s", path, i + 1, line);
+                logWarning("%s:%u: ignored: %s", path, i + 1, line);
             continue;
         }
         if (prefs_set(p, key, value) == false)
-            logWarn("%s:%u: ignored: %s", path, i + 1, line);
+            logWarning("%s:%u: ignored: %s", path, i + 1, line);
     }
 }
 

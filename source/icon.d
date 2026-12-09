@@ -30,7 +30,7 @@ void icon_apply(Host window)
     {
         if (exists(buildPath(exeDir(), "..", "Info.plist")))
         {
-            logDebugging("window icon: app bundle's");
+            logDebug("window icon: app bundle's");
             return;
         }
     }
@@ -38,7 +38,7 @@ void icon_apply(Host window)
     Image icon = load();
     if (icon is null)
     {
-        logWarn("no window icon found");
+        logWarning("no window icon found");
         return;
     }
 
@@ -51,7 +51,7 @@ string exeDir()
     try return thisExePath().dirName;
     catch (Exception e)
     {
-        logWarn("thisExePath: %s", e.msg);
+        logWarning("thisExePath: %s", e.msg);
         return ".";
     }
 }
@@ -65,7 +65,7 @@ Image load()
     {
         if (exists(path) == false)
         {
-            logDebugging("icon %s: absent", path);
+            logDebug("icon %s: absent", path);
             continue;
         }
         Image img;
@@ -73,10 +73,10 @@ Image load()
             img = loadPNG(path);
         catch (Exception e)
         {
-            logDebugging("icon %s: %s", path, e.msg);
+            logDebug("icon %s: %s", path, e.msg);
             continue;
         }
-        logDebugging("window icon %dx%d from %s", img.width, img.height, path);
+        logDebug("window icon %dx%d from %s", img.width, img.height, path);
         return img;
     }
     return null;

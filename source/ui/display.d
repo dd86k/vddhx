@@ -110,7 +110,7 @@ public void ui_theme_apply()
     systemDark = host_dark();
     string name = prefs_theme_name(prefs, systemDark);
     if (theme_use(name) == false)
-        logWarn("theme %s could not be read", name);
+        logWarning("theme %s could not be read", name);
 }
 
 /// Ditto, whether the OS was in dark mode.

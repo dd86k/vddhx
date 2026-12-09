@@ -254,6 +254,6 @@ bool ui_inspect_write()
     structureEdited(d, at);
     v.hex.dataSize = d.editor.size();
     ui_select_range(*v, cast(size_t) at, data.length);
-    logDebugging("wrote %s at %#x", ui_inspect_label(type), at);
+    logDebug("wrote %s at %#x", ui_inspect_label(type), at);
     return true;
 }

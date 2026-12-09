@@ -80,7 +80,7 @@ void start(Host host, string[] paths, string themeName)
     host_init(host);
     ui_theme_apply();
     if (themeName.length && theme_use(themeName) == false)
-        logWarn("no theme %s", themeName);
+        logWarning("no theme %s", themeName);
     ui_zoom(0);
     ui_fonts(false);
     ui_init();
@@ -254,9 +254,10 @@ int main(string[] args)
 
     // Headless runs don't rotate out a real session's log.
     bool headlessRun = keyChecks || shotsDir.length || shotPath.length || timings;
-    LogLevel level = trace ? LogLevel.trace : verbose ? LogLevel.debugging : LogLevel.info;
-    logging_init(level, headlessRun == false);
-    logging_sdl(level);
+    LogLevel levels = logUpTo(trace ? LogLevel.trace
+        : verbose ? LogLevel.debugging : LogLevel.info);
+    logging_init(levels, headlessRun == false);
+    logging_sdl(levels);
     host_set_builtin(builtinFont);
 
     string[] wh = size.split("x");

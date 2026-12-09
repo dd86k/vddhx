@@ -177,7 +177,7 @@ void ui_write_commit(const(char)[] typed)
 
     v.hex.dataSize = d.editor.size();
     ui_select_range(*v, cast(size_t) req.start, cast(size_t) req.length);
-    logDebugging("%s: %d byte(s) at %#x", verb, req.length, req.start);
+    logDebug("%s: %d byte(s) at %#x", verb, req.length, req.start);
 }
 
 /// Open dialog for Insert File (`insert`) or Replace with File, as ddhx's
@@ -248,7 +248,7 @@ void ui_file_write(string path, bool insert)
     string verb = insert ? "insert file" : "replace with file";
     if (v is null || ui_view_pane(v) is null)
     {
-        logWarn("%s: the tab was closed before a file was chosen", verb);
+        logWarning("%s: the tab was closed before a file was chosen", verb);
         return;
     }
     Document* d = v.doc;

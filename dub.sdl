@@ -4,7 +4,7 @@ authors "dd86k <dd@dax.moe>"
 copyright "Copyright © 2026, dd86k <dd@dax.moe>"
 license "MIT"
 
-dependency "ddlogger" repository="git+https://github.com/dd86k/ddlogger.git" version="dcab663a80d496c1d3c7fee4c406ed7f763e5fdb"
+dependency "ddlogger" version="==1.0.0"
 dependency "ddhx" repository="git+https://github.com/dd86k/ddhx.git" version="fe4e9f11364bc3a1a3abd5d7e2720e3a18c36171"
 dependency "dentrite" repository="git+https://github.com/dd86k/dentrite.git" version="951ee7e42ea0e4cd6294f91d9e414b5806a90df0"
 dependency "sha3-d" version="==1.3.0"

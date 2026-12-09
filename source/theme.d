@@ -519,7 +519,7 @@ void theme_scan()
         }
     }
     catch (Exception e)
-        logWarn("%s: %s", dir, e.msg);
+        logWarning("%s: %s", dir, e.msg);
     sort(users);
     listed = theme_names() ~ users;
 }
@@ -1062,7 +1062,7 @@ void theme_read(const(string)[] text, string path,
         ptrdiff_t s = w.length == 3 && w[0] == "color" ? theme_index(w[1]) : -1;
         if (s < 0 || theme_parse(cast(Scheme) s, w[2], c) == false)
         {
-            logWarn("%s:%u: ignored: %s", path, i + 1, line);
+            logWarning("%s:%u: ignored: %s", path, i + 1, line);
             continue;
         }
         foreach (size_t side; 0 .. 2)

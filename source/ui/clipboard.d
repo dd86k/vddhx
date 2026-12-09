@@ -69,7 +69,7 @@ bool copySelection(bool asText)
     size_t len = high - low + 1;
     if (len > COPY_MAX)
     {
-        logWarn("copy refused: %s bytes selected, over the %s byte limit", len, COPY_MAX);
+        logWarning("copy refused: %s bytes selected, over the %s byte limit", len, COPY_MAX);
         return false;
     }
 
@@ -110,7 +110,7 @@ bool copySelection(bool asText)
     }
     if (host_copy(text.data) == false)
         return false;
-    logDebugging("copied %s byte(s) from %#x%s", done, low, asText ? " as text" : "");
+    logDebug("copied %s byte(s) from %#x%s", done, low, asText ? " as text" : "");
     // Report characters, so the user can tell the copy happened.
     if (asText)
         ui_status("Copied %s character%s", done, done == 1 ? "" : "s");
@@ -188,7 +188,7 @@ public void ui_paste()
     ubyte[] bytes = parseHexText(clip.toStringz);
     if (bytes.length == 0)
     {
-        logWarn("paste refused: the clipboard does not hold hex byte pairs");
+        logWarning("paste refused: the clipboard does not hold hex byte pairs");
         return;
     }
 
@@ -242,7 +242,7 @@ public void ui_paste()
     view.hex.dataSize = editor.size();
     hex_set_caret(view.hex, ok ? low + bytes.length : low);
     if (ok)
-        logDebugging("pasted %s byte(s) at %#x", bytes.length, low);
+        logDebug("pasted %s byte(s) at %#x", bytes.length, low);
 }
 
 /// Parse clipboard hex text. Null unless the whole text is separated hex pairs

@@ -22,12 +22,12 @@ private enum string FILENAME = "vddhx.log";
 
 private __gshared string logFolder;
 
-/// Set the level, open the log file, log the basics for bug reports.
+/// Set the level mask, open the log file, log the basics for bug reports.
 /// Add console appenders first so a file open failure can be reported.
-void logging_init(LogLevel level, bool file)
+void logging_init(LogLevel levels, bool file)
 {
-    logSetLevel(level);
-    string path = file ? openFile(level) : null;
+    logSetLevels(levels);
+    string path = file ? openFile(levels) : null;
     logInfo("vddhx %s, built with %s, on %s", VERSION, COMPILER, platform());
     if (path)
         logInfo("logging to %s", path);
@@ -40,18 +40,18 @@ string logging_folder()
 }
 
 /// Route SDL's messages, and dentrite's, through ddlogger. Before the window.
-void logging_sdl(LogLevel level)
+void logging_sdl(LogLevel levels)
 {
     setLogSink(&onLog);
     // SDL filters by its own priorities before the hook ever sees a message.
-    if (level >= LogLevel.trace)
+    if ((levels & LogLevel.trace) != 0)
         SDL_SetLogPriorities(SDL_LogPriority.verbose);
     logInfo("SDL %s", versionText(SDL_GetVersion()));
 }
 
-/// Start this session's log file at `level`, its path or null. The last one is
-/// kept as .old so a crash log survives relaunch.
-private string openFile(LogLevel level)
+/// Start this session's log file with mask `levels`, its path or null. The last
+/// one is kept as .old so a crash log survives relaunch.
+private string openFile(LogLevel levels)
 {
     string base = stateFolder();
     if (base is null)
@@ -65,17 +65,17 @@ private string openFile(LogLevel level)
             rename(path, path ~ ".old");
     }
     catch (Exception e) // Windows: another instance holds it, share it
-        logDebugging("%s: %s", path, e.msg);
+        logDebug("%s: %s", path, e.msg);
 
     try
     {
         FileAppender appender = new FileAppender(path);
-        appender.setLogLevel(level);
+        appender.setLevels(levels);
         logAddAppender(appender);
     }
     catch (Exception e)
     {
-        logWarn("%s: %s", path, e.msg);
+        logWarning("%s: %s", path, e.msg);
         return null;
     }
     logFolder = dirName(path);
@@ -128,9 +128,9 @@ private void onLog(Severity severity, string from, const(char)[] text) nothrow
     {
     case Severity.critical: logCritical("%s: %s", from, text); break;
     case Severity.error:    logError("%s: %s", from, text); break;
-    case Severity.warning:  logWarn("%s: %s", from, text); break;
+    case Severity.warning:  logWarning("%s: %s", from, text); break;
     case Severity.info:     logInfo("%s: %s", from, text); break;
-    case Severity.debug_:   logDebugging("%s: %s", from, text); break;
+    case Severity.debug_:   logDebug("%s: %s", from, text); break;
     case Severity.trace:    logTrace("%s: %s", from, text); break;
     }
 }

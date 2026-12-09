@@ -76,7 +76,7 @@ void ui_project_open(string path)
     size_t line;
     if (string error = project_parse(text, prefs, p, line))
     {
-        logWarn("project: %s:%u: %s", path, line, error);
+        logWarning("project: %s:%u: %s", path, line, error);
         ui_status("%s, line %u: %s", ui_clip(baseName(path), 32), line, error);
         return;
     }

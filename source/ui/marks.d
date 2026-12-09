@@ -245,7 +245,7 @@ void ui_marks_load(string path)
     string error = bookmark_parse(text, runs, line);
     if (error)
     {
-        logWarn("bookmarks: %s:%u: %s", path, line, error);
+        logWarning("bookmarks: %s:%u: %s", path, line, error);
         ui_status("%s, line %u: %s", ui_clip(baseName(path), 32), line, error);
         return;
     }

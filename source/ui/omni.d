@@ -457,7 +457,7 @@ void ui_omni_accept(OmniMode mode, int id, bool transfer = false)
         if (a.ok)
         {
             hex_set_caret(focusedView.hex, cast(size_t) a.pos); // scrolls to it
-            logDebugging("went to %#x", a.pos);
+            logDebug("went to %#x", a.pos);
         }
         focusedView.hex.takeFocus = true;
         break;
@@ -535,7 +535,7 @@ void ui_omni_accept(OmniMode mode, int id, bool transfer = false)
         {
             // Select the field, so the status bar shows its length.
             ui_select_range(focusedView, cast(size_t) spans[id].at, cast(size_t) spans[id].length);
-            logDebugging("went to %s at %#x", spans[id].name, spans[id].at);
+            logDebug("went to %s at %#x", spans[id].name, spans[id].at);
         }
         focusedView.hex.takeFocus = true;
         break;

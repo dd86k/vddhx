@@ -147,7 +147,7 @@ bool host_set_font(bool mono, string spec)
     FontFile f = font_spec_file(spec);
     if (f.path.length == 0 && f.data.length == 0)
     {
-        logWarn("no font %s", spec);
+        logWarning("no font %s", spec);
         return false;
     }
     try
@@ -158,7 +158,7 @@ bool host_set_font(bool mono, string spec)
     }
     catch (Exception e)
     {
-        logWarn("%s: %s", f.path, e.msg);
+        logWarning("%s: %s", f.path, e.msg);
         return false;
     }
     logInfo("%s font: %s", mono ? "hex" : "UI", f.path);
