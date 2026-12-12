@@ -16,6 +16,7 @@ import dentrite.geom : Point;
 import dentrite.headless : HeadlessPlatform;
 import dentrite.host : Host, LibraryStyles;
 import dentrite.node : PaintContext;
+import dentrite.platform : TouchSizes;
 import dentrite.signals;
 import dentrite.text : FontFile, FontKind;
 import dentrite.theme : Theme;
@@ -62,6 +63,7 @@ WindowOptions options(int width, int height)
         o.fontFiles[i] = FontFile(data: data);
     o.systemFallbacks = host_builtin() == false;
     o.accessibility = true;
+    o.touchSizes = TouchSizes.follow;
     o.checkTheme = (Theme t) { t.check!(LibraryStyles, HexStyle, CrumbStyle)(); };
     return o;
 }
