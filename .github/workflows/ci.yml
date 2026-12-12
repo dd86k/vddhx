@@ -43,19 +43,30 @@ jobs:
           ~/.dub
           ~/AppData/Local/dub
         key: dub-test-${{ matrix.os }}-${{ matrix.dc }}-${{ hashFiles('dub.sdl') }}
-    # SDL3, FreeType and HarfBuzz: distro and Homebrew packages, built from
-    # source on Windows (the static configuration, as the release builds).
+    # SDL3, FreeType and HarfBuzz: distro packages on Linux, built from source
+    # elsewhere (the static configuration, as the release builds).
+    # NOTE: Homebrew has no bottles for Intel macOS (Tier 3), so a dependency
+    #       bump rebuilds the world from source and breaks.
     - name: Install libraries (Linux)
       if: runner.os == 'Linux'
       run: |
         sudo apt-get update
         sudo apt-get install -y libsdl3-dev libfreetype-dev libharfbuzz-dev
-    # clang reads LIBRARY_PATH, Homebrew's prefix is not searched otherwise.
-    - name: Install libraries (macOS)
+    # Same target and cache key as the macos job, so the archives are shared.
+    - name: Set deployment target (macOS)
       if: runner.os == 'macOS'
-      run: |
-        brew install sdl3 freetype harfbuzz
-        echo "LIBRARY_PATH=$(brew --prefix)/lib" >> "$GITHUB_ENV"
+      run: echo "MACOSX_DEPLOYMENT_TARGET=11.0" >> "$GITHUB_ENV"
+    - id: libs-mac
+      if: runner.os == 'macOS'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.local/lib
+          ~/.local/include
+        key: libs-${{ matrix.os }}-${{ env.MACOSX_DEPLOYMENT_TARGET }}-${{ hashFiles('tools/build-libs.d') }}
+    - name: Build libraries (macOS)
+      if: runner.os == 'macOS' && steps.libs-mac.outputs.cache-hit != 'true'
+      run: ldc2 -run tools/build-libs.d
     - id: libs
       if: runner.os == 'Windows'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -69,10 +80,10 @@ jobs:
     - name: Fetch dependencies
       run: dub upgrade --missing-only -v
     - name: Unit tests
-      run: dub test -c ${{ runner.os == 'Windows' && 'static' || 'application' }}
+      run: dub test -c ${{ runner.os == 'Linux' && 'application' || 'static' }}
     # Makes sure binary runs even if tests are passing
     - name: Compile and run
-      run: dub run -c ${{ runner.os == 'Windows' && 'static' || 'application' }} -- --version
+      run: dub run -c ${{ runner.os == 'Linux' && 'application' || 'static' }} -- --version
 
   # Each format is built on its own distro family so dpkg-shlibdeps and rpmbuild
   # pick up glibc requirements users actually have (see tools/package.d).
