@@ -314,3 +314,26 @@ unittest
     c = run(tiff, mm);
     assert(structure_at(c, 4, sp) && sp.name == "trailing data");
 }
+
+// One char is a number shown as text, char[] is bytes.
+unittest
+{
+    Script s = dsl_compile(`
+        structure "T" : le;
+        detect ` ~ "`utf8:A`" ~ `;
+        char letter == 'A';
+        u8 next == letter + 1;
+        char[2] pair == "CD";
+        char digit;
+        u8[digit - '0'] data;
+    `);
+    ubyte[] doc = cast(ubyte[]) "ABCD3xyz".dup;
+    StructureCache c = run(s, doc);
+    StructureSpan sp;
+    assert(structure_at(c, 0, sp) && sp.name == "letter" && sp.role == StructureRole.text);
+    assert(structure_at(c, 1, sp) && sp.name == "next");
+    assert(structure_at(c, 5, sp) && sp.name == "data" && sp.length == 3);
+    doc[0] = 'B';
+    c = run(s, doc);
+    assert(structure_at(c, 1, sp) && sp.name == "trailing data");
+}

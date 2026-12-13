@@ -118,8 +118,8 @@ final class StructDef
     string name;
     /// Statements run per instance.
     Stmt[] body;
-    /// Fields declared anywhere in the body.
-    bool[string] declared;
+    /// Field declarations anywhere in the body, by name, one per branch.
+    Stmt[][string] declared;
     /// Position, for errors.
     uint line, col;
 }
@@ -196,6 +196,6 @@ final class Script
     StructDef[string] structs;
     /// Top-level statements.
     Stmt[] top;
-    /// Fields declared at top level.
-    bool[string] declared;
+    /// Field declarations at top level, by name, one per branch.
+    Stmt[][string] declared;
 }

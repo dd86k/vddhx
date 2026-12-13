@@ -704,14 +704,15 @@ private struct Parser
     }
 }
 
-/// Resolve type names, fold enum members, and check every name is declared.
+/// Resolve type names, fold enum members, and check every name is declared
+/// and every comparison is between values that compare.
 private void resolve(Script s)
 {
     foreach (Stmt st; s.top)
-        collect(st, s.declared);
+        collect(s, st, s.declared);
     foreach (StructDef d; s.structs)
         foreach (Stmt st; d.body)
-            collect(st, d.declared);
+            collect(s, st, d.declared);
 
     foreach (Stmt st; s.top)
         check(s, st, s.declared, null);
@@ -726,37 +727,10 @@ private noreturn failAt(uint line, uint col, string msg)
     throw new ScriptError(msg, line, col);
 }
 
-/// Add fields declared by `st` and its branches to `names`.
-private void collect(Stmt st, ref bool[string] names)
+/// Add fields declared by `st` and its branches to `names`, resolving their
+/// types.
+private void collect(Script s, Stmt st, ref Stmt[][string] names)
 {
-    final switch (st.kind)
-    {
-    case StmtKind.field:
-        names[st.name] = true;
-        break;
-    case StmtKind.if_:
-        collect(st.then, names);
-        if (st.else_)
-            collect(st.else_, names);
-        break;
-    case StmtKind.switch_:
-        foreach (ref Case c; st.cases)
-            foreach (Stmt inner; c.body)
-                collect(inner, names);
-        break;
-    case StmtKind.block:
-        foreach (Stmt inner; st.body)
-            collect(inner, names);
-        break;
-    case StmtKind.name, StmtKind.order:
-        break;
-    }
-}
-
-/// Check `st` with fields `own` (and `outer`, the top level, for structs).
-private void check(Script s, Stmt st, ref bool[string] own, bool[string] outer)
-{
-    bool top = outer is null;
     final switch (st.kind)
     {
     case StmtKind.field:
@@ -773,37 +747,69 @@ private void check(Script s, Stmt st, ref bool[string] own, bool[string] outer)
             else
                 failAt(st.line, st.col, format("unknown type '%s'", st.type.name));
         }
+        names[st.name] ~= st;
+        break;
+    case StmtKind.if_:
+        collect(s, st.then, names);
+        if (st.else_)
+            collect(s, st.else_, names);
+        break;
+    case StmtKind.switch_:
+        foreach (ref Case c; st.cases)
+            foreach (Stmt inner; c.body)
+                collect(s, inner, names);
+        break;
+    case StmtKind.block:
+        foreach (Stmt inner; st.body)
+            collect(s, inner, names);
+        break;
+    case StmtKind.name, StmtKind.order:
+        break;
+    }
+}
+
+/// Check `st` with fields `own` (and `outer`, the top level, for structs).
+private void check(Script s, Stmt st, ref Stmt[][string] own, Stmt[][string] outer)
+{
+    bool top = outer is null;
+    final switch (st.kind)
+    {
+    case StmtKind.field:
         if (st.type.kind == TypeKind.struct_ && st.role != StructureRole.none)
             failAt(st.line, st.col, "a struct field has no role, its fields do");
         if (st.type.kind == TypeKind.struct_ && st.check)
             failAt(st.line, st.col, "a struct field can't be checked, check its fields");
         if (st.type.kind != TypeKind.struct_ && st.array == false && st.within)
             failAt(st.line, st.col, "within limits a struct or an array");
-        checkExpr(s, st.count, own, outer, false);
-        checkExpr(s, st.check, own, outer, false);
-        checkExpr(s, st.within, own, outer, false);
-        checkExpr(s, st.until, own, outer, true);
+        checkExpr(s, st.count, own, outer, null);
+        checkExpr(s, st.check, own, outer, null);
+        checkExpr(s, st.within, own, outer, null);
+        checkExpr(s, st.until, own, outer, st);
         break;
     case StmtKind.name:
         if (top)
             failAt(st.line, st.col, "name = names a struct instance, use it inside one");
-        checkExpr(s, st.value, own, outer, false);
+        checkExpr(s, st.value, own, outer, null);
         break;
     case StmtKind.order:
-        checkExpr(s, st.value, own, outer, false);
+        checkExpr(s, st.value, own, outer, null);
         break;
     case StmtKind.if_:
-        checkExpr(s, st.value, own, outer, false);
+        checkExpr(s, st.value, own, outer, null);
         check(s, st.then, own, outer);
         if (st.else_)
             check(s, st.else_, own, outer);
         break;
     case StmtKind.switch_:
-        checkExpr(s, st.value, own, outer, false);
+        checkExpr(s, st.value, own, outer, null);
+        Static subject = staticOf(st.value, own, outer, null);
         foreach (ref Case c; st.cases)
         {
             foreach (Expr v; c.values)
-                checkExpr(s, v, own, outer, false);
+            {
+                checkExpr(s, v, own, outer, null);
+                comparable(st.value, subject, v, staticOf(v, own, outer, null));
+            }
             foreach (Stmt inner; c.body)
                 check(s, inner, own, outer);
         }
@@ -816,8 +822,8 @@ private void check(Script s, Stmt st, ref bool[string] own, bool[string] outer)
 }
 
 /// Check names in `e`, folding `Enum.member` into integers. `last` is allowed
-/// in until conditions only.
-private void checkExpr(Script s, Expr e, ref bool[string] own, bool[string] outer, bool inUntil)
+/// in the until condition of array `until` only.
+private void checkExpr(Script s, Expr e, ref Stmt[][string] own, Stmt[][string] outer, Stmt until)
 {
     if (e is null)
         return;
@@ -845,10 +851,10 @@ private void checkExpr(Script s, Expr e, ref bool[string] own, bool[string] oute
                 return;
             }
         }
-        checkExpr(s, e.a, own, outer, inUntil);
+        checkExpr(s, e.a, own, outer, until);
         return;
     case ExprKind.last:
-        if (inUntil == false)
+        if (until is null)
             failAt(e.line, e.col, "last is the newest element, only in until (...)");
         return;
     case ExprKind.peek:
@@ -862,17 +868,174 @@ private void checkExpr(Script s, Expr e, ref bool[string] own, bool[string] oute
         }
         return;
     default:
-        checkExpr(s, e.a, own, outer, inUntil);
-        checkExpr(s, e.b, own, outer, inUntil);
-        checkExpr(s, e.c, own, outer, inUntil);
+        checkExpr(s, e.a, own, outer, until);
+        checkExpr(s, e.b, own, outer, until);
+        checkExpr(s, e.c, own, outer, until);
         foreach (Expr x; e.list)
-            checkExpr(s, x, own, outer, inUntil);
+            checkExpr(s, x, own, outer, until);
+    }
+
+    if (e.kind != ExprKind.binary)
+        return;
+    switch (e.op)
+    {
+    case Op.eq, Op.ne:
+        comparable(e.a, staticOf(e.a, own, outer, until), e.b, staticOf(e.b, own, outer, until));
+        break;
+    case Op.in_, Op.notin:
+        Static left = staticOf(e.a, own, outer, until);
+        foreach (Expr x; e.list)
+            comparable(e.a, left, x, staticOf(x, own, outer, until));
+        break;
+    default:
+    }
+}
+
+/// Kind of value an expression has, as far as it's known before running.
+private enum Form : ubyte
+{
+    unknown, number, text, pattern, order, record, array,
+}
+
+/// Form of an expression, with the struct of a record or a struct array.
+private struct Static
+{
+    /// Form.
+    Form form;
+    /// Struct of a record, or of an array's elements.
+    StructDef def;
+    /// Whether a number is one `char`.
+    bool character;
+}
+
+/// Form of a value read by field `st`.
+private Static fieldStatic(Stmt st)
+{
+    bool bytes = st.type.kind == TypeKind.char_ ||
+        (st.type.kind == TypeKind.scalar && st.type.scalar == StructureType.u8 && st.array);
+    if (bytes && st.array)
+        return Static(Form.text);
+    if (st.type.kind == TypeKind.char_)
+        return Static(Form.number, null, true);
+    if (st.array)
+        return Static(Form.array, st.type.structDef);
+    if (st.type.kind == TypeKind.struct_)
+        return Static(Form.record, st.type.structDef);
+    return Static(Form.number);
+}
+
+/// Form of one element of array field `st`.
+private Static elementStatic(Stmt st)
+{
+    return st.type.kind == TypeKind.struct_ ? Static(Form.record, st.type.structDef) : Static(Form.number);
+}
+
+/// Form shared by every declaration in `decls`, or unknown.
+private Static declStatic(Stmt[] decls)
+{
+    Static first = fieldStatic(decls[0]);
+    foreach (Stmt st; decls[1 .. $])
+    {
+        Static other = fieldStatic(st);
+        if (other.form != first.form || other.def !is first.def || other.character != first.character)
+            return Static.init;
+    }
+    return first;
+}
+
+/// Form of `e` with fields `own` and `outer`, `until` being the array whose
+/// condition holds `last`.
+private Static staticOf(Expr e, ref Stmt[][string] own, Stmt[][string] outer, Stmt until)
+{
+    final switch (e.kind)
+    {
+    case ExprKind.integer, ExprKind.floating, ExprKind.boolean, ExprKind.unary,
+        ExprKind.here, ExprKind.dollar, ExprKind.peek, ExprKind.find:
+        return Static(Form.number);
+    case ExprKind.string_:
+        return Static(Form.text);
+    case ExprKind.pattern:
+        return Static(Form.pattern);
+    case ExprKind.order:
+        return Static(Form.order);
+    case ExprKind.ident:
+        if (Stmt[]* decls = e.text in own)
+            return declStatic(*decls);
+        if (outer !is null)
+            if (Stmt[]* decls = e.text in outer)
+                return declStatic(*decls);
+        return Static.init;
+    case ExprKind.member:
+        Static a = staticOf(e.a, own, outer, until);
+        if (a.form == Form.record && a.def !is null)
+        {
+            if (Stmt[]* decls = e.text in a.def.declared)
+                return declStatic(*decls);
+            return Static.init;
+        }
+        if (e.text == "length" && (a.form == Form.array || a.form == Form.text))
+            return Static(Form.number);
+        if (e.text == "last" && a.form == Form.array)
+            return a.def !is null ? Static(Form.record, a.def) : Static(Form.number);
+        return Static.init;
+    case ExprKind.last:
+        return until !is null ? elementStatic(until) : Static.init;
+    case ExprKind.binary:
+        return e.op == Op.cat ? Static(Form.text) : Static(Form.number);
+    case ExprKind.cond:
+        Static b = staticOf(e.b, own, outer, until);
+        Static c = staticOf(e.c, own, outer, until);
+        return b.form == c.form && b.def is c.def ? b : Static.init;
+    }
+}
+
+/// Fail unless `a` (form `fa`) and `b` (form `fb`) can be compared.
+private void comparable(Expr a, Static fa, Expr b, Static fb)
+{
+    if (fa.form == Form.unknown || fb.form == Form.unknown)
+        return;
+    if (fa.form == Form.pattern && fb.form != Form.pattern)
+    {
+        comparable(b, fb, a, fa);
+        return;
+    }
+    Form x = fa.form, y = fb.form;
+    if ((x == Form.number && y == Form.number) || (x == Form.text && y == Form.text) ||
+        (x == Form.text && y == Form.pattern) || (x == Form.order && y == Form.order))
+        return;
+
+    if ((x == Form.text && y == Form.number) || (x == Form.number && y == Form.text))
+    {
+        Expr text = x == Form.text ? a : b;
+        Expr number = x == Form.text ? b : a;
+        bool character = x == Form.text ? fb.character : fa.character;
+        if (text.kind == ExprKind.ident)
+            failAt(b.line, b.col, format("%s is bytes, compare it with a string or a pattern", text.text));
+        if (character && number.kind == ExprKind.ident)
+            failAt(b.line, b.col, format("%s is one character, compare it with 'A'", number.text));
+        failAt(b.line, b.col, "bytes can't be compared with a number");
+    }
+    failAt(b.line, b.col, format("%s can't be compared with %s", formName(x), formName(y)));
+}
+
+/// Form as shown in messages.
+private string formName(Form f)
+{
+    final switch (f)
+    {
+    case Form.unknown: return "a value";
+    case Form.number:  return "a number";
+    case Form.text:    return "bytes";
+    case Form.pattern: return "a pattern";
+    case Form.order:   return "a byte order";
+    case Form.record:  return "a struct";
+    case Form.array:   return "an array";
     }
 }
 
 unittest
 {
-    import std.exception : assertThrown;
+    import std.exception : assertThrown, collectException;
 
     Script s = dsl_compile(`
         structure "PNG" : be;
@@ -913,4 +1076,20 @@ unittest
     assertThrown!ScriptError(dsl_compile(H ~ "u32 x; x = 2;"));                    // assigning a field
     assertThrown!ScriptError(dsl_compile(H ~ "name = \"a\";"));                    // name at top level
     assertThrown!ScriptError(dsl_compile("structure \"T\" : le; detect `nope`;")); // no prefix
+
+    // Bytes compare with strings and patterns, numbers and one char with numbers.
+    dsl_compile(H ~ "u8 a == 'A'; char b == 'B'; u8 n == b - '0'; char[2] c in [\"CD\", `x:00 ?`]; u8[2] d == c;");
+    dsl_compile(H ~ "struct S { char[4] t; } S[] s until (last.t == \"IEND\"); u8 n == s.length;");
+    dsl_compile(H ~ "u8 k; if (k) char[1] v; else u8 v; u8 w == v;");     // differs by branch, checked later
+    assertThrown!ScriptError(dsl_compile(H ~ "char a == \"A\";"));
+    assertThrown!ScriptError(dsl_compile(H ~ "char[1] a == 'A';"));
+    assertThrown!ScriptError(dsl_compile(H ~ "u8 a in [1, \"B\"];"));
+    assertThrown!ScriptError(dsl_compile(H ~ "char[4] a; switch (a) { case 1: u8 b; }"));
+    assertThrown!ScriptError(dsl_compile(H ~ "struct S { char[4] t; } S[] s until (last.t == 1);"));
+    assertThrown!ScriptError(dsl_compile(H ~ "struct S { u8 t; } S s; u8 n == s;"));
+    assertThrown!ScriptError(dsl_compile(H ~ "u32 a == `x:00 00 00 00`;"));
+    assertThrown!ScriptError(dsl_compile(H ~ "u8 a; order = a == le ? le : be;"));
+    assertThrown!ScriptError(dsl_compile(H ~ "u8 a; if ((a ? \"x\" ~ a : \"y\") == 1) u8 b;"));
+    ScriptError err = collectException!ScriptError(dsl_compile(H ~ "char c == \"A\";"));
+    assert(err.msg == "c is one character, compare it with 'A'" && err.col == 11, err.msg);
 }

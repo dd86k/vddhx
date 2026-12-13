@@ -561,9 +561,14 @@ final class ScriptStructure : IStructure
                     st.within ? region(st.within, env) - b.at : lim(env.limit) - b.at;
             StructureRole role = st.role != StructureRole.none ? st.role :
                 st.type.kind == TypeKind.char_ ? StructureRole.text : StructureRole.data;
-            v.kind = Kind.blob;
-            v.i = b.at;
-            v.len = n;
+            if (st.array)
+            {
+                v.kind = Kind.blob;
+                v.i = b.at;
+                v.len = n;
+            }
+            else // one char is a code unit, a number
+                v = read(StructureType.u8, b.at, StructureOrder.none);
             (*env.vars)[st.name] = v;
             leaf(role, st.display, n, StructureType.none, StructureOrder.none, env.limit);
         }
