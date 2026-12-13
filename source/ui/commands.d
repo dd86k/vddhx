@@ -78,8 +78,8 @@ public immutable Entry[] COMMANDS = [
     Entry("Next Difference",        "", CMD_DIFF_NEXT,     "diff compare change hunk forward"),
     Entry("Previous Difference",    "", CMD_DIFF_PREV,     "diff compare change hunk back backward"),
     Entry("Toggle Sync Caret",      "", CMD_DIFF_CARET,    "diff compare caret cursor follow sync link mirror"),
-    Entry("Save",                   "", CMD_SAVE,          "write store commit"),
-    Entry("Save As...",             "", CMD_SAVE_AS,       "write export copy to"),
+    Entry("Save File",              "", CMD_SAVE,          "write store commit"),
+    Entry("Save File As...",        "", CMD_SAVE_AS,       "write export copy to"),
     Entry("Close Tab",              "", CMD_CLOSE_TAB,     "shut document"),
     Entry("Close Other Tabs",       "", CMD_CLOSE_OTHERS,  "shut rest all but this keep only"),
     Entry("Toggle Read-Only",       "", CMD_READONLY,      "readonly lock unlock writable allow editing restricted "
@@ -181,7 +181,7 @@ public struct MenuDef
 public immutable MenuDef[] MENUS = [
     MenuDef("&File", [
         MenuRow("New Tab", CMD_NEW_TAB),
-        MenuRow("Open...", CMD_OPEN),
+        MenuRow("Open File...", CMD_OPEN),
         MenuRow(OPEN_DEVICE_LABEL, CMD_OPEN_DEVICE),
         MenuRow("Open Recent", MENU_RECENT),
         MenuRow(),
@@ -192,8 +192,8 @@ public immutable MenuDef[] MENUS = [
         MenuRow("Compare With...", CMD_COMPARE),
         MenuRow("Sync Caret", CMD_DIFF_CARET),
         MenuRow(),
-        MenuRow("Save", CMD_SAVE),
-        MenuRow("Save As...", CMD_SAVE_AS),
+        MenuRow("Save File", CMD_SAVE),
+        MenuRow("Save File As...", CMD_SAVE_AS),
         MenuRow("Refresh", CMD_REFRESH),
         MenuRow("Reload", CMD_RELOAD),
         MenuRow(),
