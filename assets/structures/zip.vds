@@ -1,0 +1,95 @@
+// ZIP: records in file order, front to back, without the central directory.
+// Entries are named by their file name. An entry with a data descriptor and
+// no size is measured by finding that descriptor.
+structure "ZIP" : le;
+detect `x:50 4b 03 04` | `x:50 4b 05 06` | `x:50 4b 07 08 50 4b 03 04`;
+
+enum Method : u16 {
+    stored = 0, shrunk = 1, implode = 6, deflate = 8, deflate64 = 9,
+    bzip2 = 12, lzma = 14, zstd = 93, xz = 95, aes = 99,
+}
+
+struct Extra {
+    @magic u16 id;
+    @length u16 size;
+    u8[size] data;
+}
+
+struct Descriptor {
+    if (peek!u32 == 0x08074b50)
+        @magic u8[4] signature;
+    @checksum u32 crc32;
+    u32 compressed_size;
+    u32 uncompressed_size;
+}
+
+struct Local {
+    @magic u8[4] signature;
+    u16 version_needed;
+    @flags u16 flags;
+    @flags Method compression;
+    @timestamp u16 modified_time;
+    @timestamp u16 modified_date;
+    @checksum u32 crc32;
+    u32 compressed_size;
+    u32 uncompressed_size;
+    @length u16 name_length;
+    @length u16 extra_length;
+    char[name_length] file_name;
+    name = file_name;
+    Extra[] extra within(extra_length);
+    if ((flags & 8) && compressed_size == 0)
+        u8[find(`x:50 4b 07 08`)] data;
+    else
+        u8[compressed_size] data;
+    if (flags & 8)
+        Descriptor descriptor;
+}
+
+struct Central {
+    @magic u8[4] signature;
+    u16 version_made_by;
+    u16 version_needed;
+    @flags u16 flags;
+    @flags Method compression;
+    @timestamp u16 modified_time;
+    @timestamp u16 modified_date;
+    @checksum u32 crc32;
+    u32 compressed_size;
+    u32 uncompressed_size;
+    @length u16 name_length;
+    @length u16 extra_length;
+    @length u16 comment_length;
+    u16 disk_start;
+    @flags u16 internal_attributes;
+    @flags u32 external_attributes;
+    @offset u32 local_header;
+    char[name_length] file_name;
+    name = file_name;
+    Extra[] extra within(extra_length);
+    char[comment_length] comment;
+}
+
+struct End {
+    @magic u8[4] signature;
+    u16 disk;
+    u16 central_disk;
+    @count u16 disk_entries;
+    @count u16 total_entries;
+    @length u32 central_size;
+    @offset u32 central_offset;
+    @length u16 comment_length;
+    char[comment_length] comment;
+}
+
+struct Record {
+    switch (peek!u32) {
+    case 0x04034b50: Local local;
+    case 0x02014b50: Central central;
+    case 0x06054b50: End end;
+    case 0x08074b50: @magic u8[4] spanning_marker;
+    default:         u8[find(`x:50 4b`)] unknown;
+    }
+}
+
+Record[] records;

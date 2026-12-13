@@ -435,6 +435,13 @@ struct StructureBuilder
         stack[depth++] = cast(int) index;
     }
 
+    /// Rename the innermost open container, for names read from its own fields.
+    void rename(string name)
+    {
+        if (dropped == 0 && depth > 0)
+            (*spans)[stack[depth - 1]].name = name;
+    }
+
     /// Close the innermost container. Measures it if open() was given -1.
     void close()
     {

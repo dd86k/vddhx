@@ -1,0 +1,1124 @@
+/// Structure script runner: an IStructure driving StructureBuilder from a Script.
+///
+/// The top level runs as an explicit frame stack, one top-level span per step,
+/// and a copy of that stack and the top-level fields is kept at each step's
+/// offset. An edit resumes from the copy at the reparsed span. Struct bodies
+/// run recursively inside one step.
+///
+/// Containers open on their first field, so a struct reading nothing leaves no
+/// empty span. Every byte ends up covered: a cut or failed check fills the
+/// nearest within() region with "unparsed", or ends the parse, the rest
+/// becoming "trailing data".
+/// Authors: dd86k <dd@dax.moe>
+module dsl.run;
+
+import std.algorithm.comparison : min;
+import std.format : format;
+import std.system : Endian;
+
+import ddlogger;
+import patterns : Pattern, matchPattern;
+
+import dsl.ast;
+import structure;
+
+/// Value kind.
+enum Kind : ubyte
+{
+    none,
+    integer,
+    floating,
+    bytes,    // in memory
+    blob,     // document range, read on use
+    pattern,
+    order,
+    record,
+    array,
+}
+
+/// Fields of a struct instance.
+final class Record
+{
+    /// Values by field name.
+    Value[string] fields;
+}
+
+/// Array summary: its length and newest element.
+final class ArrayValue
+{
+    /// Elements read.
+    long length;
+    /// Newest element.
+    Value last;
+}
+
+/// Script value.
+struct Value
+{
+    /// Kind.
+    Kind kind;
+    /// Integer, or blob offset.
+    long i;
+    /// Blob length.
+    long len;
+    /// Floating value.
+    double f = 0;
+    /// Bytes.
+    string s;
+    /// Pattern.
+    ScriptPattern pat;
+    /// Order.
+    StructureOrder order;
+    /// Record.
+    Record rec;
+    /// Array.
+    ArrayValue arr;
+}
+
+/// Integer value.
+private Value vint(long i)
+{
+    Value v;
+    v.kind = Kind.integer;
+    v.i = i;
+    return v;
+}
+
+/// Longest blob read into memory, for comparisons and names.
+private enum long BLOB_MAX = 64 * 1024;
+
+/// Longest span name taken from file contents.
+private enum size_t NAME_MAX = 200;
+
+/// Deepest struct nesting, against runaway recursion.
+private enum int DEPTH_MAX = 64;
+
+/// Unwinds the runner to the nearest within() region, or ends the parse.
+private final class Halt : Exception
+{
+    /// Script fault (logged), not a cut or failed check.
+    bool error;
+    /// Position, 0 if unknown.
+    uint line, col;
+
+    /// Halt with `msg` at `line`:`col`.
+    this(string msg, bool error, uint line = 0, uint col = 0)
+    {
+        super(msg);
+        this.error = error;
+        this.line = line;
+        this.col = col;
+    }
+}
+
+/// Container waiting for its first field.
+private struct Rec
+{
+    string name;
+    long length; // -1: measured on close
+    bool opened;
+    StructureOrder order;
+}
+
+/// Evaluation scope.
+private struct Env
+{
+    /// Fields of the running struct, or the top-level ones.
+    Value[string]* vars;
+    /// Whether `vars` is the top level.
+    bool top;
+    /// End of the enclosing within() region, long.max for the document end.
+    long limit;
+    /// Newest element, in until conditions.
+    Value* last;
+}
+
+/// Top-level frame kind.
+private enum FrameKind : ubyte
+{
+    block,
+    array,
+}
+
+/// Top-level frame.
+private struct Frame
+{
+    FrameKind kind;
+    /// End of the enclosing within() region, long.max for the document end.
+    long end;
+    // block
+    Stmt[] stmts;
+    size_t index;
+    // array
+    Stmt decl;
+    long count; // -1: open
+    long i;
+    bool stop;
+}
+
+/// Runner state at a top-level offset.
+private struct Checkpoint
+{
+    long at;
+    Frame[] frames;
+    Value[string] globals;
+    StructureOrder order;
+    bool done;
+}
+
+/// Whether the opening bytes `head` match one of `s`'s detect patterns.
+bool dsl_matches(Script s, const(ubyte)[] head)
+{
+    foreach (ScriptPattern p; s.detect)
+    {
+        Pattern pat = s.order == StructureOrder.big ? p.big : p.little;
+        if (head.length >= p.length && matchPattern(cast(ubyte[]) head, pat, 0, 0) >= 0)
+            return true;
+    }
+    return false;
+}
+
+/// Structure driven by a script.
+final class ScriptStructure : IStructure
+{
+    /// Run `script`.
+    this(Script script)
+    {
+        this.script = script;
+        reset();
+    }
+
+    string name()
+    {
+        return script.name;
+    }
+
+    bool parse(ref StructureBuilder builder, long until)
+    {
+        b = &builder;
+        scope (exit)
+            b = null;
+
+        if (forgotten)
+            restore();
+        while (finished == false && b.at < until)
+            step();
+        live = b.at;
+        return finished == false;
+    }
+
+    void forget()
+    {
+        forgotten = true;
+    }
+
+    private:
+
+    Script script;
+
+    // Top-level state, saved in checkpoints.
+    Frame[] frames;
+    Value[string] globals;
+    StructureOrder order;
+    bool done;      // program over, trailing data next
+    bool finished;  // trailing data emitted
+
+    Checkpoint[] checks;
+    bool forgotten;
+    long live;      // cursor the state above sits at
+
+    // During parse.
+    StructureBuilder* b;
+    Rec[] recs;
+    int depth;
+    bool warned;
+
+    /// Start over from the top.
+    void reset()
+    {
+        frames = [ Frame(FrameKind.block, long.max, script.top) ];
+        globals = null;
+        order = script.order;
+        done = finished = false;
+        checks = null;
+        live = 0;
+    }
+
+    /// Return to the state at the cursor the cache resumes from.
+    void restore()
+    {
+        forgotten = false;
+        recs = null;
+        depth = 0;
+
+        long r = b.at;
+        if (r == 0 || checks.length == 0)
+        {
+            reset();
+            b.at = 0;
+            return;
+        }
+        if (r >= live) // edit past the frontier, nothing parsed depends on it
+        {
+            b.at = live;
+            return;
+        }
+
+        size_t low, high = checks.length;
+        while (low < high)
+        {
+            size_t mid = low + (high - low) / 2;
+            if (checks[mid].at <= r)
+                low = mid + 1;
+            else
+                high = mid;
+        }
+        if (low == 0)
+        {
+            reset();
+            b.at = 0;
+            return;
+        }
+        Checkpoint* cp = &checks[low - 1];
+        if (cp.at != r)
+            logWarning("%s: resuming at %s from a checkpoint at %s", script.file, r, cp.at);
+        frames = cp.frames.dup;
+        globals = cp.globals.dup;
+        order = cp.order;
+        done = cp.done;
+        finished = false;
+        b.at = cp.at;
+        checks.length = low;
+    }
+
+    /// Run until the next top-level span, or a frame ends.
+    void step()
+    {
+        if (checks.length == 0 || checks[$ - 1].at < b.at)
+            checks ~= Checkpoint(b.at, frames.dup, globals.dup, order, done);
+
+        if (done)
+        {
+            if (b.at < b.size)
+                leaf(StructureRole.data, "trailing data", b.size - b.at, StructureType.none,
+                    StructureOrder.none, long.max);
+            finished = true;
+            return;
+        }
+        if (frames.length == 0)
+        {
+            done = true;
+            return;
+        }
+
+        size_t fi = frames.length - 1;
+        try
+        {
+            final switch (frames[fi].kind)
+            {
+            case FrameKind.block:
+                if (frames[fi].index >= frames[fi].stmts.length)
+                {
+                    frames.length = fi;
+                    return;
+                }
+                Stmt st = frames[fi].stmts[frames[fi].index++];
+                topStatement(st, frames[fi].end);
+                break;
+            case FrameKind.array:
+                arrayStep(fi);
+                break;
+            }
+        }
+        catch (Halt h)
+        {
+            note(h);
+            recs = null;
+            depth = 0;
+            foreach_reverse (size_t j, ref Frame f; frames)
+                if (f.kind == FrameKind.array && f.decl.within)
+                {
+                    frames.length = j + 1;
+                    frames[j].stop = true;
+                    return;
+                }
+            frames = null;
+            done = true;
+        }
+    }
+
+    /// Top-level env with `limit`.
+    Env topEnv(long limit)
+    {
+        return Env(&globals, true, limit, null);
+    }
+
+    /// Run top-level `st`: fields and assignments now, blocks as frames.
+    void topStatement(Stmt st, long end)
+    {
+        Env env = topEnv(end);
+        final switch (st.kind)
+        {
+        case StmtKind.field:
+            if (st.array && isBytes(st) == false)
+            {
+                Frame f;
+                f.kind = FrameKind.array;
+                f.decl = st;
+                f.count = st.count ? count(st.count, env) : -1;
+                f.end = st.within ? region(st.within, env) : end;
+                frames ~= f;
+                Value v;
+                v.kind = Kind.array;
+                v.arr = new ArrayValue;
+                globals[st.name] = v;
+            }
+            else
+                runField(st, env);
+            break;
+        case StmtKind.order:
+            order = orderOf(eval(st.value, env), st.value);
+            break;
+        case StmtKind.name:
+            break; // refused by the parser
+        case StmtKind.if_:
+            Stmt branch = truthy(eval(st.value, env)) ? st.then : st.else_;
+            if (branch)
+                frames ~= Frame(FrameKind.block, end, [ branch ]);
+            break;
+        case StmtKind.switch_:
+            Case* c = pick(st, env);
+            if (c)
+                frames ~= Frame(FrameKind.block, end, c.body);
+            break;
+        case StmtKind.block:
+            frames ~= Frame(FrameKind.block, end, st.body);
+            break;
+        }
+    }
+
+    /// One element of the top-level array at `fi`, or its end.
+    void arrayStep(size_t fi)
+    {
+        Stmt st = frames[fi].decl;
+        long end = frames[fi].end;
+        bool more = frames[fi].stop == false &&
+            (frames[fi].count >= 0 ? frames[fi].i < frames[fi].count : b.at < lim(end));
+        if (more == false)
+        {
+            frames.length = fi;
+            if (st.within && b.at < lim(end))
+                leaf(StructureRole.data, "unparsed", lim(end) - b.at, StructureType.none,
+                    StructureOrder.none, end);
+            return;
+        }
+
+        Env env = topEnv(end);
+        long was = b.at;
+        long i = frames[fi].i++;
+        Value last = runElement(st, i, env);
+        Value v;
+        v.kind = Kind.array;
+        v.arr = new ArrayValue;
+        v.arr.length = i + 1;
+        v.arr.last = last;
+        globals[st.name] = v;
+
+        if (b.at == was)
+            frames[fi].stop = true;
+        else if (st.until)
+        {
+            env.last = &last;
+            if (truthy(eval(st.until, env)))
+                frames[fi].stop = true;
+        }
+    }
+
+    /// Log a script fault once.
+    void note(Halt h)
+    {
+        if (h.error == false || warned)
+            return;
+        warned = true;
+        logWarning("%s:%u:%u: %s", script.file, h.line, h.col, h.msg);
+    }
+
+    /// `limit` cut to the document.
+    long lim(long limit)
+    {
+        return limit < b.size ? limit : b.size;
+    }
+
+    /// Order in force.
+    StructureOrder current()
+    {
+        return recs.length ? recs[$ - 1].order : order;
+    }
+
+    /// Whether field `st` is one span of bytes (u8 or char).
+    static bool isBytes(Stmt st)
+    {
+        return st.type.kind == TypeKind.char_ ||
+            (st.type.kind == TypeKind.scalar && st.type.scalar == StructureType.u8 && st.array);
+    }
+
+    /// Run statements in a struct.
+    void block(Stmt[] stmts, ref Env env)
+    {
+        foreach (Stmt st; stmts)
+            exec(st, env);
+    }
+
+    /// Run one statement in a struct.
+    void exec(Stmt st, ref Env env)
+    {
+        final switch (st.kind)
+        {
+        case StmtKind.field:
+            if (st.array && isBytes(st) == false)
+                runArray(st, env);
+            else
+                runField(st, env);
+            break;
+        case StmtKind.name:
+            string text = nameOf(eval(st.value, env));
+            Rec* r = &recs[$ - 1];
+            r.name = text;
+            if (r.opened)
+                b.rename(text);
+            break;
+        case StmtKind.order:
+            StructureOrder o = orderOf(eval(st.value, env), st.value);
+            if (env.top)
+                order = o;
+            else
+                recs[$ - 1].order = o;
+            break;
+        case StmtKind.if_:
+            if (truthy(eval(st.value, env)))
+                exec(st.then, env);
+            else if (st.else_)
+                exec(st.else_, env);
+            break;
+        case StmtKind.switch_:
+            Case* c = pick(st, env);
+            if (c)
+                block(c.body, env);
+            break;
+        case StmtKind.block:
+            block(st.body, env);
+            break;
+        }
+    }
+
+    /// Case of switch `st` matching its subject, or null.
+    Case* pick(Stmt st, ref Env env)
+    {
+        Value subject = eval(st.value, env);
+        Case* fallback;
+        foreach (ref Case c; st.cases)
+        {
+            if (c.values.length == 0)
+                fallback = &c;
+            foreach (Expr e; c.values)
+                if (equal(subject, eval(e, env), e))
+                    return &c;
+        }
+        return fallback;
+    }
+
+    /// Non-negative count from `e`.
+    long count(Expr e, ref Env env)
+    {
+        long n = integer(eval(e, env), e);
+        if (n < 0)
+            throw new Halt(format("negative size %s", n), true, e.line, e.col);
+        return n;
+    }
+
+    /// End of a within(`e`) region starting at the cursor, kept inside `env`'s.
+    long region(Expr e, ref Env env)
+    {
+        long n = count(e, env);
+        long end = n > long.max - b.at ? long.max : b.at + n;
+        return end < env.limit ? end : env.limit;
+    }
+
+    /// Run a field that isn't an array of structs or scalars.
+    void runField(Stmt st, ref Env env)
+    {
+        Value v;
+        if (st.type.kind == TypeKind.struct_)
+        {
+            long end = st.within ? region(st.within, env) : -1;
+            v = runStruct(st.type.structDef, st.display, end, env);
+        }
+        else if (isBytes(st) || st.type.kind == TypeKind.char_)
+        {
+            long n = 1;
+            if (st.array)
+                n = st.count ? count(st.count, env) :
+                    st.within ? region(st.within, env) - b.at : lim(env.limit) - b.at;
+            StructureRole role = st.role != StructureRole.none ? st.role :
+                st.type.kind == TypeKind.char_ ? StructureRole.text : StructureRole.data;
+            v.kind = Kind.blob;
+            v.i = b.at;
+            v.len = n;
+            (*env.vars)[st.name] = v;
+            leaf(role, st.display, n, StructureType.none, StructureOrder.none, env.limit);
+        }
+        else
+            v = runScalar(st, st.display, env);
+
+        (*env.vars)[st.name] = v;
+        if (st.check && truthy(eval(st.check, env)) == false)
+            throw new Halt(format("%s: check failed", st.name), false, st.line, st.col);
+    }
+
+    /// Read scalar field `st` named `name`.
+    Value runScalar(Stmt st, string name, ref Env env)
+    {
+        StructureOrder o = st.order != StructureOrder.none ? st.order : current();
+        Value v = read(st.type.scalar, b.at, o);
+        StructureRole role = st.role != StructureRole.none ? st.role : StructureRole.scalar;
+        leaf(role, name, structure_type_size(st.type.scalar), st.type.scalar, o, env.limit);
+        return v;
+    }
+
+    /// Element `i` of array `st`.
+    Value runElement(Stmt st, long i, ref Env env)
+    {
+        if (st.type.kind == TypeKind.struct_)
+            return runStruct(st.type.structDef, st.display, -1, env);
+        return runScalar(st, format("%s[%s]", st.display, i), env);
+    }
+
+    /// Run array `st` of structs or scalars inside a struct.
+    void runArray(Stmt st, ref Env env)
+    {
+        long n = st.count ? count(st.count, env) : -1;
+        Env inner = env;
+        if (st.within)
+            inner.limit = region(st.within, env);
+
+        Value v;
+        v.kind = Kind.array;
+        v.arr = new ArrayValue;
+        (*env.vars)[st.name] = v;
+
+        try
+        {
+            for (long i; n >= 0 ? i < n : b.at < lim(inner.limit); ++i)
+            {
+                long was = b.at;
+                Value last = runElement(st, i, inner);
+                v.arr = new ArrayValue;
+                v.arr.length = i + 1;
+                v.arr.last = last;
+                (*env.vars)[st.name] = v;
+                if (b.at == was)
+                    break;
+                if (st.until)
+                {
+                    inner.last = &last;
+                    bool stop = truthy(eval(st.until, inner));
+                    inner.last = null;
+                    if (stop)
+                        break;
+                }
+            }
+        }
+        catch (Halt h)
+        {
+            if (st.within is null)
+                throw h;
+            note(h);
+        }
+
+        if (st.within && b.at < lim(inner.limit))
+            leaf(StructureRole.data, "unparsed", lim(inner.limit) - b.at, StructureType.none,
+                StructureOrder.none, inner.limit);
+    }
+
+    /// Run struct `d` as container `name`, limited to `end` if not -1.
+    Value runStruct(StructDef d, string name, long end, ref Env outer)
+    {
+        if (depth >= DEPTH_MAX)
+            throw new Halt(format("structs nested deeper than %s", DEPTH_MAX), true, d.line, d.col);
+        ++depth;
+        scope (exit)
+            --depth;
+
+        long start = b.at;
+        Record rec = new Record;
+        Env env = Env(&rec.fields, false, end >= 0 ? end : outer.limit, null);
+        recs ~= Rec(name, end >= 0 ? lim(end) - start : -1, false, current());
+        scope (exit)
+        {
+            if (recs[$ - 1].opened)
+                b.close();
+            recs.length -= 1;
+        }
+
+        try
+            block(d.body, env);
+        catch (Halt h)
+        {
+            if (end < 0)
+                throw h;
+            note(h);
+        }
+        if (end >= 0 && b.at < lim(end))
+            leaf(StructureRole.data, "unparsed", lim(end) - b.at, StructureType.none,
+                StructureOrder.none, end);
+
+        Value v;
+        v.kind = Kind.record;
+        v.rec = rec;
+        return v;
+    }
+
+    /// Open containers waiting for a field.
+    void flush()
+    {
+        foreach (ref Rec r; recs)
+            if (r.opened == false)
+            {
+                b.order = r.order;
+                b.open(r.name, r.length > 0 ? r.length : -1);
+                r.opened = true;
+            }
+    }
+
+    /// Register `n` bytes at the cursor, cut at `limit` and the document end.
+    /// Throws Halt if cut.
+    void leaf(StructureRole role, string name, long n, StructureType type,
+        StructureOrder o, long limit)
+    {
+        long room = lim(limit) - b.at;
+        if (room < 0)
+            room = 0;
+        bool cut = n > room;
+        if (cut)
+        {
+            n = room;
+            type = StructureType.none;
+            o = StructureOrder.none;
+        }
+        if (n > 0)
+        {
+            flush();
+            b.order = o;
+            if (type != StructureType.none)
+                b.scalar(role, name, type);
+            else
+                b.field(role, name, n);
+        }
+        if (cut)
+            throw new Halt(format("%s: cut", name), false);
+    }
+
+    /// Number of `type` at `at` in order `o` (little-endian if none), 0 past
+    /// the end.
+    Value read(StructureType type, long at, StructureOrder o)
+    {
+        size_t width = structure_type_size(type);
+        Endian e = o == StructureOrder.big ? Endian.bigEndian : Endian.littleEndian;
+        ulong raw = b.peekAt(at, width, e);
+
+        Value v;
+        v.kind = Kind.integer;
+        final switch (type)
+        {
+        case StructureType.none:
+            break;
+        case StructureType.u8, StructureType.u16, StructureType.u32, StructureType.u64:
+            v.i = cast(long) raw;
+            break;
+        case StructureType.i8:
+            v.i = cast(byte) raw;
+            break;
+        case StructureType.i16:
+            v.i = cast(short) raw;
+            break;
+        case StructureType.i32:
+            v.i = cast(int) raw;
+            break;
+        case StructureType.i64:
+            v.i = cast(long) raw;
+            break;
+        case StructureType.f32:
+            uint bits = cast(uint) raw;
+            v.kind = Kind.floating;
+            v.f = *cast(float*) &bits;
+            break;
+        case StructureType.f64:
+            v.kind = Kind.floating;
+            v.f = *cast(double*) &raw;
+            break;
+        }
+        return v;
+    }
+
+    /// Bytes of `v` (bytes or blob). Throws Halt for other kinds.
+    string bytesOf(Value v, Expr at)
+    {
+        if (v.kind == Kind.bytes)
+            return v.s;
+        if (v.kind != Kind.blob)
+            throw new Halt("expected bytes or text", true, at.line, at.col);
+        if (v.len > BLOB_MAX)
+            throw new Halt(format("field of %s bytes is too large to compare", v.len), true, at.line, at.col);
+        ubyte[] buf = new ubyte[cast(size_t) v.len];
+        ubyte[] got = b.read(v.i, buf);
+        return cast(string) got;
+    }
+
+    /// Integer of `v`. Throws Halt for other kinds.
+    long integer(Value v, Expr at)
+    {
+        if (v.kind == Kind.integer)
+            return v.i;
+        if (v.kind == Kind.floating)
+            return cast(long) v.f;
+        throw new Halt("expected a number", true, at.line, at.col);
+    }
+
+    /// Order of `v`. Throws Halt for other kinds.
+    StructureOrder orderOf(Value v, Expr at)
+    {
+        if (v.kind != Kind.order)
+            throw new Halt("expected le or be", true, at.line, at.col);
+        return v.order;
+    }
+
+    /// Whether `v` counts as true.
+    static bool truthy(Value v)
+    {
+        final switch (v.kind)
+        {
+        case Kind.none:     return false;
+        case Kind.integer:  return v.i != 0;
+        case Kind.floating: return v.f != 0;
+        case Kind.bytes:    return v.s.length > 0;
+        case Kind.blob:     return v.len > 0;
+        case Kind.pattern, Kind.order, Kind.record, Kind.array:
+            return true;
+        }
+    }
+
+    /// Text of `v` for ~ and names.
+    string textOf(Value v, Expr at)
+    {
+        final switch (v.kind)
+        {
+        case Kind.integer:  return format("%s", v.i);
+        case Kind.floating: return format("%g", v.f);
+        case Kind.bytes, Kind.blob:
+            return bytesOf(v, at);
+        case Kind.order:    return v.order == StructureOrder.big ? "be" : "le";
+        case Kind.none, Kind.pattern, Kind.record, Kind.array:
+            throw new Halt("expected text or a number", true, at.line, at.col);
+        }
+    }
+
+    /// Span name from `v`: printable ASCII, others as dots, cut to NAME_MAX.
+    string nameOf(Value v)
+    {
+        string text;
+        if (v.kind == Kind.blob && v.len > NAME_MAX)
+            v.len = NAME_MAX;
+        final switch (v.kind)
+        {
+        case Kind.integer:  return format("%s", v.i);
+        case Kind.floating: return format("%g", v.f);
+        case Kind.bytes, Kind.blob:
+            text = bytesOf(v, null);
+            break;
+        case Kind.order:    return v.order == StructureOrder.big ? "be" : "le";
+        case Kind.none, Kind.pattern, Kind.record, Kind.array:
+            return "?";
+        }
+        if (text.length > NAME_MAX)
+            text = text[0 .. NAME_MAX];
+        char[] out_ = new char[text.length];
+        foreach (size_t i, char c; text)
+            out_[i] = c >= 0x20 && c < 0x7f ? c : '.';
+        return cast(string) out_;
+    }
+
+    /// Whether `a` equals `b`: values, bytes, or bytes matching a pattern.
+    bool equal(Value a, Value b, Expr at)
+    {
+        if (b.kind == Kind.pattern)
+        {
+            Value t = a;
+            a = b;
+            b = t;
+        }
+        if (a.kind == Kind.pattern)
+        {
+            if (b.kind != Kind.bytes && b.kind != Kind.blob)
+                throw new Halt("a pattern compares with bytes or text", true, at.line, at.col);
+            if ((b.kind == Kind.blob ? b.len : cast(long) b.s.length) != cast(long) a.pat.length)
+                return false;
+            Pattern pat = current() == StructureOrder.big ? a.pat.big : a.pat.little;
+            ubyte[] hay = cast(ubyte[]) bytesOf(b, at).dup;
+            return hay.length == a.pat.length && matchPattern(hay, pat, 0, 0) >= 0;
+        }
+
+        bool aBytes = a.kind == Kind.bytes || a.kind == Kind.blob;
+        bool bBytes = b.kind == Kind.bytes || b.kind == Kind.blob;
+        if (aBytes && bBytes)
+            return bytesOf(a, at) == bytesOf(b, at);
+        if (a.kind == Kind.order && b.kind == Kind.order)
+            return a.order == b.order;
+        if (a.kind == Kind.integer && b.kind == Kind.integer)
+            return a.i == b.i;
+        if ((a.kind == Kind.integer || a.kind == Kind.floating) &&
+            (b.kind == Kind.integer || b.kind == Kind.floating))
+            return number(a) == number(b);
+        throw new Halt("these values can't be compared", true, at.line, at.col);
+    }
+
+    /// `v` as a double.
+    static double number(Value v)
+    {
+        return v.kind == Kind.floating ? v.f : cast(double) v.i;
+    }
+
+    /// Field `name` in `env`.
+    Value lookup(string name, ref Env env, Expr at)
+    {
+        if (Value* v = name in *env.vars)
+            return *v;
+        if (env.top == false)
+            if (Value* v = name in globals)
+                return *v;
+        throw new Halt(format("%s isn't read yet here", name), true, at.line, at.col);
+    }
+
+    /// Distance from the cursor to the next match of `p` in the region, or to
+    /// the region's end.
+    long find(ScriptPattern p, ref Env env)
+    {
+        Pattern pat = current() == StructureOrder.big ? p.big : p.little;
+        long from = b.at;
+        long end = lim(env.limit);
+        ubyte[] buf = new ubyte[16 * 1024];
+        long pos = from;
+        while (pos + cast(long) p.length <= end)
+        {
+            size_t want = cast(size_t) min(cast(long) buf.length, end - pos);
+            ubyte[] got = b.scanRead(pos, buf[0 .. want]);
+            if (got.length < p.length)
+                break;
+            foreach (size_t h; 0 .. got.length - p.length + 1)
+                if (matchPattern(got, pat, h, 0) >= 0)
+                {
+                    long hit = pos + cast(long) h;
+                    b.examined(hit + cast(long) p.length);
+                    return hit - from;
+                }
+            if (got.length < want)
+                break;
+            pos += cast(long)(got.length - p.length + 1);
+        }
+        b.examined(end);
+        return end - from;
+    }
+
+    /// Value of `e` in `env`.
+    Value eval(Expr e, ref Env env)
+    {
+        final switch (e.kind)
+        {
+        case ExprKind.integer, ExprKind.boolean:
+            return vint(e.value);
+        case ExprKind.floating:
+            Value v;
+            v.kind = Kind.floating;
+            v.f = e.real_;
+            return v;
+        case ExprKind.string_:
+            Value v;
+            v.kind = Kind.bytes;
+            v.s = e.text;
+            return v;
+        case ExprKind.pattern:
+            Value v;
+            v.kind = Kind.pattern;
+            v.pat = e.pat;
+            return v;
+        case ExprKind.order:
+            Value v;
+            v.kind = Kind.order;
+            v.order = e.order;
+            return v;
+        case ExprKind.ident:
+            return lookup(e.text, env, e);
+        case ExprKind.member:
+            Value a = eval(e.a, env);
+            if (a.kind == Kind.record)
+            {
+                if (Value* v = e.text in a.rec.fields)
+                    return *v;
+                throw new Halt(format("%s isn't read in that struct", e.text), true, e.line, e.col);
+            }
+            if (e.text == "length")
+            {
+                if (a.kind == Kind.array)
+                    return vint(a.arr.length);
+                if (a.kind == Kind.blob)
+                    return vint(a.len);
+                if (a.kind == Kind.bytes)
+                    return vint(cast(long) a.s.length);
+            }
+            if (e.text == "last" && a.kind == Kind.array)
+            {
+                if (a.arr.length == 0)
+                    throw new Halt("empty array has no last", true, e.line, e.col);
+                return a.arr.last;
+            }
+            throw new Halt(format("no member '%s' here", e.text), true, e.line, e.col);
+        case ExprKind.unary:
+            Value a = eval(e.a, env);
+            final switch (e.op)
+            {
+            case Op.not:
+                return vint(truthy(a) == false);
+            case Op.neg:
+                if (a.kind == Kind.floating)
+                {
+                    a.f = -a.f;
+                    return a;
+                }
+                return vint(-integer(a, e));
+            case Op.compl:
+                return vint(~integer(a, e));
+            case Op.add, Op.sub, Op.mul, Op.div, Op.mod, Op.cat, Op.and, Op.or, Op.xor,
+                Op.shl, Op.shr, Op.eq, Op.ne, Op.lt, Op.le, Op.gt, Op.ge,
+                Op.andand, Op.oror, Op.in_, Op.notin:
+                assert(false, "binary operator in a unary node");
+            }
+        case ExprKind.binary:
+            return binary(e, env);
+        case ExprKind.cond:
+            return truthy(eval(e.a, env)) ? eval(e.b, env) : eval(e.c, env);
+        case ExprKind.here:
+            return vint(b.at);
+        case ExprKind.dollar:
+            long left = lim(env.limit) - b.at;
+            return vint(left > 0 ? left : 0);
+        case ExprKind.last:
+            if (env.last is null)
+                throw new Halt("no element yet", true, e.line, e.col);
+            return *env.last;
+        case ExprKind.peek:
+            return read(e.type.scalar, b.at, current());
+        case ExprKind.find:
+            return vint(find(e.pat, env));
+        }
+    }
+
+    /// Value of binary `e`.
+    Value binary(Expr e, ref Env env)
+    {
+        switch (e.op)
+        {
+        case Op.andand:
+            return vint(truthy(eval(e.a, env)) && truthy(eval(e.b, env)));
+        case Op.oror:
+            return vint(truthy(eval(e.a, env)) || truthy(eval(e.b, env)));
+        case Op.in_, Op.notin:
+            Value a = eval(e.a, env);
+            bool found;
+            foreach (Expr x; e.list)
+                if (equal(a, eval(x, env), x))
+                {
+                    found = true;
+                    break;
+                }
+            return vint(found == (e.op == Op.in_));
+        default:
+        }
+
+        Value a = eval(e.a, env);
+        Value c = eval(e.b, env);
+        switch (e.op)
+        {
+        case Op.eq:
+            return vint(equal(a, c, e));
+        case Op.ne:
+            return vint(equal(a, c, e) == false);
+        case Op.cat:
+            Value v;
+            v.kind = Kind.bytes;
+            v.s = textOf(a, e.a) ~ textOf(c, e.b);
+            return v;
+        default:
+        }
+
+        if (a.kind == Kind.floating || c.kind == Kind.floating)
+        {
+            double x = number(numeric(a, e.a));
+            double y = number(numeric(c, e.b));
+            switch (e.op)
+            {
+            case Op.add: return floating(x + y);
+            case Op.sub: return floating(x - y);
+            case Op.mul: return floating(x * y);
+            case Op.div: return floating(x / y);
+            case Op.lt:  return vint(x < y);
+            case Op.le:  return vint(x <= y);
+            case Op.gt:  return vint(x > y);
+            case Op.ge:  return vint(x >= y);
+            default:
+                throw new Halt("integer operator on a floating value", true, e.line, e.col);
+            }
+        }
+
+        long x = integer(a, e.a);
+        long y = integer(c, e.b);
+        switch (e.op)
+        {
+        case Op.add: return vint(x + y);
+        case Op.sub: return vint(x - y);
+        case Op.mul: return vint(x * y);
+        case Op.div, Op.mod:
+            if (y == 0)
+                throw new Halt("division by zero", true, e.line, e.col);
+            if (y == -1) // long.min / -1 traps
+                return vint(e.op == Op.div ? -x : 0);
+            return vint(e.op == Op.div ? x / y : x % y);
+        case Op.and: return vint(x & y);
+        case Op.or:  return vint(x | y);
+        case Op.xor: return vint(x ^ y);
+        case Op.shl: return vint(y < 0 || y > 63 ? 0 : x << y);
+        case Op.shr: return vint(y < 0 || y > 63 ? 0 : cast(long)(cast(ulong) x >> y));
+        case Op.lt:  return vint(x < y);
+        case Op.le:  return vint(x <= y);
+        case Op.gt:  return vint(x > y);
+        case Op.ge:  return vint(x >= y);
+        default:
+            assert(false, "unhandled operator");
+        }
+    }
+
+    /// `v` if a number. Throws Halt otherwise.
+    Value numeric(Value v, Expr at)
+    {
+        if (v.kind != Kind.integer && v.kind != Kind.floating)
+            throw new Halt("expected a number", true, at.line, at.col);
+        return v;
+    }
+
+    /// Floating value.
+    static Value floating(double f)
+    {
+        Value v;
+        v.kind = Kind.floating;
+        v.f = f;
+        return v;
+    }
+}

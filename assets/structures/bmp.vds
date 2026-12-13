@@ -1,0 +1,37 @@
+// BMP: file header, info header (V4/V5 tails kept whole), palette, pixels.
+structure "BMP" : le;
+detect `utf8:BM`;
+
+enum Compression : u32 {
+    rgb, rle8, rle4, bitfields, jpeg, png, alpha_bitfields,
+    cmyk = 11, cmyk_rle8, cmyk_rle4,
+}
+
+struct FileHeader {
+    @magic char[2] signature == "BM";
+    @length u32 file_size;
+    @reserved u16 reserved1;
+    @reserved u16 reserved2;
+    @offset u32 pixels;
+}
+
+struct InfoHeader {
+    @length u32 size;
+    i32 width;
+    i32 height;
+    u16 planes == 1;
+    u16 bit_depth in [1, 2, 4, 8, 16, 24, 32];
+    @flags Compression compression;
+    @length u32 image_size;
+    i32 x_resolution;
+    i32 y_resolution;
+    @count u32 colors_used;
+    @count u32 colors_important;
+    u8[$] extended;
+}
+
+FileHeader file;
+InfoHeader info within(peek!u32);
+if (file.pixels > here)
+    u8[file.pixels - here] palette;
+u8[$] pixels;

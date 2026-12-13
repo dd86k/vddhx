@@ -1,0 +1,23 @@
+// RIFF (WAV, AVI, WebP): chunks named by a four-letter id. RIFF and LIST
+// hold more chunks after their form type.
+structure "RIFF" : le;
+detect `utf8:RIFF`;
+
+struct Chunk {
+    @magic char[4] id;
+    @length u32 size;
+    name = id;
+    switch (id) {
+    case "RIFF", "LIST":
+        @magic char[4] form;
+        name = id ~ " " ~ form;
+        Chunk[] chunks within(size >= 4 ? size - 4 : 0);
+    default:
+        u8[size] data;
+    }
+    if (size & 1)
+        @reserved u8 pad;
+}
+
+Chunk riff;
+u8[$] trailing_data;

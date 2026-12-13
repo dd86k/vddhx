@@ -1,0 +1,274 @@
+/// Structure script runner tests, over the example scripts in assets/structures.
+/// Authors: dd86k <dd@dax.moe>
+module dsl.tests;
+
+version (unittest):
+
+import dsl.ast : Script;
+import dsl.parser : dsl_compile;
+import dsl.run : dsl_matches, ScriptStructure;
+import structure;
+
+/// Compiled example script `file` from assets/structures.
+private Script example(string file)()
+{
+    return dsl_compile(import(file), file);
+}
+
+/// Parse `doc` whole with `s`.
+private StructureCache run(Script s, ubyte[] doc)
+{
+    return structure_test_bind(new ScriptStructure(s), doc);
+}
+
+/// Big-endian u32.
+private ubyte[] be32(uint v)
+{
+    return [ cast(ubyte)(v >> 24), cast(ubyte)(v >> 16), cast(ubyte)(v >> 8), cast(ubyte) v ];
+}
+
+/// Little-endian u16.
+private ubyte[] le16(uint v)
+{
+    return [ cast(ubyte) v, cast(ubyte)(v >> 8) ];
+}
+
+/// Little-endian u32.
+private ubyte[] le32(uint v)
+{
+    return [ cast(ubyte) v, cast(ubyte)(v >> 8), cast(ubyte)(v >> 16), cast(ubyte)(v >> 24) ];
+}
+
+/// PNG chunk of `type` holding `data`, CRC zeroed.
+private ubyte[] pngChunk(string type, const(ubyte)[] data)
+{
+    return be32(cast(uint) data.length) ~ cast(const(ubyte)[]) type ~ data ~ cast(const(ubyte)[]) [ 0, 0, 0, 0 ];
+}
+
+/// Signature, IHDR, one IDAT, IEND.
+private ubyte[] pngFile()
+{
+    ubyte[] doc = [ 0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a ];
+    doc ~= pngChunk("IHDR", be32(1) ~ be32(1) ~ cast(ubyte[]) [ 8, 2, 0, 0, 0 ]);
+    doc ~= pngChunk("IDAT", [ 1, 2, 3, 4 ]);
+    doc ~= pngChunk("IEND", null);
+    return doc;
+}
+
+/// RIFF chunk `id` holding `data`, padded to even.
+private ubyte[] riffChunk(string id, const(ubyte)[] data)
+{
+    ubyte[] c = cast(ubyte[]) id.dup ~ le32(cast(uint) data.length) ~ data;
+    if (data.length & 1)
+        c ~= 0;
+    return c;
+}
+
+/// WAV: fmt, odd-sized data, LIST INFO with one odd string.
+private ubyte[] wavFile()
+{
+    ubyte[] fmt = le16(1) ~ le16(1) ~ le32(8000) ~ le32(8000) ~ le16(1) ~ le16(8);
+    ubyte[] info = cast(ubyte[]) "INFO".dup ~ riffChunk("INAM", cast(const(ubyte)[]) "abc");
+    ubyte[] body = cast(ubyte[]) "WAVE".dup ~ riffChunk("fmt ", fmt) ~
+        riffChunk("data", [ 1, 2, 3, 4, 5 ]) ~ riffChunk("LIST", info);
+    return riffChunk("RIFF", body);
+}
+
+/// BMP, 2x2 at 8 bits with a 4-color palette.
+private ubyte[] bmpFile()
+{
+    uint pixels = 14 + 40 + 16;
+    ubyte[] doc = cast(ubyte[]) "BM".dup ~ le32(pixels + 8) ~ le16(0) ~ le16(0) ~ le32(pixels);
+    doc ~= le32(40) ~ le32(2) ~ le32(2) ~ le16(1) ~ le16(8) ~ le32(0) ~ le32(8) ~
+        le32(2835) ~ le32(2835) ~ le32(4) ~ le32(0);
+    doc ~= new ubyte[16]; // palette
+    doc ~= [ 0, 1, 0, 0, 2, 3, 0, 0 ];
+    return doc;
+}
+
+/// ZIP: a stored entry, one with a data descriptor and no size, the central
+/// directory for both, the end record.
+private ubyte[] zipFile()
+{
+    ubyte[] local(string name, const(ubyte)[] data, bool descriptor)
+    {
+        ubyte[] h = le32(0x04034b50) ~ le16(20) ~ le16(descriptor ? 8 : 0) ~ le16(0) ~
+            le16(0) ~ le16(0) ~ le32(0) ~ le32(descriptor ? 0 : cast(uint) data.length) ~
+            le32(descriptor ? 0 : cast(uint) data.length) ~ le16(cast(uint) name.length) ~ le16(0);
+        h ~= cast(const(ubyte)[]) name ~ data;
+        if (descriptor)
+            h ~= le32(0x08074b50) ~ le32(0) ~ le32(cast(uint) data.length) ~ le32(cast(uint) data.length);
+        return h;
+    }
+    ubyte[] central(string name, uint offset)
+    {
+        return le32(0x02014b50) ~ le16(20) ~ le16(20) ~ le16(0) ~ le16(0) ~ le16(0) ~ le16(0) ~
+            le32(0) ~ le32(3) ~ le32(3) ~ le16(cast(uint) name.length) ~ le16(0) ~ le16(0) ~
+            le16(0) ~ le16(0) ~ le32(0) ~ le32(offset) ~ cast(const(ubyte)[]) name;
+    }
+
+    ubyte[] doc = local("a.txt", [ 'a', 'b', 'c' ], false);
+    uint second = cast(uint) doc.length;
+    doc ~= local("b.txt", [ 'x', 'y', 'z' ], true);
+    uint dir = cast(uint) doc.length;
+    doc ~= central("a.txt", 0) ~ central("b.txt", second);
+    uint size = cast(uint) doc.length - dir;
+    doc ~= le32(0x06054b50) ~ le16(0) ~ le16(0) ~ le16(2) ~ le16(2) ~ le32(size) ~ le32(dir) ~ le16(0);
+    return doc;
+}
+
+// The PNG script registers the same spans as the built-in parser.
+unittest
+{
+    import std.conv : to;
+    import structures.png : PngStructure;
+
+    ubyte[] doc = pngFile();
+    StructureCache script = run(example!"png.vds", doc);
+    StructureCache builtin = structure_test_bind(new PngStructure(), doc);
+
+    bool whole;
+    const(StructureSpan)[] a = structure_spans(script, size_t.max, whole);
+    const(StructureSpan)[] b = structure_spans(builtin, size_t.max, whole);
+    assert(a.length == b.length, a.to!string ~ "\n" ~ b.to!string);
+    foreach (size_t i; 0 .. a.length)
+        assert(a[i] == b[i], a[i].to!string ~ " != " ~ b[i].to!string);
+}
+
+// Detection.
+unittest
+{
+    assert(dsl_matches(example!"png.vds", pngFile()));
+    assert(dsl_matches(example!"png.vds", pngFile()[0 .. 7]) == false);
+    assert(dsl_matches(example!"riff.vds", wavFile()));
+    assert(dsl_matches(example!"bmp.vds", bmpFile()));
+    assert(dsl_matches(example!"zip.vds", zipFile()));
+    assert(dsl_matches(example!"zip.vds", bmpFile()) == false);
+}
+
+// RIFF: nesting, names joined with ~, padding.
+unittest
+{
+    ubyte[] doc = wavFile();
+    StructureCache c = run(example!"riff.vds", doc);
+    assert(structure_test_tiles(c, doc));
+
+    StructureSpan s;
+    assert(structure_level(c, 0, 0, s) && s.name == "RIFF WAVE" && s.length == doc.length);
+    assert(structure_at(c, 8, s) && s.name == "form");
+    assert(structure_level(c, 12, 1, s) && s.name == "fmt ");
+    // data chunk: 8 header bytes + 5 + pad
+    long data = 12 + 8 + 16;
+    assert(structure_level(c, data, 1, s) && s.name == "data" && s.length == 14);
+    assert(structure_at(c, data + 13, s) && s.name == "pad" && s.role == StructureRole.reserved);
+    assert(structure_level(c, data + 14 + 12, 2, s) && s.name == "INAM");
+}
+
+// BMP: enum field, within() from a peek, value checks, the palette gap.
+unittest
+{
+    ubyte[] doc = bmpFile();
+    StructureCache c = run(example!"bmp.vds", doc);
+    assert(structure_test_tiles(c, doc));
+
+    StructureSpan s;
+    assert(structure_at(c, 30, s) && s.name == "compression" && s.role == StructureRole.flags &&
+        s.type == StructureType.u32 && s.order == StructureOrder.little);
+    assert(structure_level(c, 14, 0, s) && s.name == "info" && s.length == 40);
+    assert(structure_at(c, 54, s) && s.name == "palette" && s.length == 16);
+    assert(structure_at(c, 70, s) && s.name == "pixels" && s.length == 8);
+
+    // Bad bit depth: the check fails inside within(), the rest of the header
+    // is unparsed and the file goes on.
+    doc[28] = 3;
+    c = run(example!"bmp.vds", doc);
+    assert(structure_test_tiles(c, doc));
+    assert(structure_at(c, 28, s) && s.name == "bit depth");
+    assert(structure_at(c, 30, s) && s.name == "unparsed" && s.length == 24);
+    assert(structure_at(c, 54, s) && s.name == "palette");
+
+    // Bad signature: the check fails at the top, the rest is trailing data.
+    doc = bmpFile();
+    doc[1] = 'X';
+    c = run(example!"bmp.vds", doc);
+    assert(structure_test_tiles(c, doc));
+    assert(structure_at(c, 2, s) && s.name == "trailing data");
+}
+
+// ZIP: switch on peek, enum, find() for a descriptor.
+unittest
+{
+    ubyte[] doc = zipFile();
+    StructureCache c = run(example!"zip.vds", doc);
+    assert(structure_test_tiles(c, doc));
+
+    StructureSpan s;
+    assert(structure_level(c, 0, 1, s) && s.name == "a.txt");
+    assert(structure_at(c, 8, s) && s.name == "compression" && s.role == StructureRole.flags);
+    long second = 30 + 5 + 3;
+    assert(structure_level(c, second, 1, s) && s.name == "b.txt" && s.length == 30 + 5 + 3 + 16);
+    assert(structure_at(c, second + 35, s) && s.name == "data" && s.length == 3);
+    assert(structure_level(c, second + 38, 2, s) && s.name == "descriptor");
+    assert(structure_at(c, second + 38, s) && s.name == "signature");
+    assert(structure_level(c, second + 54, 1, s) && s.name == "a.txt"); // central
+    assert(structure_level(c, doc.length - 1, 1, s) && s.name == "end");
+}
+
+// Cut at the document end: what's there is shown, nothing past it.
+unittest
+{
+    ubyte[] doc = pngFile()[0 .. 45];
+    StructureCache c = run(example!"png.vds", doc);
+    assert(structure_test_tiles(c, doc));
+
+    StructureSpan s;
+    assert(structure_level(c, 41, 0, s) && s.name == "IDAT" && s.length == 12);
+    assert(structure_at(c, 41, s) && s.name == "data" && s.length == 4);
+}
+
+// Edits reparse the same as a fresh parse, and every byte stays covered.
+unittest
+{
+    Script png = example!"png.vds";
+    Script riff = example!"riff.vds";
+    Script bmp = example!"bmp.vds";
+    Script zip = example!"zip.vds";
+    structure_test_fuzz(() => new ScriptStructure(png), pngFile(), 3000);
+    structure_test_fuzz(() => new ScriptStructure(riff), wavFile(), 3000);
+    structure_test_fuzz(() => new ScriptStructure(bmp), bmpFile(), 3000);
+    structure_test_fuzz(() => new ScriptStructure(zip), zipFile(), 3000);
+}
+
+// Top-level arrays of scalars, within() on arrays, order switches, script faults.
+unittest
+{
+    Script s = dsl_compile(`
+        structure "T";
+        detect ` ~ "`x:00`" ~ `;
+        u8 kind;
+        order = kind == 0 ? le : be;
+        u16[2] pair;
+        u16[] words within(5);
+        @magic u8[2] tail == ` ~ "`utf8:ok`" ~ `;
+        u8 bad == 1 / (tail.length - 2);
+    `);
+    ubyte[] doc = [ 0, 1, 0, 2, 0, 3, 0, 4, 0, 5, 'o', 'k', 9, 9 ];
+    StructureCache c = run(s, doc);
+    assert(structure_test_tiles(c, doc));
+
+    StructureSpan sp;
+    assert(structure_at(c, 1, sp) && sp.name == "pair[0]" && sp.order == StructureOrder.little);
+    assert(structure_at(c, 3, sp) && sp.name == "pair[1]");
+    assert(structure_at(c, 7, sp) && sp.name == "words[1]" && sp.depth == 0);
+    assert(structure_at(c, 9, sp) && sp.name == "words[2]" && sp.length == 1); // cut by within()
+    assert(structure_at(c, 10, sp) && sp.name == "tail");
+    // Division by zero halts after the field: the rest is trailing data.
+    assert(structure_at(c, 12, sp) && sp.name == "bad");
+    assert(structure_at(c, 13, sp) && sp.name == "trailing data" && sp.length == 1);
+
+    doc[0] = 1;
+    c = run(s, doc);
+    assert(structure_at(c, 1, sp) && sp.order == StructureOrder.big);
+
+    structure_test_fuzz(() => new ScriptStructure(s), doc, 2000);
+}

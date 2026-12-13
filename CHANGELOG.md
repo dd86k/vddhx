@@ -11,10 +11,15 @@ Rules:
 
 ## Unreleased
 
+Projects, Structure Overlay scripts and editor, additional hashes.
+
 ### Added
 
 - **Tools**: Hash... adds SHA-3, SHAKE128, SHAKE256, BLAKE2b, BLAKE2s and
   BLAKE3.
+- **Structure**: Scripts describe formats in `~/.config/vddhx/structures/*.vds`,
+  with ddhx patterns for byte literals. Examples for PNG, RIFF, BMP and ZIP in
+  `assets/structures`.
 
 ## v0.3.0
 

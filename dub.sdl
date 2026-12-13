@@ -21,7 +21,7 @@ lflags "/ENTRY:wmainCRTStartup" platform="windows-ldc"
 lflags "/ENTRY:mainCRTStartup" platform="windows-dmd"
 
 # Embedded last-resort font (source/main.d)
-stringImportPaths "assets/fonts"
+stringImportPaths "assets/fonts" "assets/structures"
 
 # Default on Posix, first so dub picks it there
 # dub build             # SDL3, FreeType and HarfBuzz from the system

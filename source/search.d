@@ -497,7 +497,7 @@ class SearchHalt : Exception
 }
 
 /// ddhx pattern copied from `needle`.
-Pattern search_pattern(ref const(Needle) needle)
+public Pattern search_pattern(ref const(Needle) needle)
 {
     Pattern pat;
     pat.data = needle.data[0 .. needle.length].dup;

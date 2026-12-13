@@ -1,0 +1,24 @@
+// PNG: signature, then chunks. Only IHDR is split into fields.
+structure "PNG" : be;
+detect `x:89 utf8:PNG x:0d 0a 1a 0a`;
+
+struct Chunk {
+    @length u32 length;
+    @magic char[4] type;
+    name = type;
+    if (type == "IHDR" && length == 13) {
+        u32 width;
+        u32 height;
+        u8 bit_depth;
+        @flags u8 color_type;
+        @flags u8 compression;
+        @flags u8 filter;
+        @flags u8 interlace;
+    } else
+        u8[length] data;
+    @checksum u32 crc;
+}
+
+@magic u8[8] signature == `x:89 utf8:PNG x:0d 0a 1a 0a`;
+Chunk[] chunks until (last.type == "IEND");
+u8[$] trailing_data;

@@ -1,0 +1,201 @@
+/// Structure script syntax tree, as the parser makes it and the runner reads it.
+/// Authors: dd86k <dd@dax.moe>
+module dsl.ast;
+
+import patterns : Pattern;
+
+import structure : StructureOrder, StructureRole, StructureType;
+
+/// Operator of a unary or binary expression.
+enum Op : ubyte
+{
+    neg, not, compl,
+    add, sub, mul, div, mod, cat,
+    and, or, xor, shl, shr,
+    eq, ne, lt, le, gt, ge,
+    andand, oror,
+    in_, notin,
+}
+
+/// Expression kind.
+enum ExprKind : ubyte
+{
+    integer,
+    floating,
+    string_,
+    pattern,
+    boolean,
+    order,     // le, be
+    ident,
+    member,    // a.name
+    unary,
+    binary,
+    cond,      // a ? b : c
+    here,      // cursor
+    dollar,    // bytes left in the enclosing scope
+    last,      // newest element, in until
+    peek,      // peek!T
+    find,      // find(pattern)
+}
+
+/// ddhx pattern literal, encoded once per byte order.
+final class ScriptPattern
+{
+    /// Text between the backticks.
+    string text;
+    /// Encoded little- and big-endian (scalars differ, bytes don't).
+    Pattern little, big;
+    /// Match length in bytes, the same in both orders.
+    size_t length;
+}
+
+/// Expression node.
+final class Expr
+{
+    /// Kind.
+    ExprKind kind;
+    /// Position, for errors.
+    uint line, col;
+    /// Integer or boolean value.
+    long value;
+    /// Floating value.
+    double real_;
+    /// String contents, identifier, or member name.
+    string text;
+    /// Pattern literal.
+    ScriptPattern pat;
+    /// Operator.
+    Op op;
+    /// Operands (cond: a ? b : c, member: a.text).
+    Expr a, b, c;
+    /// Right side of `in`.
+    Expr[] list;
+    /// Type read by peek.
+    TypeRef type;
+    /// Order literal.
+    StructureOrder order;
+}
+
+/// Type kind of a field.
+enum TypeKind : ubyte
+{
+    scalar,
+    char_,
+    enum_,
+    struct_,
+}
+
+/// Field type, resolved after parsing.
+struct TypeRef
+{
+    /// Kind.
+    TypeKind kind;
+    /// Number type, or the enum's base.
+    StructureType scalar;
+    /// Name as written.
+    string name;
+    /// Enum or struct, once resolved.
+    EnumDef enumDef;
+    /// Ditto.
+    StructDef structDef;
+}
+
+/// enum declaration.
+final class EnumDef
+{
+    /// Name.
+    string name;
+    /// Base integer type.
+    StructureType base;
+    /// Member values.
+    long[string] members;
+}
+
+/// struct declaration.
+final class StructDef
+{
+    /// Name.
+    string name;
+    /// Statements run per instance.
+    Stmt[] body;
+    /// Fields declared anywhere in the body.
+    bool[string] declared;
+    /// Position, for errors.
+    uint line, col;
+}
+
+/// Statement kind.
+enum StmtKind : ubyte
+{
+    field,
+    name,   // name = expr
+    order,  // order = expr
+    if_,
+    switch_,
+    block,
+}
+
+/// switch case: values, or default when empty.
+struct Case
+{
+    /// Values matched, empty for default.
+    Expr[] values;
+    /// Statements run on a match.
+    Stmt[] body;
+}
+
+/// Statement node.
+final class Stmt
+{
+    /// Kind.
+    StmtKind kind;
+    /// Position, for errors.
+    uint line, col;
+
+    /// Field role, none for the type's default.
+    StructureRole role;
+    /// Field order override, none to inherit.
+    StructureOrder order;
+    /// Field type.
+    TypeRef type;
+    /// Whether the field is an array, counted by `count` or open if null.
+    bool array;
+    /// Ditto.
+    Expr count;
+    /// Field name as declared, and as shown (`_` as a space).
+    string name, display;
+    /// Check on the field value, with the field as left side.
+    Expr check;
+    /// within(n) and until(cond), or null.
+    Expr within, until;
+
+    /// Assigned value, or if/switch subject.
+    Expr value;
+    /// if branches.
+    Stmt then, else_;
+    /// switch cases.
+    Case[] cases;
+    /// Block statements.
+    Stmt[] body;
+}
+
+/// Compiled structure script.
+final class Script
+{
+    /// Format name, for the status bar and tab.
+    string name;
+    /// File it came from, for messages.
+    string file;
+    /// Byte order of the whole file, none to follow the document.
+    StructureOrder order;
+    /// Patterns the opening bytes must match one of.
+    ScriptPattern[] detect;
+    /// Declarations.
+    EnumDef[string] enums;
+    /// Ditto.
+    StructDef[string] structs;
+    /// Top-level statements.
+    Stmt[] top;
+    /// Fields declared at top level.
+    bool[string] declared;
+}
