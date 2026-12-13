@@ -281,13 +281,15 @@ unittest
     import std.algorithm.searching : canFind, endsWith, findSplit, startsWith;
     import std.file : mkdirRecurse, readText, rmdirRecurse, tempDir, write;
     import std.path : buildPath, dirName;
+    import std.array : replace;
 
     string dir = buildPath(tempDir(), "vddhx-dsl-docs-test");
     mkdirRecurse(dir);
     scope (exit)
         rmdirRecurse(dir);
 
-    string text = readText("docs/structure-scripts.md");
+    // NOTE: Windows checkouts may turn the guide into CRLF
+    string text = readText("docs/structure-scripts.md").replace("\r\n", "\n");
     Script tiff;
     int scripts;
     while (true)
