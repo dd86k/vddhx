@@ -11,10 +11,19 @@ Rules:
 
 ## Unreleased
 
-Projects, Structure Overlay scripts and editor, additional hashes.
+Project files, Structure Overlay scripts and editor, and additional hashes.
+
+It's true! You can now script structure overlays for your reverse engineering
+projects. And saving your current work as a project allows you to save your
+layout and progress into a single file, to be resumed later.
 
 ### Added
 
+- **File**: Open Project, Save Project and Save Project As. A `.vddhxproj`
+  keeps the open files, their tabs, carets, bookmarks and the pane layout.
+  Opening one replaces the workspace.
+- **View**: Flip Record Byte Order (`toggle-endian-record`) flips the byte
+  order of the whole structure record at the caret.
 - **Tools**: Hash... adds SHA-3, SHAKE128, SHAKE256, BLAKE2b, BLAKE2s and
   BLAKE3.
 - **Structure**: Scripts describe formats in `~/.config/vddhx/structures/*.vds`,
@@ -25,6 +34,24 @@ Projects, Structure Overlay scripts and editor, additional hashes.
 - **Tools**: Edit Structure Script opens a script tab beside the file. Edits
   show on the file as you type, colored, with errors underlined and under the
   editor. Ctrl+S saves to the structure folder.
+
+### Changed
+
+- **Structure**: Fields carry their own byte order. The inspector, `=` writes
+  and the status bar follow the field at the caret, and Toggle Byte Order flips
+  that field, else the document.
+- **File**: Open..., Save and Save As... read Open File..., Save File and Save
+  File As..., apart from the project commands.
+- **File**: Next/Previous Difference and Stop Comparing left the menu, still in
+  the omnibar and key bindings.
+- **Touch**: Controls grow after a touch press and shrink back on a mouse
+  press.
+
+### Fixed
+
+- A crashing find, skip or hash no longer leaves its tab locked.
+- **Windows**: Opening a disk tells a crashed elevation helper apart from an
+  access error.
 
 ## v0.3.0
 
