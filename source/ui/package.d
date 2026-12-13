@@ -16,5 +16,6 @@ public import
     ui.omni,
     ui.panel,
     ui.projects,
+    ui.script,
     ui.view,
     ui.writes;

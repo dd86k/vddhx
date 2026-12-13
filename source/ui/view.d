@@ -98,6 +98,7 @@ enum ViewKind
     hex,        /// Hex panel over the document bytes.
     settings,   /// Settings page, over an empty read-only placeholder document.
     hashes,     /// Hash results of the document, see ui.hashes.
+    script,     /// Structure script shown on the document, see ui.script.
 }
 
 /// A view onto a document: caret, selection, scroll, entry mode. Separate from
@@ -364,10 +365,17 @@ void ui_close_tab_in(Pane* p, size_t index)
         return;
 
     View* v = p.views[index];
-    if (ui_view_count(v.doc) <= 1)
-        ui_confirm_discard(v.doc, "Close document", () { ui_close_view(v); });
+    void close()
+    {
+        if (ui_view_count(v.doc) <= 1)
+            ui_confirm_discard(v.doc, "Close document", () { ui_close_view(v); });
+        else
+            ui_close_view(v);
+    }
+    if (v.kind == ViewKind.script)
+        ui_script_confirm(v, "Close script", &close);
     else
-        ui_close_view(v);
+        close();
 }
 
 /// Close view `v` without asking, if still open.
@@ -390,6 +398,9 @@ void ui_close_view(View* v)
         d.jobView = null;
         d.jobPeer = null;
     }
+
+    if (v.kind == ViewKind.script && last == false)
+        ui_script_closing(v);
 
     // The only route where a view leaves to nowhere.
     cast(void) ui_take_view(p, index);
@@ -446,6 +457,8 @@ public string ui_view_title(const(View)* v)
         return v.doc.title;
     case ViewKind.hashes:
         return "Hashes: " ~ v.doc.title;
+    case ViewKind.script:
+        return "Script: " ~ v.doc.title;
     }
 }
 
@@ -652,6 +665,14 @@ void ui_close_others(View* keep)
         if (other is null)
         {
             ui_select_tab_in(p, countUntil(p.views, keep));
+            return;
+        }
+        if (other.kind == ViewKind.script && ui_script_unsaved(other))
+        {
+            ui_script_confirm(other, "Close script", () {
+                ui_script_discard(other);
+                ui_close_others(keep);
+            });
             return;
         }
         if (ui_view_count(other.doc) <= 1 && ui_unsaved(other.doc))

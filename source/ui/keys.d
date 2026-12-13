@@ -9,7 +9,7 @@ version (Screenshots):
 import core.thread : Thread;
 import core.time : msecs;
 import std.algorithm.searching : canFind, endsWith;
-import std.file : exists, mkdirRecurse, read, remove, tempDir, write;
+import std.file : exists, mkdirRecurse, read, readText, remove, rmdirRecurse, tempDir, write;
 import std.format : format;
 import std.path : buildPath;
 import std.random : Xorshift, uniform;
@@ -29,6 +29,9 @@ import ui;
 import ui.host : host_paste, host_size;
 import ui.settings : settings_capture;
 import ui.shell : shell_close, shell_id;
+import ui.script : script_shown_problem;
+import dsl.run : ScriptStructure;
+import structure : structure_impl, structure_name;
 
 private __gshared Host host;
 private __gshared int failures;
@@ -63,6 +66,7 @@ int keys_run(Host h)
     keys_file_write(files);
     keys_inspect();
     keys_structure_order(files);
+    keys_script(files);
     keys_hash();
     keys_refresh(files);
     keys_reload(files);
@@ -973,6 +977,78 @@ void keys_structure_order(ref const(Files) f)
     goto_("0");
     run("Toggle Byte Order");
     expect(statusAt("0x10").endsWith("  LE[BE]"), "and flips back");
+    press('w', CTRL);
+}
+
+/// Script tab: live apply, errors, the editor's own undo, save, and the
+/// structure put back when unsaved edits are dropped.
+void keys_script(ref const(Files) f)
+{
+    import std.process : environment;
+    version (Windows)
+        enum string CONFIG = "LOCALAPPDATA";
+    else
+        enum string CONFIG = "XDG_CONFIG_HOME";
+    string config = buildPath(tempDir, "vddhx-keys", "config");
+    string saved = buildPath(config, "vddhx", "structures", "png.vds");
+    if (exists(config))
+        rmdirRecurse(config);
+    string before = environment.get(CONFIG);
+    environment[CONFIG] = config;
+    ConfirmAuto confirm = uiConfirmAuto;
+    scope (exit)
+    {
+        uiConfirmAuto = confirm;
+        if (before is null)
+            environment.remove(CONFIG);
+        else
+            environment[CONFIG] = before;
+    }
+
+    uiPickAuto = f.png;
+    press('o', CTRL);
+    Document* d = &focusedDoc();
+    expect(cast(ScriptStructure) structure_impl(d.structure) is null, "the PNG starts on the built-in parser");
+    size_t panes = ui_probe().panes;
+
+    run("Edit Structure Script");
+    Probe p = ui_probe();
+    View* v = &focusedView();
+    expect(p.kind == ViewKind.script && ui_view_title(v) == "Script: order.png",
+        "the script tab opens on the document");
+    expect(panes > 1 || p.panes == 2, "beside the bytes");
+    expect(cast(ScriptStructure) structure_impl(d.structure) !is null && structure_name(d.structure) == "PNG",
+        "the example script shows at once");
+    expect(ui_script_unsaved(v) == false, "an untouched example has nothing to save");
+
+    press(Key.end, CTRL);
+    type("u32 oops == nope;");
+    expect(script_shown_problem(v).canFind("unknown name 'nope'"), "a compile error shows: " ~
+        script_shown_problem(v));
+    expect(structure_name(d.structure) == "PNG", "the last good script stays shown");
+    press('z', CTRL);
+    expect(script_shown_problem(v) is null, "Ctrl+Z is the editor's undo");
+
+    type("// note\n");
+    expect(ui_script_unsaved(v), "typing leaves edits to save");
+    press('s', CTRL);
+    expect(exists(saved) && readText(saved).canFind("// note"), "Ctrl+S saves to the structure folder");
+    expect(ui_script_unsaved(v) == false, "and clears the unsaved mark");
+
+    press('a', CTRL);
+    type("structure \"Other\" : le; detect `x:89`; u8[$] all;\n");
+    expect(structure_name(d.structure) == "Other", "a renamed script shows as typed");
+    uiConfirmAuto = ConfirmAuto.discard;
+    press('w', CTRL);
+    expect(ui_probe().kind == ViewKind.hex, "closing the script tab");
+    expect(structure_name(d.structure) == "PNG" && cast(ScriptStructure) structure_impl(d.structure) !is null,
+        "dropped edits put back the saved script");
+
+    run("Edit Structure Script");
+    v = &focusedView();
+    expect(ui_script_path(v) == saved, "it reopens from the saved file");
+    press('w', CTRL);
+    expect(ui_probe().panes == panes, "the emptied pane closes with it");
     press('w', CTRL);
 }
 

@@ -38,6 +38,7 @@ import recent : recent_count, recent_files, recent_stamp;
 import ui.crumbs : CrumbStyle, Crumbs;
 import ui.elite : ELITE_PANE, elite_close, elite_show;
 import ui.hashes : hashes_drop, hashes_page;
+import ui.script : script_drop, script_page, script_poll;
 import ui.settings : settings_page;
 import ui.omnibox : omnibox_frame;
 
@@ -345,6 +346,8 @@ void shell_frame()
     foreach (Pane* p; panes)
         if (Crumbs* c = p.views[p.current] in crumbs)
             c.set(prefs.crumbs ? viewCrumbs(p.views[p.current]) : null, prefs.crumbs);
+    if (script_poll())
+        dirty = true; // a fault came up while parsing
     if (ui_sync_diffs())
         dirty = true; // the peer pane was not the one touched
     ui_window_title();
@@ -420,6 +423,12 @@ Node shell_content(View* v)
     case ViewKind.hashes:
         Node focus;
         Node page = hashes_page(v, stamp, textSize.peek, focus);
+        pages[v] = page;
+        pageFocus[v] = focus;
+        return page;
+    case ViewKind.script:
+        Node focus;
+        Node page = script_page(v, stamp, focus);
         pages[v] = page;
         pageFocus[v] = focus;
         return page;
@@ -562,6 +571,7 @@ void shell_forget(View* v)
     }
     pageFocus.remove(v);
     hashes_drop(v);
+    script_drop(v);
     if (string* id = v in ids)
         views.remove(*id);
     ids.remove(v);
@@ -873,9 +883,13 @@ TabInfo shell_marks_of(string id)
     Document* d = v.doc;
     t.title = ui_view_title(v);
     t.tooltip = v.kind == ViewKind.settings ? null : d.path.length ? d.path : "not saved yet";
+    if (v.kind == ViewKind.script)
+        t.tooltip = ui_script_path(v) ? ui_script_path(v) : "script not saved yet";
     // On a hashes tab only once it is the last place the edits live.
     size_t n = ui_hex_count(d);
     t.modified = d.editor && d.editor.edited() && (v.kind == ViewKind.hex || n == 0);
+    if (v.kind == ViewKind.script)
+        t.modified = ui_script_unsaved(v);
     if (v.kind != ViewKind.hex)
         n = 0;
     t.badge = n > 1 ? format("x%u", n) : null;

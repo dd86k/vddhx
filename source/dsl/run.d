@@ -193,6 +193,20 @@ final class ScriptStructure : IStructure
         return script.name;
     }
 
+    /// Script it runs.
+    Script source()
+    {
+        return script;
+    }
+
+    /// First script fault message and its `line` and `col`, or null.
+    string fault(out uint line, out uint col)
+    {
+        line = faultLine;
+        col = faultCol;
+        return faultText;
+    }
+
     bool parse(ref StructureBuilder builder, long until)
     {
         b = &builder;
@@ -232,6 +246,8 @@ final class ScriptStructure : IStructure
     Rec[] recs;
     int depth;
     bool warned;
+    string faultText;
+    uint faultLine, faultCol;
 
     /// Start over from the top.
     void reset()
@@ -440,6 +456,9 @@ final class ScriptStructure : IStructure
         if (h.error == false || warned)
             return;
         warned = true;
+        faultText = h.msg;
+        faultLine = h.line;
+        faultCol = h.col;
         logWarning("%s:%u:%u: %s", script.file, h.line, h.col, h.msg);
     }
 

@@ -3,6 +3,7 @@
 module dsl.load;
 
 import std.algorithm.sorting : sort;
+import std.ascii : isAlphaNum, toLower;
 import std.file : dirEntries, exists, isDir, readText, SpanMode;
 import std.format : format;
 import std.path : baseName, buildPath;
@@ -17,6 +18,53 @@ import structure : IStructure;
 
 /// Structure script file extension.
 enum string DSL_EXT = ".vds";
+
+/// Example scripts shipped with vddhx, by file name.
+immutable string[2][] DSL_EXAMPLES = [
+    [ "bmp.vds",  import("bmp.vds") ],
+    [ "png.vds",  import("png.vds") ],
+    [ "riff.vds", import("riff.vds") ],
+    [ "zip.vds",  import("zip.vds") ],
+];
+
+/// Source of the example script for format `name`, or null.
+string dsl_example(string name)
+{
+    foreach (ref immutable string[2] e; DSL_EXAMPLES)
+    {
+        try
+        {
+            if (dsl_compile(e[1], e[0]).name == name)
+                return e[1];
+        }
+        catch (Exception x) // tests keep them compiling
+            continue;
+    }
+    return null;
+}
+
+/// Free path in `dir` for a script of format `name`: "name.vds", else
+/// "name-2.vds" and so on.
+string dsl_new_path(string dir, string name)
+{
+    char[] base;
+    foreach (char c; name)
+    {
+        if (isAlphaNum(c))
+            base ~= toLower(c);
+        else if (base.length && base[$ - 1] != '-')
+            base ~= '-';
+    }
+    while (base.length && base[$ - 1] == '-')
+        base.length--;
+    if (base.length == 0)
+        base = "structure".dup;
+
+    string path = buildPath(dir, base ~ DSL_EXT);
+    for (uint n = 2; exists(path); ++n)
+        path = buildPath(dir, format("%s-%u%s", base, n, DSL_EXT));
+    return path;
+}
 
 /// User structure script folder, or null.
 string dsl_dir()
@@ -93,4 +141,10 @@ unittest
     assert(s !is null && s.name() == "B");
     assert(dsl_detect(cast(const(ubyte)[]) "ZZZZ", errors, dir) is null);
     assert(dsl_detect(cast(const(ubyte)[]) "AAAA", errors, null) is null);
+
+    assert(dsl_new_path(dir, "My Format!") == buildPath(dir, "my-format.vds"));
+    assert(dsl_new_path(dir, "A") == buildPath(dir, "a-2.vds"));
+    assert(dsl_new_path(dir, "??") == buildPath(dir, "structure.vds"));
+    assert(dsl_example("PNG").length);
+    assert(dsl_example("nope") is null);
 }

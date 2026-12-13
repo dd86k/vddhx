@@ -572,6 +572,12 @@ StructureCache structure_bind(IStructure impl, StructureReadFn readFn, long size
     return c;
 }
 
+/// Structure the cache runs, or null if unbound.
+IStructure structure_impl(ref StructureCache c)
+{
+    return c.impl;
+}
+
 /// Format name, empty if unbound.
 string structure_name(ref StructureCache c)
 {

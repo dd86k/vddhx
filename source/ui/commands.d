@@ -52,7 +52,7 @@ public enum
     CMD_TAB_MOVE, CMD_TAB_LEFT, CMD_TAB_RIGHT,
     CMD_ZOOM_IN, CMD_ZOOM_OUT, CMD_ZOOM_RESET,
     CMD_MINIMAP, CMD_CRUMBS, CMD_FIELD_TIPS, CMD_ENDIAN, CMD_ENDIAN_RECORD, CMD_COLUMNS, CMD_CHARSET, CMD_ADDRESS,
-    CMD_HASH,
+    CMD_HASH, CMD_SCRIPT,
     CMD_SETTINGS, CMD_KEYS, CMD_ABOUT, CMD_QUIT,
     // Key bindings only.
     CMD_LEFT, CMD_RIGHT, CMD_UP, CMD_DOWN, CMD_HOME, CMD_END, CMD_TOP, CMD_BOTTOM,
@@ -149,6 +149,8 @@ public immutable Entry[] COMMANDS = [
         ~ "oct octal"),
     Entry("Hash...",                "", CMD_HASH,          "checksum digest crc crc32 crc64 md5 sha sha1 sha256 "
         ~ "sha512 sha3 shake blake2 blake2b blake2s blake3 ripemd fingerprint verify"),
+    Entry("Edit Structure Script",  "", CMD_SCRIPT,        "structure format template dsl vds parse fields "
+        ~ "overlay write author"),
     Entry("Settings",               "", CMD_SETTINGS,      "preferences options configure defaults rc vddhxrc"),
     Entry("Keyboard Shortcuts...",  "", CMD_KEYS,          "keys chords bindings help cheat sheet"),
     Entry("About vddhx",            "", CMD_ABOUT,         "version credits license help"),
@@ -262,6 +264,7 @@ public immutable MenuDef[] MENUS = [
     ]),
     MenuDef("&Tools", [
         MenuRow("Hash...", CMD_HASH),
+        MenuRow("Edit Structure Script", CMD_SCRIPT),
     ]),
     MenuDef("&Help", [
         MenuRow("Keyboard Shortcuts...", CMD_KEYS),
@@ -464,6 +467,7 @@ public void ui_omni_run(int id)
         ui_caret(id);
         return;
     case CMD_SETTINGS:  ui_settings_open();    break;
+    case CMD_SCRIPT:    cast(void) ui_script_open(&focusedDoc()); break;
     case CMD_ABOUT:
         host_about();
         return; // the dialog keeps the focus

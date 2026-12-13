@@ -20,6 +20,9 @@ Projects, Structure Overlay scripts and editor, additional hashes.
 - **Structure**: Scripts describe formats in `~/.config/vddhx/structures/*.vds`,
   with ddhx patterns for byte literals. Examples for PNG, RIFF, BMP and ZIP in
   `assets/structures`, guide in `docs/structure-scripts.md`.
+- **Tools**: Edit Structure Script opens a script tab beside the file. Edits
+  show on the file as you type, errors under the editor, Ctrl+S saves to the
+  structure folder.
 
 ## v0.3.0
 

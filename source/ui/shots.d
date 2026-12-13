@@ -643,6 +643,21 @@ void shots_all()
     ui_close_current_tab();
     frame();
 
+    // Tools > Edit Structure Script: beside the bytes, then a compile error.
+    ui_open("assets/icon/vddhx-256.png");
+    frame();
+    menu("Tools", "Edit Structure Script");
+    shot("script");
+    key(Key.end, Mod.ctrl);
+    text("u32 oops == nope;");
+    shot("script-error");
+    ConfirmAuto confirm = uiConfirmAuto;
+    uiConfirmAuto = ConfirmAuto.discard;
+    ui_close_current_tab();
+    uiConfirmAuto = confirm;
+    ui_close_current_tab();
+    frame();
+
     // Three tabs, the first has the unsaved dot, scratch in front.
     ui_open(fix.other);
     ui_new_tab();

@@ -1213,7 +1213,7 @@ string theme_name(Color c)
 string theme_sizes(int n)
 {
     static immutable string[] SAME = [ "text", "button", "checkbox", "radio", "textbox",
-        "textarea", "menu", "menubar", "tabs", "link", "hex", "crumbs" ];
+        "textarea", "textarea.code", "menu", "menubar", "tabs", "link", "hex", "crumbs" ];
     static immutable string[] SMALLER = [ "tooltip", "dock", "table", "text.mono",
         "text.monoMuted", "text.changed" ];
     string text;

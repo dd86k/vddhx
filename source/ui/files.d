@@ -620,6 +620,8 @@ void ui_reload_with(Document* doc, FileDocument src)
 /// open Save As and return false (written later).
 public bool ui_save()
 {
+    if (focusedView.kind == ViewKind.script)
+        return ui_script_save(&focusedView());
     if (ui_on_hex() == false)
         return false;
     Document doc = focusedDoc();
@@ -778,15 +780,25 @@ public bool ui_may_quit()
     return quitApproved;
 }
 
-/// Ask about the unsaved documents from `docs[from]` on, then approve the quit.
-/// Quits through host_quit when an answer came after ui_may_quit returned.
+/// Ask about the unsaved script tabs, then documents, from number `from` on,
+/// then approve the quit. Quits through host_quit when an answer came after
+/// ui_may_quit returned.
 void ui_quit_ask(size_t from, bool later = false)
 {
-    foreach (size_t i; from .. docs.length)
+    View*[] scripts = ui_script_views();
+    foreach (size_t i; from .. scripts.length + docs.length)
     {
-        if (ui_unsaved(docs[i]) == false)
+        if (i < scripts.length)
+        {
+            if (ui_script_unsaved(scripts[i]) == false)
+                continue;
+            ui_script_confirm(scripts[i], "Quit vddhx", () { ui_quit_ask(i + 1, true); });
+            return;
+        }
+        Document* d = docs[i - scripts.length];
+        if (ui_unsaved(d) == false)
             continue;
-        ui_confirm_discard(docs[i], "Quit vddhx", () { ui_quit_ask(i + 1, true); });
+        ui_confirm_discard(d, "Quit vddhx", () { ui_quit_ask(i + 1, true); });
         return;
     }
     quitApproved = true;
