@@ -30,7 +30,7 @@ import ui;
 import ui.host : host_paste, host_size;
 import ui.settings : settings_capture;
 import ui.shell : shell_close, shell_id;
-import ui.script : script_poll_now, script_shown_problem;
+import ui.script : script_poll_now, script_shown_marks, script_shown_problem;
 import dsl.run : ScriptStructure;
 import structure : StructureSpan, structure_at, structure_impl, structure_name;
 
@@ -1026,9 +1026,11 @@ void keys_script(ref const(Files) f)
     type("u32 oops == nope;");
     expect(script_shown_problem(v).canFind("unknown name 'nope'"), "a compile error shows: " ~
         script_shown_problem(v));
+    expect(script_shown_marks(v) == [ "error:nope" ], "and is underlined");
     expect(structure_name(d.structure) == "PNG", "the last good script stays shown");
     press('z', CTRL);
     expect(script_shown_problem(v) is null, "Ctrl+Z is the editor's undo");
+    expect(script_shown_marks(v).length == 0, "the underline goes with it");
 
     type("// note\n");
     expect(ui_script_unsaved(v), "typing leaves edits to save");
@@ -1064,6 +1066,10 @@ void keys_script(ref const(Files) f)
     library("struct L { u8 c; }");
     expect(script_shown_problem(v) is null && structure_at(d.structure, 0, span) && span.name == "c",
         "and goes once fixed");
+    press('a', CTRL);
+    type("structure \"F\" : le; detect `x:89`; u8 z; u8[1 / (z - z)] w;\n");
+    frame(); // the fault comes up while the panel parses
+    expect(script_shown_marks(v) == [ "warning:/" ], "a fault while parsing is underlined as a warning");
     uiConfirmAuto = ConfirmAuto.discard;
     press('w', CTRL);
     expect(ui_probe().kind == ViewKind.hex, "closing the script tab");

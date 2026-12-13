@@ -157,7 +157,7 @@ private void merge(Script s, Script lib, ref const(ImportDecl) im)
 }
 
 /// Names a field can't take.
-private immutable string[] RESERVED = [
+immutable string[] DSL_RESERVED = [
     "be", "case", "default", "detect", "else", "enum", "false", "find", "here",
     "if", "import", "in", "last", "le", "name", "order", "peek", "structure", "struct",
     "switch", "true", "until", "within",
@@ -570,7 +570,7 @@ private struct Parser
         }
 
         Token nameTok = expect(Tok.ident);
-        foreach (string word; RESERVED)
+        foreach (string word; DSL_RESERVED)
             if (nameTok.text == word)
                 fail(nameTok, format("'%s' is reserved, pick another field name", word));
         st.name = nameTok.text;

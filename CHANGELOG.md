@@ -23,8 +23,8 @@ Projects, Structure Overlay scripts and editor, additional hashes.
 - **Structure**: `import "common/x.vds";` shares structs and enums between
   scripts. Files without a header are libraries, skipped by detection.
 - **Tools**: Edit Structure Script opens a script tab beside the file. Edits
-  show on the file as you type, errors under the editor, Ctrl+S saves to the
-  structure folder.
+  show on the file as you type, colored, with errors underlined and under the
+  editor. Ctrl+S saves to the structure folder.
 
 ## v0.3.0
 

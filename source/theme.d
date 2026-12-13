@@ -771,6 +771,21 @@ caret = ui-window.fg
 gutter = ui-window.bg
 gutterText = ui-hint.fg
 gutterCurrent = ui-window.fg
+# Script coloring borrows the structure role colors, set for every theme.
+keyword = structure-flags.fg
+type = structure-count.fg
+call = structure-offset.fg
+str = structure-text.fg
+number = structure-magic.fg
+comment = ui-hint.fg
+operator = ui-window.fg
+constant = structure-length.fg
+directive = structure-flags.fg
+attribute = structure-timestamp.fg
+error = diff-changed.fg
+warning = ui-status-message.fg
+info = ui-accent.fg
+hint = ui-hint.fg
 
 [combobox]
 placeholder = ui-hint.fg

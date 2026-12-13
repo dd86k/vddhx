@@ -651,6 +651,7 @@ void shots_all()
     key(Key.end, Mod.ctrl);
     text("u32 oops == nope;");
     shot("script-error");
+    light("script-error-light");
     ConfirmAuto confirm = uiConfirmAuto;
     uiConfirmAuto = ConfirmAuto.discard;
     ui_close_current_tab();

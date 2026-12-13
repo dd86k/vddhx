@@ -3,14 +3,18 @@
 module ui.script;
 
 import core.time : Duration, MonoTime, seconds;
+import std.algorithm.comparison : min;
+import std.ascii : isAlphaNum;
 import std.file : exists, mkdirRecurse, readText, timeLastModified, write;
 import std.format : format;
+import std.functional : toDelegate;
 import std.path : baseName, buildPath, dirName, extension;
-import std.string : toUpper;
+import std.string : indexOf, toUpper;
 
 import dentrite.containers : CrossAlign, column, expanded, pad, row;
 import dentrite.node : Node;
 import dentrite.signals : Signal;
+import dentrite.textdoc : Severity, TextMark, TextRange;
 import dentrite.widgets.button : button;
 import dentrite.widgets.label : label;
 import dentrite.widgets.textarea : TextArea, TextDocument, TextEdit, TextPos, textArea;
@@ -23,6 +27,7 @@ import dsl.run : dsl_matches, ScriptStructure;
 import ddlogger;
 import structure;
 import ui;
+import ui.highlight : script_highlight;
 import ui.host : host_ask;
 import ui.shell : shell_dirty;
 
@@ -53,6 +58,7 @@ public View* ui_script_open(Document* d)
     e.saved = e.path ? text : null;
     e.base = text;
     e.text = new TextDocument(text);
+    e.text.highlighter = toDelegate(&script_highlight);
     e.text.subscribe((ref const TextEdit _) { script_apply(v, e); });
     edits[v] = e;
     script_apply(v, e);
@@ -292,6 +298,7 @@ package bool script_poll()
         if (f !is e.faultSeen)
         {
             e.faultSeen = f;
+            script_mark(e);
             changed = true;
         }
     }
@@ -423,7 +430,10 @@ void script_apply(View* v, ScriptEdit e)
     string dir = e.path ? dirName(e.path) : dsl_dir();
     Script s;
     scope (exit)
+    {
         e.importStamp = script_stamp(e.imports);
+        script_mark(e);
+    }
     try
     {
         s = dsl_compile(text, file, dir, e.imports);
@@ -464,6 +474,48 @@ void script_apply(View* v, ScriptEdit e)
     shell_dirty();
 }
 
+/// Underline the problem of `e` in its editor: the compile error, else the
+/// first fault as a warning. A fault in an imported file has no place here.
+void script_mark(ScriptEdit e)
+{
+    uint line, col;
+    string msg = e.error;
+    Severity severity = Severity.error;
+    if (msg)
+    {
+        line = e.errorLine;
+        col = e.errorCol;
+    }
+    else if (e.live)
+    {
+        msg = e.live.fault(line, col);
+        severity = Severity.warning;
+    }
+
+    TextMark[] marks;
+    if (msg && line > 0 && line <= e.text.lineCount)
+    {
+        string l = e.text.line(line - 1);
+        size_t a = col ? min(col - 1, l.length) : 0;
+        size_t b = a;
+        if (a < l.length && (l[a] == '"' || l[a] == '`'))
+        {
+            ptrdiff_t close = l.indexOf(l[a], a + 1);
+            b = close < 0 ? l.length : close + 1;
+        }
+        else
+        {
+            while (b < l.length && (isAlphaNum(l[b]) || l[b] == '_'))
+                ++b;
+            if (b == a && a < l.length)
+                ++b; // an operator, one character
+        }
+        marks ~= TextMark(TextRange(TextPos(line - 1, a), TextPos(line - 1, b)), severity, msg);
+    }
+    if (marks != e.text.marks)
+        e.text.setMarks(marks);
+}
+
 /// Problem to show for `e`, compile error first, then the first fault, as
 /// "line:col: message", or null. `line` and `col` get its place, 1-based, 0
 /// if none.
@@ -496,5 +548,18 @@ version (Screenshots)
         uint line, col;
         ScriptEdit e = edits.get(v, null);
         return e ? script_problem(e, line, col) : null;
+    }
+
+    /// Text the editor of `v` underlines, by severity, as "error:text". For
+    /// the key checks.
+    package string[] script_shown_marks(const(View)* v)
+    {
+        string[] o;
+        ScriptEdit e = edits.get(v, null);
+        if (e)
+            foreach (ref const(TextMark) m; e.text.marks)
+                o ~= format("%s:%s", m.severity,
+                    e.text.line(m.range.start.line)[m.range.start.col .. m.range.end.col]);
+        return o;
     }
 }
