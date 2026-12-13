@@ -2,7 +2,8 @@
 .dub
 docs.json
 __dummy.html
-docs/
+docs/*
+!docs/*.md
 dub.selections.json
 
 # Project output: Executables, libraries, debug info, docs, etc.
