@@ -2,11 +2,18 @@
 ///
 /// Names are checked here so the runner never meets an unknown one: each struct
 /// sees its own fields (declared in any branch) and the top-level ones.
+///
+/// Imports are compiled on their own, then their types join the importing
+/// script. Their structs don't see the importer's fields, nor their own file's
+/// top-level ones, which don't run.
 /// Authors: dd86k <dd@dax.moe>
 module dsl.parser;
 
+import std.algorithm.iteration : map;
 import std.array : replace;
+import std.file : exists, readText;
 import std.format : format;
+import std.path : absolutePath, baseName, buildNormalizedPath, dirName;
 import std.system : Endian;
 
 import dsl.ast;
@@ -14,21 +21,145 @@ import dsl.lexer;
 import search : Needle, search_parse, search_pattern, SEARCH_RUN;
 import structure : StructureOrder, StructureRole, StructureType, STRUCTURE_LOOKAHEAD;
 
-/// Compile script `src` read from `file`. Throws ScriptError.
-Script dsl_compile(string src, string file = null)
+/// Compile script `src` read from `file` in folder `dir`, which imports are
+/// relative to. A file without a structure header compiles as a library, with
+/// a null name. Throws ScriptError, at the import line for an imported file.
+Script dsl_compile(string src, string file = null, string dir = null)
 {
+    string[] files;
+    return dsl_compile(src, file, dir, files);
+}
+
+/// Ditto, `files` getting the full path of every file it tried to import,
+/// even if it fails.
+Script dsl_compile(string src, string file, string dir, ref string[] files)
+{
+    Linker l;
+    scope (exit)
+        files = l.files;
+    return compile(src, file, dir, l, false);
+}
+
+/// Imports of one compile.
+private struct Linker
+{
+    Script[string] done; /// compiled imports by full path
+    string[] chain;      /// full paths being compiled, outermost first
+    string[] files;      /// full paths tried, in order
+}
+
+/// Compile `src` from `file` in `dir` with its imports, `imported` if another
+/// script imports it.
+private Script compile(string src, string file, string dir, ref Linker l, bool imported)
+{
+    string self = dir && file ? absolutePath(buildNormalizedPath(dir, file)) : null;
+    if (self)
+        l.chain ~= self;
+    scope (exit)
+        if (self)
+            l.chain.length -= 1;
+
     Parser p;
     p.toks = dsl_lex(src);
     Script s = p.script();
     s.file = file;
-    resolve(s);
+    s.imported = imported;
+    StructDef[] own;
+    foreach (StructDef d; s.structs)
+    {
+        d.file = file;
+        own ~= d;
+    }
+    foreach (EnumDef e; s.enums)
+        e.file = file;
+
+    foreach (ref const(ImportDecl) im; s.imports)
+        merge(s, link(im, dir, l), im);
+    resolve(s, own);
     return s;
+}
+
+/// Script `im` names, from `dir`, compiled once per compile.
+private Script link(ref const(ImportDecl) im, string dir, ref Linker l)
+{
+    if (dir is null)
+        failAt(im.line, im.col, "no folder to import from");
+    string path = absolutePath(buildNormalizedPath(dir, im.path));
+    foreach (size_t i, string c; l.chain)
+    {
+        if (c == path)
+            failAt(im.line, im.col, format("import cycle: %-(%s -> %) -> %s",
+                l.chain[i .. $].map!baseName, baseName(path)));
+    }
+    if (Script* got = path in l.done)
+        return *got;
+
+    l.files ~= path;
+    if (exists(path) == false)
+        failAt(im.line, im.col, format("%s not found", im.path));
+    string text;
+    try
+        text = readText(path);
+    catch (Exception e)
+        failAt(im.line, im.col, e.msg);
+
+    Script lib;
+    try
+        lib = compile(text, im.path, dirName(path), l, true);
+    catch (ScriptError e)
+    {
+        failAt(im.line, im.col, e.line
+            ? format("%s:%u:%u: %s", im.path, e.line, e.col, e.msg)
+            : format("%s: %s", im.path, e.msg));
+    }
+    l.done[path] = lib;
+    return lib;
+}
+
+/// Add the types of `lib` to `s`, failing at `im` on a name both declare.
+private void merge(Script s, Script lib, ref const(ImportDecl) im)
+{
+    /// Fail if `s` has `name` other than `same`, declared in `file` at `line`.
+    void clash(string name, Object same, string file, uint line)
+    {
+        string there;
+        uint at;
+        if (EnumDef* e = name in s.enums)
+        {
+            if (*e is same)
+                return;
+            there = e.file;
+            at = e.line;
+        }
+        else if (StructDef* d = name in s.structs)
+        {
+            if (*d is same)
+                return;
+            there = d.file;
+            at = d.line;
+        }
+        else
+            return;
+        failAt(im.line, im.col, format("'%s' is declared in both %s:%u and %s:%u",
+            name, there ? there : "this script", at, file, line));
+    }
+
+    foreach (string name, EnumDef e; lib.enums)
+    {
+        clash(name, e, e.file, e.line);
+        s.enums[name] = e;
+    }
+    foreach (string name, StructDef d; lib.structs)
+    {
+        clash(name, d, d.file, d.line);
+        s.structs[name] = d;
+    }
 }
 
 /// Names a field can't take.
 private immutable string[] RESERVED = [
     "be", "case", "default", "detect", "else", "enum", "false", "find", "here",
-    "if", "in", "last", "le", "name", "order", "peek", "structure", "struct",
+    "if", "import", "in", "last", "le", "name", "order", "peek", "structure", "struct",
     "switch", "true", "until", "within",
 ];
 
@@ -152,25 +283,38 @@ private struct Parser
         return t.kind == Tok.ident ? t.text : TOK_TEXT[t.kind];
     }
 
-    /// Whole script: header, then declarations and statements.
+    /// Whole script: header, then imports, declarations and statements. A
+    /// library has no header and no statements.
     Script script()
     {
         Script s = new Script;
 
-        if (atWord("structure") == false)
-            fail(cur, "a script starts with: structure \"Name\" : le;");
-        ++pos;
-        s.name = expect(Tok.string_).text;
-        if (s.name.length == 0)
-            fail(toks[pos - 1], "empty structure name");
-        if (take(Tok.colon) == false)
-            fail(cur, "a script needs a byte order: structure \"" ~ s.name ~ "\" : le; (or be)");
-        s.order = orderWord();
-        expect(Tok.semicolon);
+        if (takeWord("structure"))
+        {
+            s.name = expect(Tok.string_).text;
+            if (s.name.length == 0)
+                fail(toks[pos - 1], "empty structure name");
+            if (take(Tok.colon) == false)
+                fail(cur, "a script needs a byte order: structure \"" ~ s.name ~ "\" : le; (or be)");
+            s.order = orderWord();
+            expect(Tok.semicolon);
+        }
 
         while (at(Tok.end) == false)
         {
-            if (takeWord("detect"))
+            if (takeWord("import"))
+            {
+                Token t = expect(Tok.string_);
+                if (t.text.length == 0)
+                    fail(t, "empty import path");
+                s.imports ~= ImportDecl(t.text, t.line, t.col);
+                expect(Tok.semicolon);
+            }
+            else if (s.name is null && atWord("enum") == false && atWord("struct") == false)
+                fail(cur, atWord("structure")
+                    ? "the structure header goes first"
+                    : "a script starts with: structure \"Name\" : le; (a library holds only import, enum and struct)");
+            else if (takeWord("detect"))
             {
                 do
                     s.detect ~= pattern(expect(Tok.pattern));
@@ -187,7 +331,7 @@ private struct Parser
                 s.top ~= statement();
         }
 
-        if (s.detect.length == 0)
+        if (s.name && s.detect.length == 0)
             fail(cur, "no detect pattern, nothing would pick this structure");
         return s;
     }
@@ -230,6 +374,8 @@ private struct Parser
 
         EnumDef e = new EnumDef;
         e.name = nameTok.text;
+        e.line = nameTok.line;
+        e.col = nameTok.col;
         e.base = StructureType.u32;
         if (take(Tok.colon))
         {
@@ -311,6 +457,9 @@ private struct Parser
             }
             return st;
         }
+
+        if (atWord("import"))
+            fail(cur, "import goes at the top level of a script");
 
         if (takeWord("if"))
         {
@@ -705,20 +854,21 @@ private struct Parser
 }
 
 /// Resolve type names, fold enum members, and check every name is declared
-/// and every comparison is between values that compare.
-private void resolve(Script s)
+/// and every comparison is between values that compare, over the top level
+/// and the structs `own` declares.
+private void resolve(Script s, StructDef[] own)
 {
     foreach (Stmt st; s.top)
         collect(s, st, s.declared);
-    foreach (StructDef d; s.structs)
+    foreach (StructDef d; own)
         foreach (Stmt st; d.body)
             collect(s, st, d.declared);
 
     foreach (Stmt st; s.top)
-        check(s, st, s.declared, null);
-    foreach (StructDef d; s.structs)
+        check(s, st, s.declared, null, true);
+    foreach (StructDef d; own)
         foreach (Stmt st; d.body)
-            check(s, st, d.declared, s.declared);
+            check(s, st, d.declared, s.imported ? null : s.declared, false);
 }
 
 /// Throw at `line`:`col`.
@@ -768,10 +918,10 @@ private void collect(Script s, Stmt st, ref Stmt[][string] names)
     }
 }
 
-/// Check `st` with fields `own` (and `outer`, the top level, for structs).
-private void check(Script s, Stmt st, ref Stmt[][string] own, Stmt[][string] outer)
+/// Check `st` with fields `own`, and `outer`, the top level, in a struct
+/// body. `top` if `st` is at the top level.
+private void check(Script s, Stmt st, ref Stmt[][string] own, Stmt[][string] outer, bool top)
 {
-    bool top = outer is null;
     final switch (st.kind)
     {
     case StmtKind.field:
@@ -796,9 +946,9 @@ private void check(Script s, Stmt st, ref Stmt[][string] own, Stmt[][string] out
         break;
     case StmtKind.if_:
         checkExpr(s, st.value, own, outer, null);
-        check(s, st.then, own, outer);
+        check(s, st.then, own, outer, top);
         if (st.else_)
-            check(s, st.else_, own, outer);
+            check(s, st.else_, own, outer, top);
         break;
     case StmtKind.switch_:
         checkExpr(s, st.value, own, outer, null);
@@ -811,12 +961,12 @@ private void check(Script s, Stmt st, ref Stmt[][string] own, Stmt[][string] out
                 comparable(st.value, subject, v, staticOf(v, own, outer, null));
             }
             foreach (Stmt inner; c.body)
-                check(s, inner, own, outer);
+                check(s, inner, own, outer, top);
         }
         break;
     case StmtKind.block:
         foreach (Stmt inner; st.body)
-            check(s, inner, own, outer);
+            check(s, inner, own, outer, top);
         break;
     }
 }
@@ -835,6 +985,8 @@ private void checkExpr(Script s, Expr e, ref Stmt[][string] own, Stmt[][string] 
             return;
         if (e.text in s.enums)
             failAt(e.line, e.col, format("enum %s needs a member, like %s.name", e.text, e.text));
+        if (s.imported && e.text in s.declared)
+            failAt(e.line, e.col, format("'%s' is top-level, an imported struct can't read it", e.text));
         failAt(e.line, e.col, format("unknown name '%s'", e.text));
     case ExprKind.member:
         if (e.a.kind == ExprKind.ident && (e.a.text in own) is null &&
@@ -1092,4 +1244,82 @@ unittest
     assertThrown!ScriptError(dsl_compile(H ~ "u8 a; if ((a ? \"x\" ~ a : \"y\") == 1) u8 b;"));
     ScriptError err = collectException!ScriptError(dsl_compile(H ~ "char c == \"A\";"));
     assert(err.msg == "c is one character, compare it with 'A'" && err.col == 11, err.msg);
+}
+
+// Imports: libraries, nested folders, each file once, and their errors.
+unittest
+{
+    import std.exception : collectException;
+    import std.file : mkdirRecurse, rmdirRecurse, tempDir, write;
+    import std.path : buildPath;
+
+    string dir = buildPath(tempDir(), "vddhx-dsl-import-test");
+    mkdirRecurse(buildPath(dir, "common"));
+    scope (exit)
+        rmdirRecurse(dir);
+    /// Write `text` to `file` in the test folder.
+    void put(string file, string text)
+    {
+        write(buildPath(dir, file), text);
+    }
+    /// Compile `text` as main.vds in the test folder.
+    Script main(string text)
+    {
+        return dsl_compile(text, "main.vds", dir);
+    }
+    /// Error compiling `text` as main.vds, as "line:col: message".
+    string error(string text)
+    {
+        ScriptError e = collectException!ScriptError(main(text));
+        return e ? format("%u:%u: %s", e.line, e.col, e.msg) : null;
+    }
+    enum string H = "structure \"T\" : le; detect `x:00`;\n";
+
+    put("common/base.vds", "enum Kind : u8 { a, b }\nstruct Base { u8 x; }");
+    put("common/pair.vds", "import \"base.vds\";\nstruct Pair { Base l; Base r; Kind k; }");
+    put("other.vds", "import \"common/base.vds\";\nstruct Other { Base b; }");
+    Script s = main(H ~ "import \"common/pair.vds\";\nimport \"other.vds\";\nPair p; Other o; u8 k == Kind.b;");
+    assert(s.structs["Pair"].body[0].type.structDef is s.structs["Base"]);
+    assert(s.structs["Other"].body[0].type.structDef is s.structs["Base"]); // diamond, one Base
+    assert(s.structs["Base"].file == "base.vds" && s.structs["Pair"].file == "common/pair.vds");
+
+    string[] files;
+    dsl_compile(H ~ "import \"other.vds\";", "main.vds", dir, files);
+    assert(files == [ buildPath(dir, "other.vds"), buildPath(dir, "common", "base.vds") ]);
+
+    // A library has no header, and is no structure.
+    Script lib = dsl_compile("struct A { u8 a; }", "lib.vds", dir);
+    assert(lib.name is null && "A" in lib.structs);
+    assert(error("u8 a;")[0 .. 4] == "1:1:");
+    assert(error("struct A { u8 a; } structure \"T\" : le;") == "1:20: the structure header goes first");
+    assert(error("detect `x:00`;")[0 .. 4] == "1:1:");
+
+    // Errors point at the import line.
+    put("bad.vds", "struct Bad {\n  Nope n;\n}");
+    assert(error(H ~ "import \"bad.vds\";") == "2:8: bad.vds:2:3: unknown type 'Nope'");
+    assert(error(H ~ "import \"gone.vds\";") == "2:8: gone.vds not found");
+    assert(dsl_compile(H, "main.vds").name == "T");
+    assert(collectException!ScriptError(dsl_compile(H ~ "import \"other.vds\";", "x.vds")).msg ==
+        "no folder to import from");
+    assert(error(H ~ "struct S { import \"other.vds\"; }") == "2:12: import goes at the top level of a script");
+
+    put("a.vds", "import \"b.vds\";");
+    put("b.vds", "import \"a.vds\";");
+    assert(error(H ~ "import \"a.vds\";") ==
+        "2:8: a.vds:1:8: b.vds:1:8: import cycle: a.vds -> b.vds -> a.vds");
+    put("self.vds", H ~ "import \"self.vds\";");
+    ScriptError cyc = collectException!ScriptError(dsl_compile(H ~ "import \"self.vds\";", "self.vds", dir));
+    assert(cyc && cyc.msg == "import cycle: self.vds -> self.vds", cyc ? cyc.msg : "none");
+
+    // A name both declare.
+    assert(error(H ~ "import \"other.vds\";\nstruct Base { u8 y; }") ==
+        "2:8: 'Base' is declared in both main.vds:3 and common/base.vds:2");
+
+    // A full script imports as its types, its structs not reading its fields.
+    put("full.vds", H ~ "struct F { u8 f; }\nF top;");
+    assert(main(H ~ "import \"full.vds\";\nF mine;").top.length == 1);
+    put("reads.vds", H ~ "u8 n;\nstruct R { u8[n] r; }");
+    assert(error(H ~ "import \"reads.vds\";") ==
+        "2:8: reads.vds:3:15: 'n' is top-level, an imported struct can't read it");
+    dsl_compile(readText(buildPath(dir, "reads.vds")), "reads.vds", dir); // fine on its own
 }

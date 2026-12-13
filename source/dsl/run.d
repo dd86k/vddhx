@@ -100,6 +100,10 @@ private final class Halt : Exception
     bool error;
     /// Position, 0 if unknown.
     uint line, col;
+    /// File of the struct it came from, set once `placed`.
+    string file;
+    /// Ditto.
+    bool placed;
 
     /// Halt with `msg` at `line`:`col`.
     this(string msg, bool error, uint line = 0, uint col = 0)
@@ -115,6 +119,7 @@ private final class Halt : Exception
 private struct Rec
 {
     string name;
+    string file; // of the struct
     long length; // -1: measured on close
     bool opened;
     StructureOrder order;
@@ -199,7 +204,8 @@ final class ScriptStructure : IStructure
         return script;
     }
 
-    /// First script fault message and its `line` and `col`, or null.
+    /// First script fault message and its `line` and `col`, or null. A fault in
+    /// an imported struct names its file, with no `line`.
     string fault(out uint line, out uint col)
     {
         line = faultLine;
@@ -456,10 +462,16 @@ final class ScriptStructure : IStructure
         if (h.error == false || warned)
             return;
         warned = true;
+        string file = h.placed ? h.file : recs.length ? recs[$ - 1].file : script.file;
+        logWarning("%s:%u:%u: %s", file, h.line, h.col, h.msg);
+        if (file !is script.file) // an imported struct, lines of another file
+        {
+            faultText = format("%s:%u:%u: %s", file, h.line, h.col, h.msg);
+            return;
+        }
         faultText = h.msg;
         faultLine = h.line;
         faultCol = h.col;
-        logWarning("%s:%u:%u: %s", script.file, h.line, h.col, h.msg);
     }
 
     /// `limit` cut to the document.
@@ -668,7 +680,12 @@ final class ScriptStructure : IStructure
     Value runStruct(StructDef d, string name, long end, ref Env outer)
     {
         if (depth >= DEPTH_MAX)
-            throw new Halt(format("structs nested deeper than %s", DEPTH_MAX), true, d.line, d.col);
+        {
+            Halt h = new Halt(format("structs nested deeper than %s", DEPTH_MAX), true, d.line, d.col);
+            h.file = d.file;
+            h.placed = true;
+            throw h;
+        }
         ++depth;
         scope (exit)
             --depth;
@@ -676,7 +693,7 @@ final class ScriptStructure : IStructure
         long start = b.at;
         Record rec = new Record;
         Env env = Env(&rec.fields, false, end >= 0 ? end : outer.limit, null);
-        recs ~= Rec(name, end >= 0 ? lim(end) - start : -1, false, current());
+        recs ~= Rec(name, d.file, end >= 0 ? lim(end) - start : -1, false, current());
         scope (exit)
         {
             if (recs[$ - 1].opened)
@@ -688,6 +705,11 @@ final class ScriptStructure : IStructure
             block(d.body, env);
         catch (Halt h)
         {
+            if (h.placed == false)
+            {
+                h.file = d.file;
+                h.placed = true;
+            }
             if (end < 0)
                 throw h;
             note(h);

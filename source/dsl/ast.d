@@ -105,6 +105,10 @@ final class EnumDef
 {
     /// Name.
     string name;
+    /// File it's declared in, as the importing script wrote it.
+    string file;
+    /// Position, for errors.
+    uint line, col;
     /// Base integer type.
     StructureType base;
     /// Member values.
@@ -122,6 +126,8 @@ final class StructDef
     Stmt[][string] declared;
     /// Position, for errors.
     uint line, col;
+    /// File it's declared in, as the importing script wrote it.
+    string file;
 }
 
 /// Statement kind.
@@ -179,10 +185,20 @@ final class Stmt
     Stmt[] body;
 }
 
-/// Compiled structure script.
+/// import statement.
+struct ImportDecl
+{
+    /// Path as written, relative to the importing file.
+    string path;
+    /// Position, for errors.
+    uint line, col;
+}
+
+/// Compiled structure script, or a library: no header, a null name, only
+/// imports and declarations.
 final class Script
 {
-    /// Format name, for the status bar and tab.
+    /// Format name, for the status bar and tab, null for a library.
     string name;
     /// File it came from, for messages.
     string file;
@@ -198,4 +214,9 @@ final class Script
     Stmt[] top;
     /// Field declarations at top level, by name, one per branch.
     Stmt[][string] declared;
+    /// import statements.
+    ImportDecl[] imports;
+    /// Whether another script imports this one: its structs can't read its
+    /// top-level fields.
+    bool imported;
 }

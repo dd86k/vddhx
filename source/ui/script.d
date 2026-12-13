@@ -2,9 +2,10 @@
 /// type. Saves to the user structure folder.
 module ui.script;
 
-import std.file : exists, mkdirRecurse, readText, write;
+import core.time : Duration, MonoTime, seconds;
+import std.file : exists, mkdirRecurse, readText, timeLastModified, write;
 import std.format : format;
-import std.path : baseName, buildPath, extension;
+import std.path : baseName, buildPath, dirName, extension;
 import std.string : toUpper;
 
 import dentrite.containers : CrossAlign, column, expanded, pad, row;
@@ -47,6 +48,7 @@ public View* ui_script_open(Document* d)
     View* v = newView(d);
     v.kind = ViewKind.script;
     ScriptEdit e = new ScriptEdit;
+    e.view = v;
     string text = script_source(d, e.path);
     e.saved = e.path ? text : null;
     e.base = text;
@@ -268,13 +270,23 @@ void ui_script_closing(View* v)
     redrawWanted = true;
 }
 
-/// Whether a script tab has a fault the page doesn't show yet. Faults happen
-/// while the hex panel parses, after the page was drawn.
+/// Apply script tabs again when a file they import changed, and tell whether
+/// a tab has a fault the page doesn't show yet. Faults happen while the hex
+/// panel parses, after the page was drawn.
 package bool script_poll()
 {
     bool changed;
+    MonoTime now = MonoTime.currTime;
+    bool look = now - importsSeen >= IMPORT_POLL;
+    if (look)
+        importsSeen = now;
     foreach (ScriptEdit e; edits)
     {
+        if (look && e.imports.length && script_stamp(e.imports) != e.importStamp)
+        {
+            script_apply(e.view, e);
+            changed = true;
+        }
         uint line, col;
         string f = e.live ? e.live.fault(line, col) : null;
         if (f !is e.faultSeen)
@@ -299,6 +311,7 @@ private:
 /// Script tab state.
 final class ScriptEdit
 {
+    View* view;             /// tab it belongs to
     TextDocument text;      /// edited script
     TextArea area;          /// editor showing it, null until built
     string path;            /// file it saves to, null until first saved
@@ -310,10 +323,33 @@ final class ScriptEdit
     string error;           /// compile error, null if it compiled
     uint errorLine, errorCol; /// where it points, 1-based, 0 if nowhere
     string faultSeen;       /// fault message the page last showed
+    string[] imports;       /// files the last compile imported, full paths
+    string importStamp;     /// their times at the last compile
+    string appliedStamp;    /// their times when the bound structure compiled
 }
 
 /// Script tab state by view.
 __gshared ScriptEdit[const(View)*] edits;
+
+/// How often script tabs look for changed imports.
+enum Duration IMPORT_POLL = 1.seconds;
+
+/// When script tabs last looked for changed imports.
+__gshared MonoTime importsSeen;
+
+/// Modification times of `files`, as one string to compare.
+string script_stamp(const(string)[] files)
+{
+    string stamp;
+    foreach (string f; files)
+    {
+        try
+            stamp ~= format("%s;", timeLastModified(f).stdTime);
+        catch (Exception e)
+            stamp ~= "-;"; // gone, or not there yet
+    }
+    return stamp;
+}
 
 /// Text a script tab on `d` starts with. `path` gets the user script file
 /// it came from, if any.
@@ -384,9 +420,16 @@ void script_apply(View* v, ScriptEdit e)
 {
     string text = e.text.text();
     string file = e.path ? baseName(e.path) : "untitled" ~ DSL_EXT;
+    string dir = e.path ? dirName(e.path) : dsl_dir();
     Script s;
+    scope (exit)
+        e.importStamp = script_stamp(e.imports);
     try
-        s = dsl_compile(text, file);
+    {
+        s = dsl_compile(text, file, dir, e.imports);
+        if (s.name is null)
+            throw new ScriptError("a library, add a header to show it: structure \"Name\" : le;", 1, 1);
+    }
     catch (ScriptError x)
     {
         e.error = x.msg;
@@ -405,10 +448,12 @@ void script_apply(View* v, ScriptEdit e)
     e.error = null;
 
     Document* d = v.doc;
-    if (text == e.applied && structure_impl(d.structure) is e.live)
+    string stamp = script_stamp(e.imports);
+    if (text == e.applied && stamp == e.appliedStamp && structure_impl(d.structure) is e.live)
         return;
     e.live = new ScriptStructure(s);
     e.applied = text;
+    e.appliedStamp = stamp;
     d.structure = structure_bind(e.live, documentReader(d), d.editor.size());
     ubyte[64] head = void;
     try
@@ -439,6 +484,12 @@ string script_problem(ScriptEdit e, out uint line, out uint col)
 
 version (Screenshots)
 {
+    /// Look for changed imports on the next poll. For the key checks.
+    package void script_poll_now()
+    {
+        importsSeen = MonoTime.init;
+    }
+
     /// Problem the page of `v` shows, or null. For the key checks.
     package string script_shown_problem(const(View)* v)
     {

@@ -274,11 +274,18 @@ unittest
 }
 
 // Complete scripts in docs/structure-scripts.md compile, and the TIFF recipe
-// takes its byte order from the file.
+// takes its byte order from the file. A block opening with "// file.vds" is
+// written to that file for the scripts to import.
 unittest
 {
-    import std.algorithm.searching : canFind, findSplit;
-    import std.file : readText;
+    import std.algorithm.searching : canFind, endsWith, findSplit, startsWith;
+    import std.file : mkdirRecurse, readText, rmdirRecurse, tempDir, write;
+    import std.path : buildPath, dirName;
+
+    string dir = buildPath(tempDir(), "vddhx-dsl-docs-test");
+    mkdirRecurse(dir);
+    scope (exit)
+        rmdirRecurse(dir);
 
     string text = readText("docs/structure-scripts.md");
     Script tiff;
@@ -291,9 +298,18 @@ unittest
         auto close = open[2].findSplit("```");
         string src = close[0];
         text = close[2];
+        if (src.startsWith("// "))
+        {
+            string file = src[3 .. $].findSplit(",")[0];
+            if (file.endsWith(".vds"))
+            {
+                mkdirRecurse(dirName(buildPath(dir, file)));
+                write(buildPath(dir, file), src);
+            }
+        }
         if (src.canFind("\nstructure \"") == false && src[0 .. 10] != "structure ")
             continue;
-        Script s = dsl_compile(src, "structure-scripts.md");
+        Script s = dsl_compile(src, "structure-scripts.md", dir);
         ++scripts;
         if (s.name == "TIFF")
             tiff = s;

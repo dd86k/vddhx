@@ -73,8 +73,8 @@ string dsl_dir()
     return dir ? buildPath(dir, "vddhx", "structures") : null;
 }
 
-/// Scripts in `dir` by file name, compiled. Each that fails adds
-/// "file:line:col: message" to `errors`.
+/// Scripts in `dir` by file name, compiled, libraries left out. Each that
+/// fails adds "file:line:col: message" to `errors`.
 Script[] dsl_load(string dir, ref string[] errors)
 {
     if (dir is null || exists(dir) == false || isDir(dir) == false)
@@ -98,7 +98,11 @@ Script[] dsl_load(string dir, ref string[] errors)
     {
         string name = baseName(path);
         try
-            scripts ~= dsl_compile(readText(path), name);
+        {
+            Script s = dsl_compile(readText(path), name, dir);
+            if (s.name)
+                scripts ~= s;
+        }
         catch (ScriptError e)
             errors ~= format("%s:%u:%u: %s", name, e.line, e.col, e.msg);
         catch (Exception e)
@@ -147,4 +151,18 @@ unittest
     assert(dsl_new_path(dir, "??") == buildPath(dir, "structure.vds"));
     assert(dsl_example("PNG").length);
     assert(dsl_example("nope") is null);
+
+    // Libraries are imported, not detected. A fault in one names its file.
+    write(buildPath(dir, "lib.vds"), "struct Div {\n  u8 z;\n  u8[8 / z] d;\n}");
+    write(buildPath(dir, "c.vds"), "structure \"C\" : le; detect `utf8:C`; import \"lib.vds\"; u8 c; Div div;");
+    errors = null;
+    s = dsl_detect(cast(const(ubyte)[]) "C", errors, dir);
+    assert(s !is null && s.name() == "C" && errors.length == 1, errors[0]); // bad.vds
+    assert(dsl_detect(cast(const(ubyte)[]) "S", errors, dir) is null);
+
+    import structure : structure_test_bind;
+    ScriptStructure run = cast(ScriptStructure) s;
+    structure_test_bind(run, [ 'C', 0, 1, 2 ]);
+    uint line, col;
+    assert(run.fault(line, col) == "lib.vds:3:8: division by zero" && line == 0, run.fault(line, col));
 }

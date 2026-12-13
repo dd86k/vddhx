@@ -7,11 +7,12 @@ module ui.keys;
 version (Screenshots):
 
 import core.thread : Thread;
-import core.time : msecs;
+import core.time : msecs, seconds;
 import std.algorithm.searching : canFind, endsWith;
-import std.file : exists, mkdirRecurse, read, readText, remove, rmdirRecurse, tempDir, write;
+import std.datetime.systime : Clock, SysTime;
+import std.file : exists, mkdirRecurse, read, readText, remove, rmdirRecurse, tempDir, setTimes, write;
 import std.format : format;
-import std.path : buildPath;
+import std.path : buildPath, dirName;
 import std.random : Xorshift, uniform;
 import std.stdio : File;
 
@@ -29,9 +30,9 @@ import ui;
 import ui.host : host_paste, host_size;
 import ui.settings : settings_capture;
 import ui.shell : shell_close, shell_id;
-import ui.script : script_shown_problem;
+import ui.script : script_poll_now, script_shown_problem;
 import dsl.run : ScriptStructure;
-import structure : structure_impl, structure_name;
+import structure : StructureSpan, structure_at, structure_impl, structure_name;
 
 private __gshared Host host;
 private __gshared int failures;
@@ -1038,6 +1039,31 @@ void keys_script(ref const(Files) f)
     press('a', CTRL);
     type("structure \"Other\" : le; detect `x:89`; u8[$] all;\n");
     expect(structure_name(d.structure) == "Other", "a renamed script shows as typed");
+
+    // An import beside the saved script, applied again when it changes.
+    string lib = buildPath(dirName(saved), "lib.vds");
+    SysTime stamp = Clock.currTime;
+    void library(string text)
+    {
+        write(lib, text);
+        stamp += 1.seconds; // coarse file times can't tell two writes apart
+        setTimes(lib, stamp, stamp);
+        script_poll_now();
+        frame();
+    }
+    library("struct L { u8 a; }");
+    press('a', CTRL);
+    type("structure \"Lib\" : le; detect `x:89`; import \"lib.vds\"; L l; u8[$] rest;\n");
+    StructureSpan span;
+    expect(structure_at(d.structure, 0, span) && span.name == "a", "a struct from an import shows");
+    library("struct L { u8 b; }");
+    expect(structure_at(d.structure, 0, span) && span.name == "b", "a changed import shows without typing");
+    library("struct L { Nope b; }");
+    expect(script_shown_problem(v).canFind("lib.vds:1:12: unknown type 'Nope'"),
+        "an error in the import shows: " ~ script_shown_problem(v));
+    library("struct L { u8 c; }");
+    expect(script_shown_problem(v) is null && structure_at(d.structure, 0, span) && span.name == "c",
+        "and goes once fixed");
     uiConfirmAuto = ConfirmAuto.discard;
     press('w', CTRL);
     expect(ui_probe().kind == ViewKind.hex, "closing the script tab");
