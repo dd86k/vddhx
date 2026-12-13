@@ -158,13 +158,14 @@ private struct Parser
         Script s = new Script;
 
         if (atWord("structure") == false)
-            fail(cur, "a script starts with: structure \"Name\";");
+            fail(cur, "a script starts with: structure \"Name\" : le;");
         ++pos;
         s.name = expect(Tok.string_).text;
         if (s.name.length == 0)
             fail(toks[pos - 1], "empty structure name");
-        if (take(Tok.colon))
-            s.order = orderWord();
+        if (take(Tok.colon) == false)
+            fail(cur, "a script needs a byte order: structure \"" ~ s.name ~ "\" : le; (or be)");
+        s.order = orderWord();
         expect(Tok.semicolon);
 
         while (at(Tok.end) == false)
@@ -899,8 +900,9 @@ unittest
     assert(s.top[2].display == "trailing data");
     assert(s.structs["Ihdr"].body[1].type.kind == TypeKind.enum_);
 
-    enum string H = "structure \"T\"; detect `x:00`;\n";
-    assertThrown!ScriptError(dsl_compile(`structure "T";`));                       // no detect
+    enum string H = "structure \"T\" : le; detect `x:00`;\n";
+    assertThrown!ScriptError(dsl_compile(`structure "T" : le;`));                  // no detect
+    assertThrown!ScriptError(dsl_compile("structure \"T\"; detect `x:00`;"));       // no order
     assertThrown!ScriptError(dsl_compile(H ~ "u32 x; u8 y == z;"));                // unknown name
     assertThrown!ScriptError(dsl_compile(H ~ "Nope x;"));                          // unknown type
     assertThrown!ScriptError(dsl_compile(H ~ "u32 order;"));                       // reserved
@@ -910,5 +912,5 @@ unittest
     assertThrown!ScriptError(dsl_compile(H ~ "u8[find(`x:00 01 02 03 04 05 06 07 08`)] x;"));
     assertThrown!ScriptError(dsl_compile(H ~ "u32 x; x = 2;"));                    // assigning a field
     assertThrown!ScriptError(dsl_compile(H ~ "name = \"a\";"));                    // name at top level
-    assertThrown!ScriptError(dsl_compile("structure \"T\"; detect `nope`;"));      // no prefix
+    assertThrown!ScriptError(dsl_compile("structure \"T\" : le; detect `nope`;")); // no prefix
 }

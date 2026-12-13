@@ -19,7 +19,7 @@ Projects, Structure Overlay scripts and editor, additional hashes.
   BLAKE3.
 - **Structure**: Scripts describe formats in `~/.config/vddhx/structures/*.vds`,
   with ddhx patterns for byte literals. Examples for PNG, RIFF, BMP and ZIP in
-  `assets/structures`.
+  `assets/structures`, guide in `docs/structure-scripts.md`.
 
 ## v0.3.0
 

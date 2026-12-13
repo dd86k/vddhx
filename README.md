@@ -97,6 +97,13 @@ color bookmark black:#d0a020
 color selection :#304060
 ```
 
+### Structure scripts
+
+`structures/*.vds` in the config folder (`~/.config/vddhx/structures/` on
+Linux) describe formats for the structure overlay, ahead of the built-in ones.
+Guide: [docs/structure-scripts.md](docs/structure-scripts.md). Examples:
+`assets/structures`.
+
 ### Colors
 
 The line is `color SCHEME FG:BG`, as in ddhx. Either side can be omitted.

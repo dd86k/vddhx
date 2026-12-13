@@ -243,7 +243,7 @@ unittest
 unittest
 {
     Script s = dsl_compile(`
-        structure "T";
+        structure "T" : le;
         detect ` ~ "`x:00`" ~ `;
         u8 kind;
         order = kind == 0 ? le : be;
@@ -271,4 +271,46 @@ unittest
     assert(structure_at(c, 1, sp) && sp.order == StructureOrder.big);
 
     structure_test_fuzz(() => new ScriptStructure(s), doc, 2000);
+}
+
+// Complete scripts in docs/structure-scripts.md compile, and the TIFF recipe
+// takes its byte order from the file.
+unittest
+{
+    import std.algorithm.searching : canFind, findSplit;
+    import std.file : readText;
+
+    string text = readText("docs/structure-scripts.md");
+    Script tiff;
+    int scripts;
+    while (true)
+    {
+        auto open = text.findSplit("```d\n");
+        if (open[1].length == 0)
+            break;
+        auto close = open[2].findSplit("```");
+        string src = close[0];
+        text = close[2];
+        if (src.canFind("\nstructure \"") == false && src[0 .. 10] != "structure ")
+            continue;
+        Script s = dsl_compile(src, "structure-scripts.md");
+        ++scripts;
+        if (s.name == "TIFF")
+            tiff = s;
+    }
+    assert(scripts >= 3 && tiff !is null);
+
+    ubyte[] ii = cast(ubyte[]) "II" ~ le16(42) ~ le32(8) ~ cast(ubyte[]) [ 1, 2 ];
+    ubyte[] mm = cast(ubyte[]) "MM" ~ cast(ubyte[]) [ 0, 42 ] ~ be32(8) ~ cast(ubyte[]) [ 1, 2 ];
+    assert(dsl_matches(tiff, ii) && dsl_matches(tiff, mm));
+
+    StructureSpan sp;
+    StructureCache c = run(tiff, ii);
+    assert(structure_at(c, 4, sp) && sp.name == "first directory" && sp.order == StructureOrder.little);
+    assert(structure_at(c, 8, sp) && sp.name == "data" && sp.length == 2);
+    c = run(tiff, mm);
+    assert(structure_at(c, 4, sp) && sp.order == StructureOrder.big);
+    mm[3] = 43;
+    c = run(tiff, mm);
+    assert(structure_at(c, 4, sp) && sp.name == "trailing data");
 }

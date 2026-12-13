@@ -78,9 +78,9 @@ unittest
     scope (exit)
         rmdirRecurse(dir);
 
-    write(buildPath(dir, "a.vds"), "structure \"A\"; detect `utf8:AA`; u8[$] rest;");
-    write(buildPath(dir, "b.vds"), "structure \"B\"; detect `utf8:A ?`; u8[$] rest;");
-    write(buildPath(dir, "bad.vds"), "structure \"Bad\";\ndetect `utf8:Z`;\n  u32 x == y;");
+    write(buildPath(dir, "a.vds"), "structure \"A\" : le; detect `utf8:AA`; u8[$] rest;");
+    write(buildPath(dir, "b.vds"), "structure \"B\" : le; detect `utf8:A ?`; u8[$] rest;");
+    write(buildPath(dir, "bad.vds"), "structure \"Bad\" : le;\ndetect `utf8:Z`;\n  u32 x == y;");
     write(buildPath(dir, "skip.txt"), "not a script");
 
     string[] errors;
