@@ -648,6 +648,10 @@ void shots_all()
     frame();
     menu("Tools", "Edit Structure Script");
     shot("script");
+    click(at("Script", Role.menuItem));
+    shot("script-menu");
+    key(Key.escape);
+    park();
     key(Key.end, Mod.ctrl);
     text("u32 oops == nope;");
     shot("script-error");

@@ -10,13 +10,16 @@ import std.format : format;
 import std.functional : toDelegate;
 import std.path : baseName, buildPath, dirName, extension;
 import std.string : indexOf, toUpper;
+import std.utf : count;
 
-import dentrite.containers : CrossAlign, column, expanded, pad, row;
-import dentrite.node : Node;
-import dentrite.signals : Signal;
-import dentrite.textdoc : Severity, TextMark, TextRange;
-import dentrite.widgets.button : button;
+import dentrite.command : command;
+import dentrite.containers : CrossAlign, column, expanded, panel, row;
+import dentrite.node : KeyEvent, Mod, Node;
+import dentrite.signals : Signal, effect;
+import dentrite.textdoc : Severity, TextMark, TextRange, TextSelection;
 import dentrite.widgets.label : label;
+import dentrite.widgets.link : Link, link;
+import dentrite.widgets.menu : MenuBar, MenuItem, menu, menuBar, menuItem, menuSeparator;
 import dentrite.widgets.textarea : TextArea, TextDocument, TextEdit, TextPos, textArea;
 
 import dsl.ast : Script;
@@ -24,6 +27,7 @@ import dsl.lexer : ScriptError;
 import dsl.load : dsl_dir, dsl_example, dsl_new_path, DSL_EXT;
 import dsl.parser : dsl_compile;
 import dsl.run : dsl_matches, ScriptStructure;
+import bindings : bind_keys;
 import ddlogger;
 import structure;
 import ui;
@@ -85,22 +89,38 @@ package Node script_page(View* v, Signal!uint stamp, out Node focus)
     e.area = area;
     focus = area;
 
+    /// Where Save puts the script.
     string where()
     {
         stamp.get;
         if (e.path)
             return script_home(e.path);
         string dir = dsl_dir();
-        return dir ? "New script, Save puts it in " ~ script_home(dir) : "New script";
+        return dir ? "New script, Save puts it in " ~ script_home(dir) : "New script, no folder to save it in";
     }
 
+    /// Place of the problem as "line:col", or null if it has none.
+    string place()
+    {
+        stamp.get;
+        uint line, col;
+        if (script_problem(e, line, col) is null || line == 0)
+            return null;
+        return format("%u:%u", line, col);
+    }
+
+    /// Problem message, after a space when it has a place to follow, or null.
     string problem()
     {
         stamp.get;
         uint line, col;
-        return script_problem(e, line, col);
+        string msg = script_problem(e, line, col);
+        if (msg is null || line == 0)
+            return msg;
+        return msg[place().length + 1 .. $];
     }
 
+    /// Structure shown on the document, or null while there is a problem.
     string note()
     {
         stamp.get;
@@ -112,13 +132,23 @@ package Node script_page(View* v, Signal!uint stamp, out Node focus)
         return format("Showing %s.", e.live.name());
     }
 
-    bool located()
+    /// Caret line and column, 1-based, column in characters.
+    string caret()
     {
+        TextPos at = area.selection.caret;
         stamp.get;
-        uint line, col;
-        return script_problem(e, line, col) !is null && line > 0;
+        string l = at.line < e.text.lineCount ? e.text.line(at.line) : null;
+        size_t col = count(l[0 .. min(at.col, l.length)]);
+        return format("Ln %u, Col %u", at.line + 1, col + 1);
     }
 
+    /// Whether the problem has a place to go to.
+    bool located()
+    {
+        return place() !is null;
+    }
+
+    /// Put the caret on the problem.
     void show()
     {
         uint line, col;
@@ -126,19 +156,90 @@ package Node script_page(View* v, Signal!uint stamp, out Node focus)
             return;
         TextPos at = TextPos(line - 1, col ? col - 1 : 0);
         e.area.select(at, at);
-        v.hex.takeFocus = true; // the editor, see shell_page_focus
-        shell_dirty();
+        script_focus(v);
     }
 
+    /// Whether text is selected.
+    bool selected()
+    {
+        TextSelection s = area.selection;
+        return s.anchor != s.caret;
+    }
+
+    /// Whether the text differs from the file it was loaded from.
+    bool revertable()
+    {
+        stamp.get;
+        return e.path !is null && e.text.text() != e.saved;
+    }
+
+    /// Put back the text of the script file, as one undo step.
+    void revert()
+    {
+        e.text.replace(TextRange(TextPos(0, 0), e.text.end), e.saved);
+        script_focus(v);
+    }
+
+    /// Press Ctrl and `k` in the editor, for its clipboard keys.
+    void delegate() press(uint k)
+    {
+        // NOTE: TextArea has no public cut, copy, paste or select all.
+        return () {
+            KeyEvent ev = KeyEvent(k, Mod.ctrl);
+            cast(void) area.onKey(ev);
+            script_focus(v);
+        };
+    }
+
+    // No mnemonics or fired keys: MenuBar hears keys window-wide, and the
+    // window menu bar and the editor already own them. Labels only.
+    MenuItem save = menuItem(command("Save", () { cast(void) ui_script_save(v); shell_dirty(); },
+        keysLabel: bind_keys(CMD_SAVE)));
+    effect(() {
+        save.setTooltip(where());
+        string k = bind_keys(CMD_SAVE);
+        if (k != save.command.keysLabel)
+        {
+            save.command.keysLabel = k;
+            save.markNeedsLayout();
+        }
+    });
+    MenuBar bar = menuBar(
+        menu("Script")(
+            save,
+            menuItem(command("Revert to Saved", &revert, enabled: &revertable)),
+            menuSeparator(),
+            menuItem(command("Go to Problem", &show, enabled: &located))),
+        menu("Edit")(
+            menuItem(command("Undo", () { area.undo(); script_focus(v); },
+                enabled: () { stamp.get; return e.text.canUndo; }, keysLabel: "Ctrl+Z")),
+            menuItem(command("Redo", () { area.redo(); script_focus(v); },
+                enabled: () { stamp.get; return e.text.canRedo; }, keysLabel: "Ctrl+Shift+Z")),
+            menuSeparator(),
+            menuItem(command("Cut", press('x'), enabled: &selected, keysLabel: "Ctrl+X")),
+            menuItem(command("Copy", press('c'), enabled: &selected, keysLabel: "Ctrl+C")),
+            menuItem(command("Paste", press('v'), keysLabel: "Ctrl+V")),
+            menuSeparator(),
+            menuItem(command("Select All", press('a'), keysLabel: "Ctrl+A"))));
+
+    Link at = link(null, onActivate: &show, tooltip: "Put the caret on the problem");
+    effect(() { at.setText(place()); });
+
     return column(cross: CrossAlign.stretch)(
-        pad(all: 6)(row(gap: 6)(
-            expanded(label(&where, "muted")),
-            button("Save", () { cast(void) ui_script_save(v); shell_dirty(); }))),
+        bar,
         expanded(area),
-        pad(all: 6)(row(gap: 6)(
+        panel("status")(row()(
+            at,
             label(&problem, "error"),
             expanded(label(&note, "muted")),
-            button("Show", &show, enabled: &located, tooltip: "Put the caret on the problem"))));
+            label(&caret))));
+}
+
+/// Give the script editor of `v` the keyboard back after a menu or link.
+void script_focus(View* v)
+{
+    v.hex.takeFocus = true; // see shell_page_focus
+    shell_dirty();
 }
 
 /// Save the script of `v`, to a new file in the structure folder the first

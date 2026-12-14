@@ -1074,6 +1074,15 @@ void keys_script(ref const(Files) f)
     expect(exists(saved) && readText(saved).canFind("// note"), "Ctrl+S saves to the structure folder");
     expect(ui_script_unsaved(v) == false, "and clears the unsaved mark");
 
+    type("oops");
+    host.click(Role.menuItem, "Script");
+    host.click(Role.menuItem, "Revert to Saved");
+    expect(ui_script_unsaved(v) == false, "Script > Revert to Saved puts back the file");
+    frame();
+    type("x");
+    expect(ui_script_unsaved(v), "the editor keeps the keyboard after a pane menu");
+    press('z', CTRL);
+
     press('a', CTRL);
     type("structure \"Other\" : le; detect `x:89`; u8[$] all;\n");
     expect(structure_name(d.structure) == "Other", "a renamed script shows as typed");
