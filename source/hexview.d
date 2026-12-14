@@ -126,9 +126,12 @@ enum
     SCROLLBAR_THUMB_MIN = 24,   /// min thumb height
     WASH_EDGE_LIFT = 200,       /// wash outline contrast, percent
     SPAN_PAD = 1,               /// border inset, so it boxes the cells instead of looking like a gridline
-    MARGIN_HEX  = 2,            /// hex cell bleed
-    MARGIN_TEXT = 1,            /// text cell bleed
-                                // NOTE: 2 leaves a visible gap where lines overlap
+    SPAN_STROKE = 1,            /// border width
+    SPAN_RADIUS = 4,            /// border corner radius
+    SPAN_ARC = 4,               /// segments per rounded corner
+    MARGIN_HEX  = 4,            /// hex cell bleed
+    MARGIN_TEXT = SPAN_STROKE,  /// text cell bleed
+                                // NOTE: no gaps here, borders of neighbors meet at the cell edge
 }
 
 /// Colors other than the bytes'. Defaults suit a black panel.
@@ -1889,28 +1892,6 @@ int hex_caret_nib(ref const(HexView) v)
     if (hex_editable(v) == false)
         return -1;
     return v.editLow ? 1 : 0;
-}
-
-/// Whether two cells are in the same span (same start, see HexSpanFn).
-bool hex_span_joins(bool hasA, ref const(HexSpan) a, bool hasB, ref const(HexSpan) b)
-{
-    return hasA && hasB && a.start == b.start;
-}
-
-unittest
-{
-    HexSpan a = HexSpan(16, 4);
-    HexSpan b = HexSpan(16, 4);
-    HexSpan c = HexSpan(20, 4);
-
-    assert(hex_span_joins(true, a, true, b));
-
-    // Adjacent same-shaped fields stay separate.
-    assert(hex_span_joins(true, a, true, c) == false);
-
-    // Uncovered cells never join.
-    assert(hex_span_joins(true, a, false, b) == false);
-    assert(hex_span_joins(false, a, true, b) == false);
 }
 
 /// Outline color of wash `c`: brighter on a dark `canvas`, darker on a light

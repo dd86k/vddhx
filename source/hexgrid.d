@@ -9,7 +9,7 @@ module hexgrid;
 import core.time : MonoTime, msecs;
 import std.algorithm.comparison : clamp, max, min;
 import std.format : format;
-import std.math : ceil, isFinite;
+import std.math : PI, abs, ceil, cos, isFinite, round, sin;
 
 import dentrite.draw : DrawList;
 import dentrite.geom : Color, Point, Rect, Size;
@@ -343,8 +343,8 @@ final class HexGrid : Node
         int laneX = lay.hexStart * charW;
         int endX = bodyW;
         // Lanes scroll under the pinned offset column, clipped so rects stay off
-        // it. One pixel early: caret and outlines sit 1px outside their glyphs.
-        Rect lanes = Rect(ox + laneX - 1, oy + rowH, max(0, endX - laneX + 1), bodyH);
+        // it. Starts early: caret and span borders sit outside their glyphs.
+        Rect lanes = Rect(ox + laneX - MARGIN_HEX, oy + rowH, max(0, endX - laneX + MARGIN_HEX), bodyH);
 
         // Empty document: the first offset and a caret.
         if (rows == 0)
@@ -365,6 +365,12 @@ final class HexGrid : Node
 
         cacheText();
         list.pushClip(lanes);
+        for (long row = firstRow; row <= lastRow; ++row)
+            paintBack(originX, rowY(row), row);
+        // Structure borders over the washes, under the glyphs. Spans cross
+        // rows, so they draw once for the whole body.
+        if (v.spanFn)
+            paintSpans(originX, firstRow, lastRow);
         for (long row = firstRow; row <= lastRow; ++row)
             paintRow(originX, laneX, endX, rowY(row), row);
 
@@ -414,8 +420,8 @@ final class HexGrid : Node
         }
     }
 
-    /// One row: washes, selection, outlines, glyphs, caret.
-    private void paintRow(int originX, int startX, int endX, int y, long row)
+    /// Row backgrounds: washes, selection, wash outlines.
+    private void paintBack(int originX, int y, long row)
     {
         HexView* v = view;
         size_t total = hex_total(*v);
@@ -440,11 +446,15 @@ final class HexGrid : Node
 
         if (v.backFn)
             washOutline(originX, y, rowStart, count);
+    }
 
-        // Structure borders under the glyphs, outermost first.
-        if (v.spanFn)
-            for (int level; level < v.spanDepth; ++level)
-                spanOutline(originX, y, rowStart, count, level);
+    /// Row foreground: glyphs and caret.
+    private void paintRow(int originX, int startX, int endX, int y, long row)
+    {
+        HexView* v = view;
+        size_t total = hex_total(*v);
+        size_t rowStart = cast(size_t)(row * cols);
+        int count = cast(int) min(cast(size_t) cols, total - rowStart);
 
         // Hex pair and text glyph share the byte color.
         HexColorFn colorFn = v.colorFn ? v.colorFn : &hex_classify;
@@ -522,11 +532,11 @@ final class HexGrid : Node
                 // Joined hex cells extend over the gap, matching the fill.
                 int hx0 = originX + hex_col_for(lay, i) * charW;
                 int hx1 = originX + charW * (joinR ? hex_col_for(lay, i + 1) : hex_col_for(lay, i) + 2);
-                edges(hx0, hx1, y, top, bottom, onL, joinR == false, 0, 0, edge);
+                edges(hx0, hx1, y, top, bottom, onL, joinR == false, edge);
 
                 // Text lane: no gaps, one glyph wide.
                 int ax0 = originX + (lay.asciiStart + i) * charW;
-                edges(ax0, ax0 + charW, y, top, bottom, onL, joinR == false, 0, 0, edge);
+                edges(ax0, ax0 + charW, y, top, bottom, onL, joinR == false, edge);
             }
 
             left = here;
@@ -534,83 +544,152 @@ final class HexGrid : Node
         }
     }
 
-    /// Structure span outlines on this row at `level`, joined by span start.
-    private void spanOutline(int originX, int y, size_t rowStart, int count, int level)
+    /// Structure span borders on rows `first` to `last`, outermost level first.
+    private void paintSpans(int originX, long first, long last)
     {
         HexView* v = view;
-        if (count <= 0)
-            return;
+        long to = min(cast(long) hex_total(*v), (last + 1) * cols);
+        float px = pppFor > 0 ? pppFor : 1;
+        float width = max(1f, cast(float) round(SPAN_STROKE * px)); // physical
+        float half = width / px / 2;
 
-        HexSpanFn fn = v.spanFn;
-        void* user = v.spanUser;
-
-        HexSpan left;
-        bool hasLeft;
-        HexSpan here;
-        bool has = fn(cast(long) rowStart, level, here, user);
-
-        for (int i; i < count; ++i)
+        for (int level; level < v.spanDepth; ++level)
         {
-            // Closed at row end, reopened next row.
-            HexSpan right;
-            bool hasRight;
-            if (i + 1 < count)
-                hasRight = fn(cast(long)(rowStart + i + 1), level, right, user);
-
-            if (has)
+            long at = first * cols;
+            while (at < to)
             {
-                long idx = cast(long)(rowStart + i);
-
-                HexSpan above, below;
-                bool hasAbove = idx >= cols && fn(idx - cols, level, above, user);
-                bool hasBelow = fn(idx + cols, level, below, user);
-
-                bool joinR  = hex_span_joins(has, here, hasRight, right);
-                bool top    = hex_span_joins(has, here, hasAbove, above) == false;
-                bool bottom = hex_span_joins(has, here, hasBelow, below) == false;
-                bool onL    = hex_span_joins(has, here, hasLeft, left) == false;
-
-                int hx0 = originX + hex_col_for(lay, i) * charW;
-                int hx1 = originX + charW * (joinR ? hex_col_for(lay, i + 1) : hex_col_for(lay, i) + 2);
-                edges(hx0, hx1, y, top, bottom, onL, joinR == false, -MARGIN_HEX, SPAN_PAD, here.edge);
-
-                int ax0 = originX + (lay.asciiStart + i) * charW;
-                edges(ax0, ax0 + charW, y, top, bottom, onL, joinR == false, -MARGIN_TEXT, SPAN_PAD, here.edge);
+                HexSpan span;
+                if (v.spanFn(at, level, span, v.spanUser) == false || span.length <= 0)
+                {
+                    ++at;
+                    continue;
+                }
+                // Ends past the body are clipped, so they clamp to one row out.
+                long a = max(span.start, (first - 1) * cols);
+                long b = min(span.start + span.length, (last + 2) * cols) - 1;
+                spanBorder(originX, a, b, true, half, width, span.edge);
+                spanBorder(originX, a, b, false, half, width, span.edge);
+                at = max(at + 1, span.start + span.length);
             }
-
-            left    = here;
-            hasLeft = has;
-            here    = right;
-            has     = hasRight;
         }
     }
 
-    /// Cell edges not shared with neighbors, one pixel, inset by `padX`/`padY`
-    /// (negative pushes outward). Padding applies to drawn sides only so runs
-    /// don't notch, cells too small to pad draw flush.
-    private void edges(int x0, int x1, int y, bool top, bool bottom, bool left, bool right,
-        int padX, int padY, Color color)
+    /// Border of bytes `a` to `b` in the hex or text lane: one box per row
+    /// when wrapped rows don't overlap, else one stepped outline. `half` is
+    /// half the stroke in logical pixels, `width` the stroke in physical ones.
+    private void spanBorder(int originX, long a, long b, bool hex, float half, float width, Color color)
     {
-        int iy = y + padY;
-        int ih = rowH - 2 * padY;
-        if (ih < 2)
+        int m = hex ? MARGIN_HEX : MARGIN_TEXT;
+        float radius = max(0f, SPAN_RADIUS - half);
+
+        // Stroke centers, half a stroke inside the bled cell box.
+        float left(int col)
         {
-            iy = y;
-            ih = rowH;
+            int c = hex ? hex_col_for(lay, col) : lay.asciiStart + col;
+            return originX + c * charW - m + half;
+        }
+        float right(int col)
+        {
+            int c = hex ? hex_col_for(lay, col) + 2 : lay.asciiStart + col + 1;
+            return originX + c * charW + m - half;
+        }
+        float top(long row)    { return rowY(row) + SPAN_PAD + half; }
+        float bottom(long row) { return rowY(row) + rowH - SPAN_PAD - half; }
+
+        long ra = a / cols;
+        long rb = b / cols;
+        int ca = cast(int)(a % cols);
+        int cb = cast(int)(b % cols);
+
+        Point[8] pts;
+        size_t n;
+        if (ra == rb || (rb == ra + 1 && cb < ca))
+        {
+            int end = ra == rb ? cb : cols - 1;
+            pts[0] = Point(left(ca), top(ra));
+            pts[1] = Point(right(end), top(ra));
+            pts[2] = Point(right(end), bottom(ra));
+            pts[3] = Point(left(ca), bottom(ra));
+            strokeLoop(pts[0 .. 4], radius, width, color);
+            if (ra == rb)
+                return;
+            pts[0] = Point(left(0), top(rb));
+            pts[1] = Point(right(cb), top(rb));
+            pts[2] = Point(right(cb), bottom(rb));
+            pts[3] = Point(left(0), bottom(rb));
+            strokeLoop(pts[0 .. 4], radius, width, color);
+            return;
         }
 
-        int ix0 = x0 + (left ? padX : 0);
-        int ix1 = x1 - (right ? padX : 0);
-        if (ix1 - ix0 < 2)
+        // First row from `ca`, full rows, last row up to `cb`, clockwise.
+        pts[n++] = Point(left(ca), top(ra));
+        pts[n++] = Point(right(cols - 1), top(ra));
+        if (cb != cols - 1)
         {
-            ix0 = x0;
-            ix1 = x1;
+            pts[n++] = Point(right(cols - 1), bottom(rb - 1));
+            pts[n++] = Point(right(cb), bottom(rb - 1));
         }
+        pts[n++] = Point(right(cb), bottom(rb));
+        pts[n++] = Point(left(0), bottom(rb));
+        if (ca != 0)
+        {
+            pts[n++] = Point(left(0), top(ra + 1));
+            pts[n++] = Point(left(ca), top(ra + 1));
+        }
+        strokeLoop(pts[0 .. n], radius, width, color);
+    }
 
-        if (top)    fill(ix0, iy, ix1 - ix0, 1, color);
-        if (bottom) fill(ix0, iy + ih - 1, ix1 - ix0, 1, color);
-        if (left)   fill(ix0, iy, 1, ih, color);
-        if (right)  fill(ix1 - 1, iy, 1, ih, color);
+    /// Stroke the closed axis-aligned outline `pts`, node coordinates, with
+    /// corners rounded to `radius` (shrunk on short edges), `width` physical
+    /// pixels wide.
+    private void strokeLoop(const(Point)[] pts, float radius, float width, Color color)
+    {
+        size_t n = pts.length;
+        // NOTE: the draw list keeps the points, so a new array per outline.
+        Point[] path;
+        path.reserve(n * (SPAN_ARC + 1) + 2);
+
+        // Mid edge start so both ends meet on a straight line, not a corner.
+        Point start = Point(ox + (pts[0].x + pts[1].x) / 2, oy + (pts[0].y + pts[1].y) / 2);
+        path ~= start;
+        foreach (size_t k; 1 .. n + 1)
+        {
+            Point p = pts[k - 1];
+            Point v = pts[k % n];
+            Point q = pts[(k + 1) % n];
+            float lp = abs(p.x - v.x) + abs(p.y - v.y);
+            float lq = abs(q.x - v.x) + abs(q.y - v.y);
+            float r = min(radius, lp / 2, lq / 2);
+            if (r <= 0)
+            {
+                path ~= Point(ox + v.x, oy + v.y);
+                continue;
+            }
+
+            // Quarter turn from the incoming edge to the outgoing one.
+            Point dp = Point((p.x - v.x) / lp, (p.y - v.y) / lp);
+            Point dq = Point((q.x - v.x) / lq, (q.y - v.y) / lq);
+            float cx = ox + v.x + (dp.x + dq.x) * r;
+            float cy = oy + v.y + (dp.y + dq.y) * r;
+            foreach (int s; 0 .. SPAN_ARC + 1)
+            {
+                float t = s * (PI / 2) / SPAN_ARC;
+                float ct = cos(t);
+                float st = sin(t);
+                path ~= Point(cx - (dq.x * ct + dp.x * st) * r, cy - (dq.y * ct + dp.y * st) * r);
+            }
+        }
+        path ~= start;
+        list.polyline(path, width, color);
+    }
+
+    /// Cell edges not shared with neighbors, one pixel.
+    private void edges(int x0, int x1, int y, bool top, bool bottom, bool left, bool right, Color color)
+    {
+        if (top)    fill(x0, y, x1 - x0, 1, color);
+        if (bottom) fill(x0, y + rowH - 1, x1 - x0, 1, color);
+        if (left)   fill(x0, y, 1, rowH, color);
+        if (right)  fill(x1 - 1, y, 1, rowH, color);
     }
 
     /// Columns `lo` to `hi` filled in both lanes, the hex band covering gaps.
