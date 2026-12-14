@@ -38,7 +38,7 @@ public enum
     CMD_NEW_TAB, CMD_OPEN, CMD_OPEN_DEVICE, CMD_RECENT_CLEAR,
     CMD_PROJECT_OPEN, CMD_PROJECT_SAVE, CMD_PROJECT_SAVE_AS,
     CMD_COMPARE, CMD_COMPARE_STOP, CMD_DIFF_NEXT, CMD_DIFF_PREV, CMD_DIFF_CARET,
-    CMD_SAVE, CMD_SAVE_AS,
+    CMD_SAVE, CMD_SAVE_AS, CMD_EXPORT,
     CMD_CLOSE_TAB, CMD_CLOSE_OTHERS, CMD_READONLY, CMD_REFRESH, CMD_RELOAD,
     CMD_UNDO, CMD_REDO, CMD_CUT, CMD_CUT_TEXT, CMD_COPY, CMD_COPY_TEXT, CMD_PASTE,
     CMD_REPLACE, CMD_INSERT, CMD_REPLACE_RANGE, CMD_INSERT_RANGE, CMD_REPLACE_FILE, CMD_INSERT_FILE,
@@ -80,6 +80,7 @@ public immutable Entry[] COMMANDS = [
     Entry("Toggle Sync Caret",      "", CMD_DIFF_CARET,    "diff compare caret cursor follow sync link mirror"),
     Entry("Save File",              "", CMD_SAVE,          "write store commit"),
     Entry("Save File As...",        "", CMD_SAVE_AS,       "write export copy to"),
+    Entry("Export Selection...",    "", CMD_EXPORT,        "write save range bytes extract dump carve file"),
     Entry("Close Tab",              "", CMD_CLOSE_TAB,     "shut document"),
     Entry("Close Other Tabs",       "", CMD_CLOSE_OTHERS,  "shut rest all but this keep only"),
     Entry("Toggle Read-Only",       "", CMD_READONLY,      "readonly lock unlock writable allow editing restricted "
@@ -194,6 +195,7 @@ public immutable MenuDef[] MENUS = [
         MenuRow(),
         MenuRow("Save File", CMD_SAVE),
         MenuRow("Save File As...", CMD_SAVE_AS),
+        MenuRow("Export Selection...", CMD_EXPORT),
         MenuRow("Refresh", CMD_REFRESH),
         MenuRow("Reload", CMD_RELOAD),
         MenuRow(),
@@ -357,6 +359,7 @@ public void ui_pump()
         case Pick.projectSave: ui_project_write(picked); break;
         case Pick.replaceFile: ui_file_write(picked, false); break;
         case Pick.insertFile:  ui_file_write(picked, true); break;
+        case Pick.exportRange: ui_export(picked); break;
         case Pick.font:      prefs.font = picked;     ui_fonts(true); break;
         case Pick.monofont:  prefs.monofont = picked; ui_fonts(true); break;
         }
@@ -395,6 +398,7 @@ public void ui_omni_run(int id)
     case CMD_DIFF_CARET: ui_toggle_diff_caret(); break;
     case CMD_SAVE:      cast(void)ui_save();             break;
     case CMD_SAVE_AS:   ui_save_as();          break;
+    case CMD_EXPORT:    ui_export_dialog();    break;
     case CMD_CLOSE_TAB: ui_close_current_tab(); break;
     case CMD_CLOSE_OTHERS: ui_close_other_tabs(); break;
     case CMD_UNDO:      ui_undo(false);        break;

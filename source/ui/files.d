@@ -44,6 +44,7 @@ enum Pick
     projectSave, /// Save the workspace as a project.
     replaceFile, /// Overwrite at the caret of fileWriteTo.
     insertFile,  /// Insert at the caret of fileWriteTo.
+    exportRange, /// Write the selection of exportFrom.
     font,        /// Set as the UI font.
     monofont,    /// Set as the hex panel font.
 }

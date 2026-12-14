@@ -6,6 +6,7 @@ public import
     ui.commands,
     ui.diff,
     ui.display,
+    ui.exporting,
     ui.files,
     ui.find,
     ui.hashing,

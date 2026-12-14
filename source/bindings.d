@@ -113,6 +113,7 @@ immutable Command[] BINDABLE = [
     Command("project-save-as",  CMD_PROJECT_SAVE_AS, ""),
     Command("save",             CMD_SAVE,           "ctrl+s"),
     Command("save-as",          CMD_SAVE_AS,        "ctrl+shift+s"),
+    Command("export-range",     CMD_EXPORT,         ""),
     Command("close-tab",        CMD_CLOSE_TAB,      "ctrl+w"),
     Command("close-others",     CMD_CLOSE_OTHERS,   ""),
     Command("tab-next",         CMD_TAB_NEXT,       "ctrl+tab",             false, "Next Tab"),

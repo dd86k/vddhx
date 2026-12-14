@@ -21,6 +21,7 @@ this is the map and the handful of things that span modules.
 | `ui/navigate.d` | caret commands, go to, range selection |
 | `ui/clipboard.d` | copy, cut, paste, undo |
 | `ui/writes.d` | pattern and file writes at the caret |
+| `ui/exporting.d` | Export Selection, the selection to a file |
 | `ui/inspect.d` | byte inspector |
 | `ui/marks.d` | bookmark commands and files |
 | `ui/hashing.d`, `ui/hashes.d` | hash prompt and results, and their tab |

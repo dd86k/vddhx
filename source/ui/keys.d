@@ -65,6 +65,7 @@ int keys_run(Host h)
     keys_marks_file(files);
     keys_write(files);
     keys_file_write(files);
+    keys_export(files);
     keys_inspect();
     keys_structure_order(files);
     keys_script(files);
@@ -460,7 +461,7 @@ void keys_quit()
 /// `png`: PNG_FILE.
 struct Files
 {
-    string start, nav, drop, edit, saved, fresh, marks, diff, piece, empty, project, png;
+    string start, nav, drop, edit, saved, fresh, marks, diff, piece, empty, project, png, exported;
 }
 
 enum size_t NAV_SIZE = 0x1000; /// Size of `nav` and `start`.
@@ -507,6 +508,7 @@ Files keys_files()
     f.empty = buildPath(dir, "empty.bin");
     f.project = buildPath(dir, "test.vddhxproj");
     f.png   = buildPath(dir, "order.png");
+    f.exported = buildPath(dir, "exported.bin");
     write(f.start, noise);
     write(f.nav, bytes);
     write(f.drop, bytes);
@@ -522,7 +524,7 @@ Files keys_files()
     write(f.project, "version 1\ndocument nav.bin\n  mark 0x10 4 head\n  view 1\n    caret 0x123\n" ~
         "document diff.bin\n  view 2\n    caret 0x40\ndocument gone.bin\n  view 3\n" ~
         "layout\n  split right 1 1\n    tabs 1\n    tabs 2 3\nfocus 2\n");
-    foreach (string gone; [ f.saved, f.fresh, f.marks ])
+    foreach (string gone; [ f.saved, f.fresh, f.marks, f.exported ])
         if (exists(gone))
             remove(gone);
     return f;
@@ -826,6 +828,40 @@ void keys_file_write(ref const(Files) f)
     press(Key.home, CTRL);
     pick("Insert File", f.empty);
     expect(ui_probe().size == BASE.length, "an empty file is refused");
+}
+
+/// Export Selection: the selected bytes to a file, the document untouched.
+void keys_export(ref const(Files) f)
+{
+    void pick(string path)
+    {
+        uiPickAuto = path;
+        run("Export Selection");
+        frame();
+    }
+
+    // Scratch tab holding 12 34 56 78.
+    press('t', CTRL);
+    foreach (string digit; [ "1", "2", "3", "4", "5", "6", "7", "8" ])
+        type(digit);
+
+    press(Key.home, CTRL);
+    pick(f.exported);
+    expect(exists(f.exported) == false, "Export Selection refuses a lone caret");
+
+    press(Key.right); // low nibble
+    press(Key.right);
+    press(Key.right, SHIFT);
+    press(Key.right, SHIFT);
+    pick(f.exported);
+    expect(exists(f.exported) && cast(ubyte[]) read(f.exported) == [ 0x34, 0x56, 0x78 ],
+        "Export Selection writes the selected bytes");
+    Probe p = ui_probe();
+    expect(p.size == 4 && p.path.length == 0 && p.anchor == 1 && p.cursor == 3,
+        "and leaves the tab, its selection and path as they were");
+
+    pick(f.nav);
+    expect(read(f.nav).length == NAV_SIZE, "a file open in a tab is refused");
 }
 
 /// Inspector writes: a typed value lands at the caret in the document's order.

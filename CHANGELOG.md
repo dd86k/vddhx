@@ -22,6 +22,8 @@ layout and progress into a single file, to be resumed later.
 - **File**: Open Project, Save Project and Save Project As. A `.vddhxproj`
   keeps the open files, their tabs, carets, bookmarks and the pane layout.
   Opening one replaces the workspace.
+- **File**: Export Selection (`export-range`) writes the selected bytes to a
+  file.
 - **View**: Flip Record Byte Order (`toggle-endian-record`) flips the byte
   order of the whole structure record at the caret.
 - **Tools**: Hash... adds SHA-3, SHAKE128, SHAKE256, BLAKE2b, BLAKE2s and
