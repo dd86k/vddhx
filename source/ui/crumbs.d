@@ -27,17 +27,25 @@ struct CrumbStyle
 final class Crumbs : Node
 {
     private string trail;  /// outermost first, joined with CRUMB_SEP
+    private string note;   /// innermost field meaning in parentheses, or null
     private bool shown;    /// takes its height
 
-    /// Trail shown.
+    /// Trail shown, with its note.
     string text() const
     {
-        return trail;
+        return trail ~ note;
     }
 
-    /// Show `trail` if `shown`, repainting only on a change.
-    void set(const(char)[] trail, bool shown)
+    /// Show `trail` if `shown`, `meaning` naming what its innermost field means
+    /// (an enum member) or null, repainting only on a change.
+    void set(const(char)[] trail, string meaning, bool shown)
     {
+        string note = trail.length && meaning.length ? " (" ~ meaning ~ ")" : null;
+        if (note != this.note)
+        {
+            this.note = note;
+            markNeedsPaint();
+        }
         if (shown != this.shown)
         {
             this.shown = shown;
@@ -55,7 +63,7 @@ final class Crumbs : Node
     {
         a.hidden = shown == false || trail.length == 0;
         a.role = Role.label;
-        a.label = trail;
+        a.label = text;
     }
 
     /// Full width, one text line plus padding when shown.
@@ -67,7 +75,8 @@ final class Crumbs : Node
         return c.constrain(Size(c.maxW, round(tree.text.lineHeight(s.font, s.size) + s.pad * 2)));
     }
 
-    /// Background, dimmed ancestors, the innermost component bright.
+    /// Background, dimmed ancestors, the innermost component bright, then its
+    /// dimmed note. Short of room, ancestors go first, then the note.
     override void paint(ref PaintContext ctx, Point origin)
     {
         if (shown == false)
@@ -86,6 +95,9 @@ final class Crumbs : Node
         float x = r.x + s.inset;
         float y = r.y + s.pad + t.ascent(s.font, s.size);
         float end = r.x + r.w - s.inset;
+        string paren = note;
+        if (paren.length && measure(trail[crumb_last(trail) .. $]) + measure(paren) > end - x)
+            paren = null;
 
         void draw(string text, Color c)
         {
@@ -94,7 +106,7 @@ final class Crumbs : Node
         }
 
         bool cut;
-        string rest = trail[crumb_from(trail, end - x, &measure, cut) .. $];
+        string rest = trail[crumb_from(trail, end - x - measure(paren), &measure, cut) .. $];
         if (cut)
             draw(CRUMB_CUT, s.text);
         size_t head = crumb_last(rest);
@@ -103,6 +115,8 @@ final class Crumbs : Node
         string tail = crumb_elide(rest[head .. $], end - x, &measure);
         if (tail.length)
             draw(tail, s.textLast);
+        if (paren.length)
+            draw(paren, s.text);
     }
 }
 

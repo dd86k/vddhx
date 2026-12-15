@@ -1,6 +1,7 @@
 /// Omnibar rows, previews and answers for each mode.
 module ui.omni;
 
+import std.algorithm.comparison : min;
 import std.format : sformat;
 import std.path : baseName;
 
@@ -201,9 +202,17 @@ const(OmniItem)[] ui_omni_items()
         ubyte[8] raw = void;
         ubyte[] bytes = ui_inspect_bytes(raw);
         char[64] value = void;
+        char[128] named = void;
+        // The field's own row also names what its number means ("2 (rgb)").
+        string meaning = ui_inspect_meaning();
         foreach (int i; 0 .. cast(int) INSPECT.length)
-            put(ui_inspect_row(i).label,
-                ui_row_text(ui_inspect_value(i, bytes, value)), i, ui_inspect_field(i));
+        {
+            const(char)[] shown = ui_inspect_value(i, bytes, value);
+            bool field = ui_inspect_field(i);
+            if (field && meaning.length)
+                shown = sformat(named, "%s (%s)", shown, meaning[0 .. min($, 48)]);
+            put(ui_inspect_row(i).label, ui_row_text(shown), i, field);
+        }
         break;
     case OmniMode.bookmark:
         if (focusedDoc.marks.length == 0)

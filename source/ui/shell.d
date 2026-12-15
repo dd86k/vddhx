@@ -345,7 +345,11 @@ void shell_frame()
         shell_page_focus();
     foreach (Pane* p; panes)
         if (Crumbs* c = p.views[p.current] in crumbs)
-            c.set(prefs.crumbs ? viewCrumbs(p.views[p.current]) : null, prefs.crumbs);
+        {
+            View* v = p.views[p.current];
+            bool on = prefs.crumbs;
+            c.set(on ? viewCrumbs(v) : null, on ? fieldMeaning(v.doc, cast(long) v.hex.cursor) : null, on);
+        }
     if (script_poll())
         dirty = true; // a fault came up while parsing
     if (ui_sync_diffs())
@@ -397,6 +401,14 @@ void shell_theme()
     sizeFor = host_size();
     textSize.set(sizeFor);
     host.setTheme(new Theme(theme_text(sizeFor), "vddhx"));
+}
+
+/// Breadcrumb trail shown above `v`, null without a strip.
+package string shell_crumbs(View* v)
+{
+    if (Crumbs* c = v in crumbs)
+        return c.text;
+    return null;
 }
 
 /// Dock pane ID of `v`, given out on first use.

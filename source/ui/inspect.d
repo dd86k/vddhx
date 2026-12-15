@@ -98,6 +98,17 @@ bool ui_inspect_field(int index)
         (byteSize(row.type) == 1 || row.endian == ui_inspect_endian());
 }
 
+/// What the structure field starting at the inspector's offset means, such
+/// as its enum member, or null.
+string ui_inspect_meaning()
+{
+    long at = ui_inspect_at();
+    StructureSpan span;
+    if (structure_at(focusedDoc.structure, at, span) == false || span.at != at)
+        return null;
+    return span.value;
+}
+
 /// Bytes for the inspector (widest type), from the selection start. Short reads
 /// near EOF are fine (formatInspector shows "N/A").
 ubyte[] ui_inspect_bytes(ubyte[] buf)

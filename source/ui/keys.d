@@ -29,7 +29,7 @@ import preferences : prefs;
 import ui;
 import ui.host : host_paste, host_size;
 import ui.settings : settings_capture;
-import ui.shell : shell_close, shell_id;
+import ui.shell : shell_close, shell_crumbs, shell_id;
 import ui.script : script_poll_now, script_shown_marks, script_shown_problem;
 import dsl.run : ScriptStructure;
 import structure : StructureSpan, structure_at, structure_impl, structure_name;
@@ -1047,6 +1047,7 @@ void keys_script(ref const(Files) f)
     Document* d = &focusedDoc();
     expect(cast(ScriptStructure) structure_impl(d.structure) is null, "the PNG starts on the built-in parser");
     size_t panes = ui_probe().panes;
+    size_t bytesPane = ui_probe().pane;
 
     run("Edit Structure Script");
     Probe p = ui_probe();
@@ -1086,6 +1087,24 @@ void keys_script(ref const(Files) f)
     press('a', CTRL);
     type("structure \"Other\" : le; detect `x:89`; u8[$] all;\n");
     expect(structure_name(d.structure) == "Other", "a renamed script shows as typed");
+
+    // An enum field names its member in the tooltip, breadcrumb, and inspector.
+    size_t scriptPane = ui_probe().pane;
+    press('a', CTRL);
+    type("structure \"E\" : le; detect `x:89`; enum K : u8 { a = 137 } K k; u8[$] rest;\n");
+    expect(fieldTip(d, 0) == "k (a)", "the tooltip names the member: " ~ fieldTip(d, 0));
+    press('1' + cast(uint) bytesPane, CTRL);
+    goto_("0");
+    string trail = shell_crumbs(&focusedView());
+    expect(trail == "E / k (a)", "so does the breadcrumb: " ~ trail);
+    press('i', ALT);
+    string named;
+    foreach (ref const OmniItem it; ui_omni_items())
+        if (it.marked)
+            named = it.detail;
+    expect(named == "137 (a)", "so does the inspector: " ~ named);
+    press(Key.escape);
+    press('1' + cast(uint) scriptPane, CTRL);
 
     // An import beside the saved script, applied again when it changes.
     string lib = buildPath(dirName(saved), "lib.vds");

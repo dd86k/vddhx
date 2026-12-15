@@ -331,8 +331,10 @@ if (compression == Compression.bitfields)
 - Members count up from 0, or from the last given value. A trailing comma is
   allowed.
 - `Enum.member` is an integer constant. An enum field reads like its base
-  type. The tooltip names its member ("info / compression = rgb"), or shows
-  `7?` for a number no member has. With aliases, the first declared wins.
+  type. The tooltip and breadcrumb name its member in parentheses
+  ("info / compression (rgb)"), or show `7?` for a number no member has. With
+  aliases, the first declared wins. The inspector's row for the field shows it
+  too, `0 (rgb)`.
 
 ## Imports and libraries
 

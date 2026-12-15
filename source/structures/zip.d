@@ -481,7 +481,7 @@ final class ZipStructure : IStructure
         ubyte[ZIP_NAME_MAX] buf = void;
         ubyte[] got = b.read(at, buf[0 .. len < buf.length ? cast(size_t) len : buf.length]);
         if (got.length == 0)
-            return "(no name)";
+            return "unnamed";
 
         char[] name = cast(char[]) got.dup;
         bool utf8 = true;
@@ -641,7 +641,7 @@ unittest
 
     doc = localHeader("", 0, 0, null) ~ endRecord(0, 0, 0, null);
     c = structure_test_bind(new ZipStructure(), doc);
-    assert(structure_ancestor(c, 0, 1, s) && s.name == "(no name)");
+    assert(structure_ancestor(c, 0, 1, s) && s.name == "unnamed");
 }
 
 /// Random corruption: every byte covered, edits reparse like a fresh parse.

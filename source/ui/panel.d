@@ -126,16 +126,25 @@ const(char)[] structureLabel(Document* doc, long at, char[] buf)
     return buf[0 .. n];
 }
 
+/// What the field covering byte `at` means, such as its enum member, or null.
+string fieldMeaning(Document* doc, long at)
+{
+    StructureSpan span;
+    if (structure_at(doc.structure, at, span) == false)
+        return null;
+    return span.value;
+}
+
 /// Tooltip for byte `at`: its structure trail, then what its value means
-/// ("IHDR / color = rgb"), or null if uncovered.
+/// ("IHDR / color (rgb)"), or null if uncovered.
 string fieldTip(Document* doc, long at)
 {
     char[128] buf = void;
     const(char)[] path = structureLabel(doc, at, buf);
-    StructureSpan span;
-    if (path.length == 0 || structure_at(doc.structure, at, span) == false || span.value is null)
+    string meaning = fieldMeaning(doc, at);
+    if (path.length == 0 || meaning is null)
         return path.idup;
-    return text(path, " = ", span.value);
+    return text(path, " (", meaning, ")");
 }
 
 immutable string SEP = " / ";
