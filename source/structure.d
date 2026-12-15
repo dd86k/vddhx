@@ -239,6 +239,8 @@ struct StructureSpan
     StructureType type;
     /// Byte order, `none` if it means nothing here. See structure_order.
     StructureOrder order;
+    /// Meaning of a number field's value, such as its enum member, or null.
+    string value;
 }
 
 /// Read into `buf` from `at`. Returns the bytes read (short at end of document).
@@ -378,11 +380,11 @@ struct StructureBuilder
     }
 
     /// Register a number field of `type` at the cursor in the builder's order
-    /// and advance past it.
-    void scalar(StructureRole role, string name, StructureType type)
+    /// and advance past it. `value` names what its number means, or null.
+    void scalar(StructureRole role, string name, StructureType type, string value = null)
     in (type != StructureType.none, "scalar without a type")
     {
-        leaf(role, name, structure_type_size(type), type, order);
+        leaf(role, name, structure_type_size(type), type, order, value);
     }
 
     /// Ditto, cut at the end of the document as a plain field, none if nothing
@@ -399,13 +401,14 @@ struct StructureBuilder
 
     /// Register a leaf at the cursor and advance past it.
     private void leaf(StructureRole role, string name, long length,
-        StructureType type, StructureOrder order)
+        StructureType type, StructureOrder order, string value = null)
     in (length > 0, "empty field")
     in (at >= 0 && at + length <= size, "field past the document end")
     {
         // Leaves only, so containers between same-role fields don't break the run.
         bool shade = role == lastRole && at == lastEnd && !lastShade;
-        emit(role, name, length, shade, type, order);
+        size_t index = emit(role, name, length, shade, type, order);
+        (*spans)[index].value = value;
 
         lastRole = role;
         lastShade = shade;

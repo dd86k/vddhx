@@ -113,6 +113,8 @@ final class EnumDef
     StructureType base;
     /// Member values.
     long[string] members;
+    /// Member names by value, the first declared wins.
+    string[long] names;
 }
 
 /// struct declaration.

@@ -1,6 +1,7 @@
 /// Hex panel hooks: byte reads, colors, edits, and the structure read-ahead.
 module ui.panel;
 
+import std.conv : text;
 import std.format : sformat;
 
 import bookmarks;
@@ -123,6 +124,18 @@ const(char)[] structureLabel(Document* doc, long at, char[] buf)
         n += take;
     }
     return buf[0 .. n];
+}
+
+/// Tooltip for byte `at`: its structure trail, then what its value means
+/// ("IHDR / color = rgb"), or null if uncovered.
+string fieldTip(Document* doc, long at)
+{
+    char[128] buf = void;
+    const(char)[] path = structureLabel(doc, at, buf);
+    StructureSpan span;
+    if (path.length == 0 || structure_at(doc.structure, at, span) == false || span.value is null)
+        return path.idup;
+    return text(path, " = ", span.value);
 }
 
 immutable string SEP = " / ";

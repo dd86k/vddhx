@@ -398,7 +398,9 @@ private struct Parser
                 Token v = expect(Tok.integer);
                 next = negative ? -v.value : v.value;
             }
-            e.members[m.text] = next++;
+            e.members[m.text] = next;
+            e.names.require(next, m.text);
+            ++next;
             if (take(Tok.comma) == false)
             {
                 expect(Tok.rbrace);
@@ -1211,6 +1213,7 @@ unittest
     assert(s.name == "PNG" && s.order == StructureOrder.big);
     assert(s.detect.length == 1 && s.detect[0].length == 8);
     assert(s.enums["Color"].members["indexed"] == 3);
+    assert(s.enums["Color"].names[2] == "rgb");
     assert(s.structs["Chunk"].body[3].cases[0].body[0].type.structDef is s.structs["Ihdr"]);
     assert(s.top[2].display == "trailing data");
     assert(s.structs["Ihdr"].body[1].type.kind == TypeKind.enum_);

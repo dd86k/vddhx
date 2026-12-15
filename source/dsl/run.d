@@ -617,8 +617,19 @@ final class ScriptStructure : IStructure
         StructureOrder o = st.order != StructureOrder.none ? st.order : current();
         Value v = read(st.type.scalar, b.at, o);
         StructureRole role = st.role != StructureRole.none ? st.role : StructureRole.scalar;
-        leaf(role, name, structure_type_size(st.type.scalar), st.type.scalar, o, env.limit);
+        leaf(role, name, structure_type_size(st.type.scalar), st.type.scalar, o, env.limit,
+            meaning(st, v));
         return v;
+    }
+
+    /// Enum member named by `v` for field `st`, "N?" if none, or null if not an enum.
+    static string meaning(Stmt st, Value v)
+    {
+        if (st.type.kind != TypeKind.enum_)
+            return null;
+        if (string* name = v.i in st.type.enumDef.names)
+            return *name;
+        return format("%s?", v.i);
     }
 
     /// Element `i` of array `st`.
@@ -737,9 +748,9 @@ final class ScriptStructure : IStructure
     }
 
     /// Register `n` bytes at the cursor, cut at `limit` and the document end.
-    /// Throws Halt if cut.
+    /// `value` names what a number means, or null. Throws Halt if cut.
     void leaf(StructureRole role, string name, long n, StructureType type,
-        StructureOrder o, long limit)
+        StructureOrder o, long limit, string value = null)
     {
         long room = lim(limit) - b.at;
         if (room < 0)
@@ -756,7 +767,7 @@ final class ScriptStructure : IStructure
             flush();
             b.order = o;
             if (type != StructureType.none)
-                b.scalar(role, name, type);
+                b.scalar(role, name, type, value);
             else
                 b.field(role, name, n);
         }

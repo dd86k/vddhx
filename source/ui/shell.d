@@ -441,8 +441,7 @@ Node shell_content(View* v)
     g.byteTip = (long at) {
         if (prefs.fieldTips == false)
             return null;
-        char[128] buf = void;
-        return structureLabel(v.doc, at, buf).idup;
+        return fieldTip(v.doc, at);
     };
     grids[v] = g;
     // Shown even unparsed so the grid does not shift.

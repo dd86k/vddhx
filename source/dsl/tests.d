@@ -173,10 +173,17 @@ unittest
 
     StructureSpan s;
     assert(structure_at(c, 30, s) && s.name == "compression" && s.role == StructureRole.flags &&
-        s.type == StructureType.u32 && s.order == StructureOrder.little);
+        s.type == StructureType.u32 && s.order == StructureOrder.little && s.value == "rgb");
+    assert(structure_at(c, 28, s) && s.name == "bit depth" && s.value is null);
     assert(structure_level(c, 14, 0, s) && s.name == "info" && s.length == 40);
     assert(structure_at(c, 54, s) && s.name == "palette" && s.length == 16);
     assert(structure_at(c, 70, s) && s.name == "pixels" && s.length == 8);
+
+    // A number no member names.
+    doc[30] = 7;
+    c = run(example!"bmp.vds", doc);
+    assert(structure_at(c, 30, s) && s.name == "compression" && s.value == "7?");
+    doc[30] = 0;
 
     // Bad bit depth: the check fails inside within(), the rest of the header
     // is unparsed and the file goes on.
