@@ -15,9 +15,10 @@ import std.path : baseName;
 import dentrite.containers : CrossAlign, aligned, column, expanded, panel;
 import dentrite.command : Command, command;
 import dentrite.dock : DockKind = Kind, DockNode, DockSpace, DockView, PaneContent, Zone;
-import dentrite.geom : Point, Size;
+import dentrite.geom : Point, Rect, Size;
 import dentrite.host : Host;
 import dentrite.node : Constraints, Key, KeyEvent, Live, Mod, Node;
+import dentrite.overlay : Side;
 import dentrite.signals;
 import dentrite.theme : Theme;
 import dentrite.widgets.label : Label, label;
@@ -35,6 +36,7 @@ import elite : ELITE_TITLE;
 import preferences : prefs;
 import project : ProjectNode;
 import recent : recent_count, recent_files, recent_stamp;
+import structure : StructureSpan, structure_siblings;
 import ui.crumbs : CrumbStyle, Crumbs;
 import ui.elite : ELITE_PANE, elite_close, elite_show;
 import ui.hashes : hashes_drop, hashes_page;
@@ -170,6 +172,12 @@ __gshared View*[string] views;
 __gshared HexGrid[View*] grids;
 /// Breadcrumb strip of each view with a hex panel.
 __gshared Crumbs[View*] crumbs;
+/// Breadcrumb menu, built on each open.
+__gshared Menu crumbMenu;
+/// Strip and component the breadcrumb menu last opened for.
+__gshared Crumbs crumbOpenOn;
+/// Ditto.
+__gshared size_t crumbOpenPart;
 /// Page of each non-hex view that owns effects, disposed with its tab.
 __gshared Node[View*] pages;
 /// Node of a page view that takes the keyboard, like the hex panel does.
@@ -347,8 +355,15 @@ void shell_frame()
         if (Crumbs* c = p.views[p.current] in crumbs)
         {
             View* v = p.views[p.current];
-            bool on = prefs.crumbs;
-            c.set(on ? viewCrumbs(v) : null, on ? fieldMeaning(v.doc, cast(long) v.hex.cursor) : null, on);
+            if (prefs.crumbs == false)
+            {
+                c.set(null, null, false);
+                continue;
+            }
+            int[16] levels = void;
+            size_t first = crumbFirst(v);
+            c.set(viewCrumbs(v), fieldMeaning(v.doc, cast(long) v.hex.cursor), true,
+                first, first + crumbLevels(v, levels).length);
         }
     if (script_poll())
         dirty = true; // a fault came up while parsing
@@ -458,8 +473,67 @@ Node shell_content(View* v)
     grids[v] = g;
     // Shown even unparsed so the grid does not shift.
     Crumbs c = new Crumbs;
+    c.onPick = (size_t part, Rect at) => shell_crumb_menu(v, c, part, at);
     crumbs[v] = c;
     return column()(c, expanded(g));
+}
+
+/// Most spans the breadcrumb menu lists ahead of the current one, few enough
+/// that it shows without scrolling.
+enum size_t CRUMB_BEFORE = 12;
+/// Ditto, past it.
+enum size_t CRUMB_AFTER = 200;
+
+/// Open the menu of spans next to the one breadcrumb `part` of `v` names,
+/// under its window rectangle `at` on `c`, or close it if open there.
+void shell_crumb_menu(View* v, Crumbs c, size_t part, Rect at)
+{
+    if (crumbMenu !is null && crumbMenu.isOpen && crumbOpenOn is c && crumbOpenPart == part)
+    {
+        crumbMenu.close();
+        return;
+    }
+    size_t first = crumbFirst(v);
+    int[16] buf = void;
+    int[] levels = crumbLevels(v, buf);
+    if (ui_locked(v) || part < first || part - first >= levels.length)
+        return;
+
+    size_t self;
+    bool before, after;
+    StructureSpan[] list = structure_siblings(v.doc.structure, cast(long) v.hex.cursor,
+        levels[part - first], CRUMB_BEFORE, CRUMB_AFTER, self, before, after);
+    if (list.length == 0)
+        return;
+
+    Node[] items;
+    if (before)
+        items ~= menuItem(command("…", () {}, enabled: () => false));
+    foreach (size_t i, ref const StructureSpan s; list)
+        items ~= menuItem(command(s.name.length ? s.name.replace("&", "&&") : "(unnamed)",
+            crumbJump(v, s.at), checked: i == self ? delegate bool() => true : null,
+            keysLabel: format("%s", Offset(s.at, v.hex.offsetBase))));
+    if (after)
+        items ~= menuItem(command("…", () {}, enabled: () => false));
+
+    // NOTE: A fresh menu, Menu.setItems keeps the old list's height.
+    if (crumbMenu !is null)
+        crumbMenu.close();
+    crumbMenu = popupMenu(items);
+    crumbMenu.openAt(c.tree, at, Side.below);
+    crumbMenu.popup.source = c; // a press on another crumb reopens there
+    crumbOpenOn = c;
+    crumbOpenPart = part;
+}
+
+/// Action moving the caret of `v` to `pos`. Its own frame so each menu item
+/// keeps its offset.
+void delegate() crumbJump(View* v, long pos)
+{
+    return () {
+        hex_set_caret(v.hex, cast(size_t) pos);
+        v.hex.takeFocus = true;
+    };
 }
 
 /// Stack holding the most views of `p`, or null. A view the model moved in

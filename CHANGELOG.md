@@ -33,6 +33,8 @@ layout and progress into a single file, to be resumed later.
   `assets/structures`, guide in `docs/structure-scripts.md`.
 - **Structure**: `import "common/x.vds";` shares structs and enums between
   scripts. Files without a header are libraries, skipped by detection.
+- **Structure**: Click a breadcrumb to list the fields or records beside it and
+  jump to one.
 - **Tools**: Edit Structure Script opens a script tab beside the file. Edits
   show on the file as you type, colored, with errors underlined and under the
   editor. Ctrl+S saves to the structure folder.

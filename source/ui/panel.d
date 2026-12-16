@@ -203,6 +203,31 @@ const(char)[] viewCrumbs(View* v)
         sformat(v.crumbs, "%s", format);
 }
 
+/// Trail component of viewCrumbs naming the outermost span, past the format.
+size_t crumbFirst(View* v)
+{
+    return structure_name(v.doc.structure).length ? 1 : 0;
+}
+
+/// Levels (see structure_level) of the named spans over the caret, outermost
+/// first, one per span component of viewCrumbs, into `buf`.
+int[] crumbLevels(View* v, int[] buf)
+{
+    long at = cast(long) v.hex.cursor;
+    StructureSpan inner;
+    if (structure_at(v.doc.structure, at, inner) == false)
+        return null;
+
+    size_t n;
+    for (int level; level <= inner.depth && n < buf.length; ++level)
+    {
+        StructureSpan s;
+        if (structure_level(v.doc.structure, at, level, s) && s.name.length)
+            buf[n++] = level;
+    }
+    return buf[0 .. n];
+}
+
 /// Byte at `at`. Read failures are a miss: exceptions in a frame would crash
 /// the window.
 /// Returns: false past the end or on an empty document.

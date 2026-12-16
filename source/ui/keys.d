@@ -68,6 +68,7 @@ int keys_run(Host h)
     keys_export(files);
     keys_inspect();
     keys_structure_order(files);
+    keys_crumbs(files);
     keys_script(files);
     keys_hash();
     keys_refresh(files);
@@ -1014,6 +1015,31 @@ void keys_structure_order(ref const(Files) f)
     goto_("0");
     run("Toggle Byte Order");
     expect(statusAt("0x10").endsWith("  LE[BE]"), "and flips back");
+    press('w', CTRL);
+}
+
+/// Breadcrumbs: a click lists the spans beside one, a pick moves the caret.
+void keys_crumbs(ref const(Files) f)
+{
+    uiPickAuto = f.png;
+    press('o', CTRL);
+    goto_("0x10");
+    string trail = shell_crumbs(&focusedView());
+    expect(trail == "PNG / IHDR / width", "the trail names the field: " ~ trail);
+    expect(host.find(Role.button, "PNG") is null, "the format has nothing beside it");
+
+    host.click(Role.button, "IHDR");
+    expect(host.find(Role.menuItem, "signature") !is null, "IHDR lists the top level");
+    host.click(Role.menuItem, "IEND");
+    frame();
+    Probe p = ui_probe();
+    expect(p.cursor == 0x21 && p.anchor == 0x21, format("picking IEND goes to its start: %#x", p.cursor));
+
+    goto_("0x10");
+    host.click(Role.button, "width");
+    host.click(Role.menuItem, "height");
+    frame();
+    expect(ui_probe().cursor == 0x14, format("width lists IHDR's fields: %#x", ui_probe().cursor));
     press('w', CTRL);
 }
 

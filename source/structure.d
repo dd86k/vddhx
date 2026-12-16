@@ -13,7 +13,7 @@
 module structure;
 
 import std.algorithm.searching : canFind;
-import std.algorithm.mutation : remove;
+import std.algorithm.mutation : remove, reverse;
 import std.conv : to;
 import std.format : format;
 import std.system : Endian;
@@ -685,18 +685,89 @@ bool structure_flip(ref StructureCache c, long at, bool record)
 /// Spans are kept, so repeat calls are free.
 const(StructureSpan)[] structure_spans(ref StructureCache c, size_t budget, out bool whole)
 {
-    c.builder.spans = &c.spans; // see structure_ensure
-
-    // Step one byte past the frontier at a time so the budget counts spans.
-    while (c.impl && c.exhausted == false && c.spans.length < budget)
+    while (c.spans.length < budget && structure_step(c))
     {
-        long was = c.builder.at;
-        if (c.impl.parse(c.builder, was + 1) == false || c.builder.at <= was)
-            c.exhausted = true;
     }
 
     whole = c.exhausted && c.spans.length <= budget;
     return c.spans.length > budget ? c.spans[0 .. budget] : c.spans;
+}
+
+/// Most spans structure_siblings parses past the frontier looking for more.
+enum size_t STRUCTURE_SIBLING_PARSE = 1 << 16;
+
+/// Spans in the same container as the one `level` levels in over `at` (see
+/// structure_level), or top-level spans for level 0, in order. At most
+/// `before` ahead of it and `after` past it, `cutBefore`/`cutAfter` set when
+/// more were left out. `self` is its index in the result. Parses on as needed.
+/// Returns: null if nothing that deep covers `at`.
+StructureSpan[] structure_siblings(ref StructureCache c, long at, int level, size_t before, size_t after,
+    out size_t self, out bool cutBefore, out bool cutAfter)
+{
+    ptrdiff_t i = structure_index(c, at);
+    if (i < 0 || c.spans[i].depth < level)
+        return null;
+    while (c.spans[i].depth > level)
+        i = c.spans[i].parent;
+    int p = c.spans[i].parent;
+
+    StructureSpan[] list;
+    for (ptrdiff_t j = i - 1; j > p; --j)
+    {
+        if (c.spans[j].parent != p)
+            continue;
+        if (list.length == before)
+        {
+            cutBefore = true;
+            break;
+        }
+        list ~= c.spans[j];
+    }
+    list.reverse();
+    self = list.length;
+    list ~= c.spans[i];
+
+    // Sorted by start with children after parents: a span no deeper than the
+    // container is past it.
+    size_t limit = c.spans.length + STRUCTURE_SIBLING_PARSE;
+    size_t past;
+    for (size_t j = i + 1;; ++j)
+    {
+        while (j >= c.spans.length)
+        {
+            if (c.spans.length >= limit)
+            {
+                cutAfter = c.exhausted == false;
+                return list;
+            }
+            if (structure_step(c) == false)
+                return list;
+        }
+        if (p >= 0 && c.spans[j].depth <= c.spans[p].depth)
+            return list;
+        if (c.spans[j].parent != p)
+            continue;
+        if (past == after)
+        {
+            cutAfter = true;
+            return list;
+        }
+        list ~= c.spans[j];
+        ++past;
+    }
+}
+
+/// Parse one byte past the frontier, so callers count spans as they come.
+/// Returns: false once the parser is done.
+private bool structure_step(ref StructureCache c)
+{
+    if (c.impl is null || c.exhausted)
+        return false;
+    c.builder.spans = &c.spans; // see structure_ensure
+    long was = c.builder.at;
+    if (c.impl.parse(c.builder, was + 1) == false || c.builder.at <= was)
+        c.exhausted = true;
+    return true;
 }
 
 /// Drop spans covering `from` onwards and reparse from the outermost span over
@@ -1049,6 +1120,34 @@ unittest
         else
             assert(s.role == ((at - 4) % 8 < 4 ? StructureRole.length : StructureRole.data));
     }
+}
+
+/// structure_siblings: top level, inside a container, cuts, lazy parsing.
+unittest
+{
+    StructureCache c = structure_bind(new RecordStructure(), zeroReader(), 4 + 8 * 8);
+    size_t self;
+    bool before, after;
+
+    // Third record's length: the fields of its record.
+    StructureSpan[] list = structure_siblings(c, 4 + 8 * 2, 1, 1, 1, self, before, after);
+    assert(list.length == 2 && self == 0 && before == false && after == false);
+    assert(list[0].name == "length" && list[1].name == "payload");
+
+    // Top level, parsed on past the frontier, cut both ways.
+    list = structure_siblings(c, 4 + 8 * 2, 0, 2, 3, self, before, after);
+    assert(list.length == 6 && self == 2 && before && after);
+    assert(list[0].name == "record" && list[0].at == 4 + 8 * 0);
+    assert(list[$ - 1].at == 4 + 8 * 5);
+
+    // All of them, the magic too.
+    list = structure_siblings(c, 4 + 8 * 7, 0, 16, 16, self, before, after);
+    assert(list.length == 9 && self == 8 && before == false && after == false);
+    assert(list[0].name == "magic");
+
+    // Too deep, or uncovered.
+    assert(structure_siblings(c, 0, 1, 4, 4, self, before, after) is null);
+    assert(structure_siblings(c, 4 + 8 * 8, 0, 4, 4, self, before, after) is null);
 }
 
 /// structure_spans and its budget.
