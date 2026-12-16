@@ -15,7 +15,7 @@ import omnibar;
 import recent : recent_files, recent_label, recent_stamp;
 import search;
 import structure;
-import structures : STRUCTURE_FORMATS;
+import dsl.load : dsl_formats;
 import ui;
 import ui.host;
 
@@ -250,7 +250,7 @@ const(OmniItem)[] ui_omni_items()
         {
             put(structure_name(focusedDoc.structure).length ?
                     "nothing parsed in this document" : "no structure for this document",
-                "reads " ~ STRUCTURE_FORMATS, -1, false, true);
+                "reads " ~ dsl_formats(), -1, false, true);
             break;
         }
         // Role as a hidden keyword ("#checksum" finds CRC). The color already shows

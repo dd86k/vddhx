@@ -1,7 +1,34 @@
 // RIFF (WAV, AVI, WebP): chunks named by a four-letter id. RIFF and LIST
-// hold more chunks after their form type.
+// hold more chunks after their form type. WAV's fmt chunk is split into fields.
 structure "RIFF" : le;
 detect `utf8:RIFF`;
+
+enum WaveTag : u16 {
+    pcm = 1, adpcm = 2, ieee_float = 3, alaw = 6, mulaw = 7,
+    extensible = 0xfffe,
+}
+
+// WAV format chunk: WAVEFORMAT, its extension size, WAVEFORMATEXTENSIBLE.
+inline struct WaveFormat {
+    if ($ >= 16) {
+        @flags WaveTag format;
+        @count u16 channels;
+        u32 sample_rate;
+        u32 byte_rate;
+        u16 block_align;
+        u16 bits_per_sample;
+    }
+    if ($ >= 2) {
+        @length u16 extension_size;
+        if (extension_size >= 22 && $ >= 22) {
+            u16 valid_bits;
+            @flags u32 channel_mask;
+            @magic u8[16] subformat;
+        }
+    }
+    if ($)
+        u8[$] data;
+}
 
 struct Chunk {
     @magic char[4] id;
@@ -12,6 +39,8 @@ struct Chunk {
         @magic char[4] form;
         name = id ~ " " ~ form;
         Chunk[] chunks within(size >= 4 ? size - 4 : 0);
+    case "fmt ":
+        WaveFormat fmt within(size);
     default:
         u8[size] data;
     }

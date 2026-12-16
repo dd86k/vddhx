@@ -100,10 +100,10 @@ color selection :#304060
 ### Structure scripts
 
 `structures/*.vds` in the config folder (`~/.config/vddhx/structures/` on
-Linux) describe formats for the structure overlay, ahead of the built-in ones.
-Tools > Edit Structure Script writes one beside the file, shown as you type.
-Guide: [docs/structure-scripts.md](docs/structure-scripts.md). Examples:
+Linux) describe formats for the structure overlay, ahead of the shipped ones in
 `assets/structures`.
+Tools > Edit Structure Script writes one beside the file, shown as you type.
+Guide: [docs/structure-scripts.md](docs/structure-scripts.md). 
 
 ### Colors
 

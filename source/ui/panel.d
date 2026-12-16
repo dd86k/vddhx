@@ -10,8 +10,7 @@ import ddlogger;
 import hexview;
 import preferences : prefs;
 import structure;
-import dsl.load : dsl_detect;
-import structures : structure_detect;
+import dsl.load : dsl_detect, dsl_detect_bundled;
 import theme : Scheme, theme_bg, theme_edge, theme_fg, theme_hex, theme_role,
     theme_stamp;
 import ui;
@@ -295,7 +294,7 @@ void detectStructure(Document* d)
     catch (Exception e)
         return;
 
-    // User scripts first, so one can stand in for a built-in format.
+    // User scripts first, so one can stand in for a shipped one.
     string[] errors;
     IStructure impl = dsl_detect(got, errors);
     foreach (string e; errors)
@@ -303,7 +302,7 @@ void detectStructure(Document* d)
     if (errors.length)
         ui_status("Structure script %s", errors[0]);
     if (impl is null)
-        impl = structure_detect(got);
+        impl = dsl_detect_bundled(got);
     else
         logInfo("structure %s from a user script", impl.name());
     if (impl)

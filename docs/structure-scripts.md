@@ -1,8 +1,9 @@
 # VDS: vddhx structure scripts
 
 A VDS script describes a file format for the structure overlay: the colored
-spans, the `#` field list, and the tooltips that name each field. vddhx has
-built-in formats, and a script can add a new one or replace one.
+spans, the `#` field list, and the tooltips that name each field. vddhx ships
+scripts for common formats, and a script of your own can add a new one or
+replace one.
 
 A script reads like a Cscript      = header { import | detect | enum | struct | statement }
 library     = { import | enum | struct }declaration, from the top down. Each line
@@ -56,11 +57,11 @@ cp assets/structures/*.vds ~/.config/vddhx/structures/
 ```
 
 - **Detection:** opening a file tries each script, sorted by file name, and
-  the first whose `detect` pattern matches is used. Scripts are tried before
-  the built-in formats, so a script can replace one.
+  the first whose `detect` pattern matches is used. Your scripts are tried
+  before the shipped ones, so a script can replace one.
 - **Editing:** Tools > Edit Structure Script opens a script tab beside the
   file. The tab starts from the script the file was parsed with. If the file
-  used a built-in format, it starts from the example for that format, and
+  used a shipped script, it starts from a copy of that script, and
   otherwise from a stub that detects the file's first bytes. Every edit that
   compiles is shown on the file at once, whether or not `detect` matches it.
   Ctrl+S saves the script to the folder above, naming a new script after its
@@ -74,8 +75,9 @@ cp assets/structures/*.vds ~/.config/vddhx/structures/
   caret on them. The editor underlines compile errors in red and errors while
   running in yellow, with the message on hover.
 
-The examples in `assets/structures` cover PNG, JPEG, GIF, RIFF (WAV, AVI,
-WebP), BMP and ZIP. The PNG script registers the same fields as the built-in PNG format.
+The shipped scripts, in `assets/structures`, cover PNG, JPEG, GIF, RIFF (WAV,
+AVI, WebP), BMP and ZIP. They are built into vddhx, so copying them is only
+needed to change one.
 
 ## Walkthrough
 

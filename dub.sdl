@@ -64,3 +64,11 @@ buildType "screenshots" {
 	versions "Screenshots"
 	buildOptions "debugMode" "debugInfo"
 }
+
+# dub test -c oracle    # the shipped scripts against the old D parsers, tests/
+# NOTE: Posix only, it takes system libraries like "application".
+configuration "oracle" {
+	platforms "posix"
+	sourcePaths "source" "tests"
+	importPaths "source" "tests"
+}

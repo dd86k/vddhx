@@ -10,13 +10,13 @@ import dsl.run : dsl_matches, ScriptStructure;
 import structure;
 
 /// Compiled example script `file` from assets/structures.
-private Script example(string file)()
+Script example(string file)()
 {
     return dsl_compile(import(file), file);
 }
 
 /// Parse `doc` whole with `s`.
-private StructureCache run(Script s, ubyte[] doc)
+StructureCache run(Script s, ubyte[] doc)
 {
     return structure_test_bind(new ScriptStructure(s), doc);
 }
@@ -46,7 +46,7 @@ private ubyte[] pngChunk(string type, const(ubyte)[] data)
 }
 
 /// Signature, IHDR, one IDAT, IEND.
-private ubyte[] pngFile()
+ubyte[] pngFile()
 {
     ubyte[] doc = [ 0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a ];
     doc ~= pngChunk("IHDR", be32(1) ~ be32(1) ~ cast(ubyte[]) [ 8, 2, 0, 0, 0 ]);
@@ -65,7 +65,7 @@ private ubyte[] riffChunk(string id, const(ubyte)[] data)
 }
 
 /// WAV: fmt, odd-sized data, LIST INFO with one odd string.
-private ubyte[] wavFile()
+ubyte[] wavFile()
 {
     ubyte[] fmt = le16(1) ~ le16(1) ~ le32(8000) ~ le32(8000) ~ le16(1) ~ le16(8);
     ubyte[] info = cast(ubyte[]) "INFO".dup ~ riffChunk("INAM", cast(const(ubyte)[]) "abc");
@@ -75,7 +75,7 @@ private ubyte[] wavFile()
 }
 
 /// BMP, 2x2 at 8 bits with a 4-color palette.
-private ubyte[] bmpFile()
+ubyte[] bmpFile()
 {
     uint pixels = 14 + 40 + 16;
     ubyte[] doc = cast(ubyte[]) "BM".dup ~ le32(pixels + 8) ~ le16(0) ~ le16(0) ~ le32(pixels);
@@ -88,7 +88,7 @@ private ubyte[] bmpFile()
 
 /// ZIP: a stored entry, one with a data descriptor and no size, the central
 /// directory for both, the end record.
-private ubyte[] zipFile()
+ubyte[] zipFile()
 {
     ubyte[] local(string name, const(ubyte)[] data, bool descriptor)
     {
@@ -119,7 +119,7 @@ private ubyte[] zipFile()
 
 /// GIF89a: 2-entry global table, graphic control, comment, application,
 /// one image with a sub-block, trailer, trailing byte.
-private ubyte[] gifFile()
+ubyte[] gifFile()
 {
     ubyte[] doc = cast(ubyte[]) "GIF89a".dup;
     doc ~= [ 1, 0, 1, 0, 0x80, 0, 0 ];
@@ -142,7 +142,7 @@ private ubyte[] jpegSegment(ubyte m, const(ubyte)[] data)
 
 /// SOI, APP0 JFIF, DQT, DHT with two tables, DRI, COM, SOF0, SOS, scan data
 /// with a stuffed zero and RST0, fill, EOI, a trailing byte.
-private ubyte[] jpegFile()
+ubyte[] jpegFile()
 {
     ubyte[] doc = [ 0xff, 0xd8 ];
     doc ~= jpegSegment(0xe0, cast(ubyte[]) "JFIF\0".dup ~ cast(ubyte[]) [ 1, 2, 0, 0, 1, 0, 1, 0, 0 ]);
@@ -159,24 +159,6 @@ private ubyte[] jpegFile()
     return doc;
 }
 
-// The PNG script registers the same spans as the built-in parser.
-unittest
-{
-    import std.conv : to;
-    import structures.png : PngStructure;
-
-    ubyte[] doc = pngFile();
-    StructureCache script = run(example!"png.vds", doc);
-    StructureCache builtin = structure_test_bind(new PngStructure(), doc);
-
-    bool whole;
-    const(StructureSpan)[] a = structure_spans(script, size_t.max, whole);
-    const(StructureSpan)[] b = structure_spans(builtin, size_t.max, whole);
-    assert(a.length == b.length, a.to!string ~ "\n" ~ b.to!string);
-    foreach (size_t i; 0 .. a.length)
-        assert(a[i] == b[i], a[i].to!string ~ " != " ~ b[i].to!string);
-}
-
 // Detection.
 unittest
 {
@@ -191,7 +173,7 @@ unittest
     assert(dsl_matches(example!"jpeg.vds", gifFile()) == false);
 }
 
-// RIFF: nesting, names joined with ~, padding.
+// RIFF: nesting, names joined with ~, padding, the WAV fmt fields.
 unittest
 {
     ubyte[] doc = wavFile();
@@ -202,6 +184,8 @@ unittest
     assert(structure_level(c, 0, 0, s) && s.name == "RIFF WAVE" && s.length == doc.length);
     assert(structure_at(c, 8, s) && s.name == "form");
     assert(structure_level(c, 12, 1, s) && s.name == "fmt ");
+    assert(structure_at(c, 20, s) && s.name == "format" && s.value == "pcm");
+    assert(structure_at(c, 24, s) && s.name == "sample rate" && s.length == 4);
     // data chunk: 8 header bytes + 5 + pad
     long data = 12 + 8 + 16;
     assert(structure_level(c, data, 1, s) && s.name == "data" && s.length == 14);

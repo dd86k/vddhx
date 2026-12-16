@@ -1045,7 +1045,8 @@ void keys_script(ref const(Files) f)
     uiPickAuto = f.png;
     press('o', CTRL);
     Document* d = &focusedDoc();
-    expect(cast(ScriptStructure) structure_impl(d.structure) is null, "the PNG starts on the built-in parser");
+    expect(cast(ScriptStructure) structure_impl(d.structure) !is null && exists(saved) == false,
+        "the PNG starts on the shipped script");
     size_t panes = ui_probe().panes;
     size_t bytesPane = ui_probe().pane;
 

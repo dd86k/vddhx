@@ -19,15 +19,42 @@ import structure : IStructure;
 /// Structure script file extension.
 enum string DSL_EXT = ".vds";
 
-/// Example scripts shipped with vddhx, by file name.
+/// Scripts shipped with vddhx, by file name, in detection order.
+/// NOTE: BMP has the weakest signature and goes last.
 immutable string[2][] DSL_EXAMPLES = [
-    [ "bmp.vds",  import("bmp.vds") ],
-    [ "gif.vds",  import("gif.vds") ],
-    [ "jpeg.vds", import("jpeg.vds") ],
     [ "png.vds",  import("png.vds") ],
-    [ "riff.vds", import("riff.vds") ],
+    [ "jpeg.vds", import("jpeg.vds") ],
+    [ "gif.vds",  import("gif.vds") ],
     [ "zip.vds",  import("zip.vds") ],
+    [ "riff.vds", import("riff.vds") ],
+    [ "bmp.vds",  import("bmp.vds") ],
 ];
+
+/// Shipped scripts, compiled.
+Script[] dsl_bundled()
+{
+    Script[] scripts;
+    foreach (ref immutable string[2] e; DSL_EXAMPLES)
+    {
+        try
+            scripts ~= dsl_compile(e[1], e[0]);
+        catch (Exception x) // tests keep them compiling
+            continue;
+    }
+    return scripts;
+}
+
+/// Names of the shipped formats, for messages: "PNG, JPEG, ...".
+string dsl_formats()
+{
+    static string names;
+    if (names is null)
+    {
+        foreach (Script s; dsl_bundled())
+            names ~= names.length ? ", " ~ s.name : s.name;
+    }
+    return names;
+}
 
 /// Source of the example script for format `name`, or null.
 string dsl_example(string name)
@@ -123,6 +150,16 @@ IStructure dsl_detect(const(ubyte)[] head, ref string[] errors, string dir = dsl
     return null;
 }
 
+/// Structure from the first shipped script whose detect patterns match the
+/// opening bytes `head`, or null.
+IStructure dsl_detect_bundled(const(ubyte)[] head)
+{
+    foreach (Script s; dsl_bundled())
+        if (dsl_matches(s, head))
+            return new ScriptStructure(s);
+    return null;
+}
+
 unittest
 {
     import std.file : mkdirRecurse, remove, rmdirRecurse, tempDir, write;
@@ -153,6 +190,11 @@ unittest
     assert(dsl_new_path(dir, "??") == buildPath(dir, "structure.vds"));
     assert(dsl_example("PNG").length);
     assert(dsl_example("nope") is null);
+    assert(dsl_formats() == "PNG, JPEG, GIF, ZIP, RIFF, BMP", dsl_formats());
+    assert(dsl_detect_bundled(cast(const(ubyte)[]) "\x89PNG\r\n\x1a\n").name() == "PNG");
+    assert(dsl_detect_bundled(cast(const(ubyte)[]) "BM").name() == "BMP");
+    assert(dsl_detect_bundled(cast(const(ubyte)[]) "GIF89a").name() == "GIF");
+    assert(dsl_detect_bundled(cast(const(ubyte)[]) "plain text") is null);
 
     // Libraries are imported, not detected. A fault in one names its file.
     write(buildPath(dir, "lib.vds"), "struct Div {\n  u8 z;\n  u8[8 / z] d;\n}");

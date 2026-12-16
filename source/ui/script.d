@@ -467,9 +467,9 @@ string script_source(Document* d, out string path)
     {
         string dir = dsl_dir();
         string file = s.source().file;
-        if (dir && file.length)
+        string at = dir && file.length ? buildPath(dir, file) : null;
+        if (at && exists(at)) // shipped scripts have no file
         {
-            string at = buildPath(dir, file);
             try
             {
                 string text = readText(at);
