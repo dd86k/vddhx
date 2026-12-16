@@ -210,15 +210,15 @@ unittest
     assert(structure_test_tiles(c, doc));
 
     StructureSpan s;
-    assert(structure_level(c, 0, 1, s) && s.name == "a.txt");
+    assert(structure_level(c, 0, 0, s) && s.name == "local: a.txt"); // no Record container
     assert(structure_at(c, 8, s) && s.name == "compression" && s.role == StructureRole.flags);
     long second = 30 + 5 + 3;
-    assert(structure_level(c, second, 1, s) && s.name == "b.txt" && s.length == 30 + 5 + 3 + 16);
+    assert(structure_level(c, second, 0, s) && s.name == "local: b.txt" && s.length == 30 + 5 + 3 + 16);
     assert(structure_at(c, second + 35, s) && s.name == "data" && s.length == 3);
-    assert(structure_level(c, second + 38, 2, s) && s.name == "descriptor");
+    assert(structure_level(c, second + 38, 1, s) && s.name == "descriptor");
     assert(structure_at(c, second + 38, s) && s.name == "signature");
-    assert(structure_level(c, second + 54, 1, s) && s.name == "a.txt"); // central
-    assert(structure_level(c, doc.length - 1, 1, s) && s.name == "end");
+    assert(structure_level(c, second + 54, 0, s) && s.name == "central: a.txt");
+    assert(structure_level(c, doc.length - 1, 0, s) && s.name == "end");
 }
 
 // Cut at the document end: what's there is shown, nothing past it.
@@ -361,4 +361,42 @@ unittest
     doc[0] = 'B';
     c = run(s, doc);
     assert(structure_at(c, 1, sp) && sp.name == "trailing data");
+}
+
+// Inline structs add their fields to the container holding them, or the top
+// level, where reparse resumes at the first span of the element.
+unittest
+{
+    Script s = dsl_compile(`
+        structure "T" : le;
+        detect ` ~ "`x:01`" ~ `;
+        inline struct Pad { u8 p; }
+        inline struct Pair {
+            u8 tag;
+            switch (tag) {
+            case 1:  u8 a; u8 b;
+            case 2:  Box box;
+            default: u8[2] rest;
+            }
+        }
+        struct Box { u8 x; Pair inner; }
+        Pad pad within(3);
+        Pair[] pairs;
+    `);
+    ubyte[] doc = [ 1, 9, 9, 1, 5, 6, 2, 7, 1, 8, 8, 0, 4, 4 ];
+    StructureCache c = run(s, doc);
+    assert(structure_test_tiles(c, doc));
+
+    StructureSpan sp;
+    assert(structure_at(c, 0, sp) && sp.name == "p" && sp.depth == 0);
+    assert(structure_at(c, 1, sp) && sp.name == "unparsed" && sp.depth == 0 && sp.length == 2);
+    assert(structure_at(c, 3, sp) && sp.name == "tag" && sp.depth == 0);
+    assert(structure_at(c, 5, sp) && sp.name == "b" && sp.depth == 0 && sp.joined);
+    assert(structure_at(c, 6, sp) && sp.name == "tag" && sp.joined == false);
+    assert(structure_level(c, 7, 0, sp) && sp.name == "box" && sp.length == 4 && sp.joined);
+    assert(structure_at(c, 8, sp) && sp.name == "tag" && sp.depth == 1);
+    assert(structure_at(c, 10, sp) && sp.name == "b" && sp.depth == 1);
+    assert(structure_at(c, 12, sp) && sp.name == "rest" && sp.depth == 0);
+
+    structure_test_fuzz(() => new ScriptStructure(s), doc, 3000);
 }

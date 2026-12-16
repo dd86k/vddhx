@@ -130,6 +130,9 @@ final class StructDef
     uint line, col;
     /// File it's declared in, as the importing script wrote it.
     string file;
+    /// Whether its fields go straight into the container holding it, with no
+    /// container of its own, like a C anonymous struct.
+    bool inline;
 }
 
 /// Statement kind.

@@ -8,7 +8,7 @@ import dentrite.textdoc : Token, TextSpan;
 
 /// Words colored as keywords.
 private immutable string[] KEYWORDS = [
-    "case", "default", "detect", "else", "enum", "if", "import", "in", "name", "order",
+    "case", "default", "detect", "else", "enum", "if", "import", "in", "inline", "name", "order",
     "struct", "structure", "switch", "until", "within",
 ];
 

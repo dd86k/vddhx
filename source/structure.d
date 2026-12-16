@@ -239,6 +239,9 @@ struct StructureSpan
     StructureType type;
     /// Byte order, `none` if it means nothing here. See structure_order.
     StructureOrder order;
+    /// Top-level span decided in one step with the one before it, so reparse
+    /// can't resume at it. See StructureBuilder.joinFrom.
+    bool joined;
     /// Meaning of a number field's value, such as its enum member, or null.
     string value;
 }
@@ -283,6 +286,10 @@ struct StructureBuilder
     /// Byte order given to containers and scalar fields. open() saves it,
     /// close() restores it, and it survives between parse calls and edits.
     StructureOrder order;
+    /// Top-level spans starting past this offset are joined to the one before
+    /// them, so reparse resumes earlier. Parsers that can only resume at some
+    /// offsets set it to the last one. structure_invalidate resets it.
+    long joinFrom = long.max;
 
     /// Read `buf.length` bytes from `from`, short at end of document. Counts
     /// toward the look-ahead check.
@@ -501,6 +508,7 @@ struct StructureBuilder
         assert(parent < 0 || length < 0 || (*spans)[parent].length < 0 ||
             at + length <= (*spans)[parent].at + (*spans)[parent].length, "span past its container");
         (*spans) ~= StructureSpan(at, length, role, name, depth, parent, shade, type, order);
+        (*spans)[$ - 1].joined = depth == 0 && at > joinFrom;
         return spans.length - 1; // @suppress(dscanner.suspicious.length_subtraction)
     }
 }
@@ -703,6 +711,21 @@ void structure_invalidate(ref StructureCache c, long from)
         if (s.at + s.length + STRUCTURE_LOOKAHEAD > from && s.at < resume)
             resume = s.at;
 
+    // A joined span resumes from the top-level span its run starts with.
+    bool back;
+    foreach_reverse (ref const(StructureSpan) s; c.spans)
+    {
+        if (s.depth != 0 || s.at > resume)
+            continue;
+        if (back)
+            resume = s.at;
+        else if (s.at < resume)
+            break;
+        back = s.joined;
+        if (back == false)
+            break;
+    }
+
     size_t keep;
     while (keep < c.spans.length && c.spans[keep].at < resume)
         ++keep;
@@ -718,6 +741,7 @@ void structure_invalidate(ref StructureCache c, long from)
     c.builder.depth = 0;
     c.builder.dropped = 0;
     c.builder.reach = 0;
+    c.builder.joinFrom = long.max;
 
     // Resume the shade run from the surviving leaf so fields don't flip color.
     c.builder.lastEnd = long.min;

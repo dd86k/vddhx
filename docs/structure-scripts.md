@@ -4,7 +4,8 @@ A VDS script describes a file format for the structure overlay: the colored
 spans, the `#` field list, and the tooltips that name each field. vddhx has
 built-in formats, and a script can add a new one or replace one.
 
-A script reads like a C struct declaration, from the top down. Each line
+A script reads like a Cscript      = header { import | detect | enum | struct | statement }
+library     = { import | enum | struct }declaration, from the top down. Each line
 reads a field from the file and names it. Byte literals are ddhx patterns,
 written the same way as in the find box.
 
@@ -279,7 +280,8 @@ Record[] records;
 - An element that reads no bytes ends the array. Without this rule, a struct
   whose fields are all inside a false `if` would repeat forever.
 - Elements of a struct array are each a container named after the array field,
-  or after their `name =`. Elements of a number array are named `x[0]`,
+  or after their `name =`. Elements of an inline struct array have no
+  container, so their fields sit directly beside each other. Elements of a number array are named `x[0]`,
   `x[1]`, and so on.
 - Struct arrays at the top level are reparsed one element at a time after an
   edit. This keeps large files fast, so prefer `Chunk[] chunks;` at the top
@@ -289,6 +291,10 @@ Record[] records;
 
 ```
 struct Name {
+    statements
+}
+
+inline struct Name {
     statements
 }
 
@@ -313,6 +319,36 @@ before or after they are used.
   contains it.
 - A field declared in any branch is a known name. Using it when its branch
   didn't run is an error while running ("x isn't read yet here").
+
+### Inline structs
+
+An `inline struct` has no container of its own. Its fields go straight into
+the container holding it, or the top level. It works like an anonymous struct
+member in C, `struct { int a; int b; };`, whose members belong to the
+enclosing struct. Unlike C, it has a name, so it can be reused and used as an
+array element.
+
+```d
+inline struct Pair {
+    u8 key;
+    u8 value;
+}
+
+struct Entry {
+    u16 id;
+    Pair pair;                    // key and value sit beside id in Entry
+}
+```
+
+- Use it to dispatch without an extra level: a struct whose only job is a
+  `switch` picking the real struct, like the ZIP recipe in
+  [Dispatch on a tag](#dispatch-on-a-tag).
+- Its fields are still values inside it: `pair.key`, `records.last.local`.
+- `name =` is an error inside it, as there is no container to name.
+- `within(n)` still limits it to `n` bytes, and the unread rest still becomes
+  an "unparsed" span, beside its fields.
+- Declaring a struct inside another struct is an error. Nesting doesn't make
+  a struct inline, only the `inline` keyword does.
 
 ### Enums
 
@@ -387,12 +423,12 @@ Chunk[] chunks;
 
 Names the current struct's container. It can come before or after fields,
 and if it runs more than once, the last value wins. It is allowed only inside
-a struct.
+a struct, and not in an inline one.
 
 ```d
 name = type;                      // "IHDR"
 name = id ~ " " ~ form;           // "LIST INFO"
-name = file_name;                 // a ZIP entry's path
+name = "local: " ~ file_name;     // "local: a.txt" in ZIP
 ```
 
 Bytes in the name are shown as ASCII, with other bytes as dots. The name is
@@ -544,7 +580,7 @@ u8[$] data;
 ### Dispatch on a tag
 
 ```d
-struct Record {
+inline struct Record {
     switch (peek!u32) {
     case 0x04034b50: Local local;
     case 0x02014b50: Central central;
@@ -556,7 +592,9 @@ struct Record {
 Record[] records;
 ```
 
-Each `Record` is a container wrapping a single `Local`, `Central` or `End`.
+`Record` only picks what comes next, so it's inline: the overlay shows each
+`Local`, `Central` or `End` at the top level, with no `Record` container
+around it.
 
 ### Nested chunks
 
@@ -634,7 +672,7 @@ detect      = "detect" PATTERN { "|" PATTERN } ";"
 order       = "le" | "be"
 enum        = "enum" IDENT [ ":" IDENT ] "{" [ member { "," member } [ "," ] ] "}"
 member      = IDENT [ "=" [ "-" ] INTEGER ]
-struct      = "struct" IDENT "{" { statement } "}"
+struct      = [ "inline" ] "struct" IDENT "{" { statement } "}"
 
 statement   = field | block | if | switch | assign
 block       = "{" { statement } "}"

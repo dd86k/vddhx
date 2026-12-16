@@ -3,7 +3,8 @@
 /// The top level runs as an explicit frame stack, one top-level span per step,
 /// and a copy of that stack and the top-level fields is kept at each step's
 /// offset. An edit resumes from the copy at the reparsed span. Struct bodies
-/// run recursively inside one step.
+/// run recursively inside one step. An inline struct can emit more top-level
+/// spans in one step, joined to its first so reparse resumes there.
 ///
 /// Containers open on their first field, so a struct reading nothing leaves no
 /// empty span. Every byte ends up covered: a cut or failed check fills the
@@ -122,6 +123,7 @@ private struct Rec
     string file; // of the struct
     long length; // -1: measured on close
     bool opened;
+    bool inline; // never opens
     StructureOrder order;
 }
 
@@ -318,6 +320,7 @@ final class ScriptStructure : IStructure
     {
         if (checks.length == 0 || checks[$ - 1].at < b.at)
             checks ~= Checkpoint(b.at, frames.dup, globals.dup, order, done);
+        b.joinFrom = b.at; // inline structs may emit several top-level spans
 
         if (done)
         {
@@ -687,7 +690,8 @@ final class ScriptStructure : IStructure
                 StructureOrder.none, inner.limit);
     }
 
-    /// Run struct `d` as container `name`, limited to `end` if not -1.
+    /// Run struct `d` as container `name`, or into the open one if inline,
+    /// limited to `end` if not -1.
     Value runStruct(StructDef d, string name, long end, ref Env outer)
     {
         if (depth >= DEPTH_MAX)
@@ -704,7 +708,7 @@ final class ScriptStructure : IStructure
         long start = b.at;
         Record rec = new Record;
         Env env = Env(&rec.fields, false, end >= 0 ? end : outer.limit, null);
-        recs ~= Rec(name, d.file, end >= 0 ? lim(end) - start : -1, false, current());
+        recs ~= Rec(name, d.file, end >= 0 ? lim(end) - start : -1, false, d.inline, current());
         scope (exit)
         {
             if (recs[$ - 1].opened)
@@ -739,7 +743,7 @@ final class ScriptStructure : IStructure
     void flush()
     {
         foreach (ref Rec r; recs)
-            if (r.opened == false)
+            if (r.opened == false && r.inline == false)
             {
                 b.order = r.order;
                 b.open(r.name, r.length > 0 ? r.length : -1);

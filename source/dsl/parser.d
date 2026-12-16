@@ -159,7 +159,7 @@ private void merge(Script s, Script lib, ref const(ImportDecl) im)
 /// Names a field can't take.
 immutable string[] DSL_RESERVED = [
     "be", "case", "default", "detect", "else", "enum", "false", "find", "here",
-    "if", "import", "in", "last", "le", "name", "order", "peek", "structure", "struct",
+    "if", "import", "in", "inline", "last", "le", "name", "order", "peek", "structure", "struct",
     "switch", "true", "until", "within",
 ];
 
@@ -310,7 +310,8 @@ private struct Parser
                 s.imports ~= ImportDecl(t.text, t.line, t.col);
                 expect(Tok.semicolon);
             }
-            else if (s.name is null && atWord("enum") == false && atWord("struct") == false)
+            else if (s.name is null && atWord("enum") == false && atWord("struct") == false &&
+                atWord("inline") == false)
                 fail(cur, atWord("structure")
                     ? "the structure header goes first"
                     : "a script starts with: structure \"Name\" : le; (a library holds only import, enum and struct)");
@@ -324,7 +325,13 @@ private struct Parser
             else if (atWord("enum"))
                 enumDecl(s);
             else if (atWord("struct"))
-                structDecl(s);
+                structDecl(s, false);
+            else if (takeWord("inline"))
+            {
+                if (atWord("struct") == false)
+                    fail(cur, "inline goes before struct");
+                structDecl(s, true);
+            }
             else if (atWord("structure"))
                 fail(cur, "one structure per script");
             else
@@ -410,8 +417,8 @@ private struct Parser
         s.enums[e.name] = e;
     }
 
-    /// struct Name { statements }
-    void structDecl(Script s)
+    /// struct Name { statements }, after `inline` if `inline`.
+    void structDecl(Script s, bool inline)
     {
         ++pos;
         Token nameTok = expect(Tok.ident);
@@ -419,6 +426,7 @@ private struct Parser
 
         StructDef d = new StructDef;
         d.name = nameTok.text;
+        d.inline = inline;
         d.line = nameTok.line;
         d.col = nameTok.col;
         expect(Tok.lbrace);
@@ -462,6 +470,9 @@ private struct Parser
 
         if (atWord("import"))
             fail(cur, "import goes at the top level of a script");
+        if (atWord("struct") || atWord("inline") || atWord("enum"))
+            fail(cur, format("%s declarations go at the top level of a script",
+                atWord("inline") ? "inline struct" : cur.text));
 
         if (takeWord("if"))
         {
@@ -867,10 +878,10 @@ private void resolve(Script s, StructDef[] own)
             collect(s, st, d.declared);
 
     foreach (Stmt st; s.top)
-        check(s, st, s.declared, null, true);
+        check(s, st, s.declared, null, null);
     foreach (StructDef d; own)
         foreach (Stmt st; d.body)
-            check(s, st, d.declared, s.imported ? null : s.declared, false);
+            check(s, st, d.declared, s.imported ? null : s.declared, d);
 }
 
 /// Throw at `line`:`col`.
@@ -920,9 +931,9 @@ private void collect(Script s, Stmt st, ref Stmt[][string] names)
     }
 }
 
-/// Check `st` with fields `own`, and `outer`, the top level, in a struct
-/// body. `top` if `st` is at the top level.
-private void check(Script s, Stmt st, ref Stmt[][string] own, Stmt[][string] outer, bool top)
+/// Check `st` with fields `own`, and `outer`, the top level, in the body of
+/// struct `d`, null at the top level.
+private void check(Script s, Stmt st, ref Stmt[][string] own, Stmt[][string] outer, StructDef d)
 {
     final switch (st.kind)
     {
@@ -939,8 +950,10 @@ private void check(Script s, Stmt st, ref Stmt[][string] own, Stmt[][string] out
         checkExpr(s, st.until, own, outer, st);
         break;
     case StmtKind.name:
-        if (top)
+        if (d is null)
             failAt(st.line, st.col, "name = names a struct instance, use it inside one");
+        if (d.inline)
+            failAt(st.line, st.col, format("name = names a container, inline struct %s has none", d.name));
         checkExpr(s, st.value, own, outer, null);
         break;
     case StmtKind.order:
@@ -948,9 +961,9 @@ private void check(Script s, Stmt st, ref Stmt[][string] own, Stmt[][string] out
         break;
     case StmtKind.if_:
         checkExpr(s, st.value, own, outer, null);
-        check(s, st.then, own, outer, top);
+        check(s, st.then, own, outer, d);
         if (st.else_)
-            check(s, st.else_, own, outer, top);
+            check(s, st.else_, own, outer, d);
         break;
     case StmtKind.switch_:
         checkExpr(s, st.value, own, outer, null);
@@ -963,12 +976,12 @@ private void check(Script s, Stmt st, ref Stmt[][string] own, Stmt[][string] out
                 comparable(st.value, subject, v, staticOf(v, own, outer, null));
             }
             foreach (Stmt inner; c.body)
-                check(s, inner, own, outer, top);
+                check(s, inner, own, outer, d);
         }
         break;
     case StmtKind.block:
         foreach (Stmt inner; st.body)
-            check(s, inner, own, outer, top);
+            check(s, inner, own, outer, d);
         break;
     }
 }
@@ -1230,6 +1243,10 @@ unittest
     assertThrown!ScriptError(dsl_compile(H ~ "u8[find(`x:00 01 02 03 04 05 06 07 08`)] x;"));
     assertThrown!ScriptError(dsl_compile(H ~ "u32 x; x = 2;"));                    // assigning a field
     assertThrown!ScriptError(dsl_compile(H ~ "name = \"a\";"));                    // name at top level
+    assertThrown!ScriptError(dsl_compile(H ~ "inline struct S { u8 a; name = \"x\"; }")); // no container
+    assertThrown!ScriptError(dsl_compile(H ~ "inline u8 a;"));
+    assertThrown!ScriptError(dsl_compile(H ~ "struct S { inline struct T { u8 a; } }"));
+    assert(dsl_compile(H ~ "inline struct S { u8 a; } S s;").structs["S"].inline);
     assertThrown!ScriptError(dsl_compile("structure \"T\" : le; detect `nope`;")); // no prefix
 
     // Bytes compare with strings and patterns, numbers and one char with numbers.

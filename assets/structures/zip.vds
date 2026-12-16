@@ -36,7 +36,7 @@ struct Local {
     @length u16 name_length;
     @length u16 extra_length;
     char[name_length] file_name;
-    name = file_name;
+    name = "local: " ~ file_name;
     Extra[] extra within(extra_length);
     if ((flags & 8) && compressed_size == 0)
         u8[find(`x:50 4b 07 08`)] data;
@@ -65,7 +65,7 @@ struct Central {
     @flags u32 external_attributes;
     @offset u32 local_header;
     char[name_length] file_name;
-    name = file_name;
+    name = "central: " ~ file_name;
     Extra[] extra within(extra_length);
     char[comment_length] comment;
 }
@@ -82,7 +82,7 @@ struct End {
     char[comment_length] comment;
 }
 
-struct Record {
+inline struct Record {
     switch (peek!u32) {
     case 0x04034b50: Local local;
     case 0x02014b50: Central central;
