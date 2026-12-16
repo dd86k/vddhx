@@ -239,6 +239,7 @@ section[data-role="flags"] { --role: var(--k-flags); }
 section[data-role="timestamp"] { --role: var(--k-timestamp); }
 section[data-role="checksum"] { --role: var(--k-checksum); }
 section[data-role="unmapped"] { --role: var(--k-unmapped); }
+section[data-role="scalar"] { --role: var(--k-scalar); }
 
 .label {
     display: flex; align-items: center; gap: .6rem;
@@ -493,6 +494,13 @@ figcaption span { display: inline-block; padding: .15rem .5rem; margin-right: .6
 .rc .c { color: var(--dim); }
 .rc .k { color: var(--k-magic); }
 .rc .v { color: var(--k-length); }
+/* Token colors of ui/highlight.d, through theme.d [textarea]. */
+.vds .k { color: var(--k-flags); }
+.vds .t { color: var(--k-count); }
+.vds .s { color: var(--k-text); }
+.vds .m { color: var(--k-magic); }
+.vds .n { color: var(--k-length); }
+.vds .a { color: var(--k-timestamp); }
 
 .wipe { --x: 50%; position: relative; border-radius: 10px; overflow: hidden; box-shadow: var(--shadow); user-select: none; }
 .wipe img { width: 100%; box-shadow: none; border-radius: 0; }

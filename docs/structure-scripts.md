@@ -5,8 +5,7 @@ spans, the `#` field list, and the tooltips that name each field. vddhx ships
 scripts for common formats, and a script of your own can add a new one or
 replace one.
 
-A script reads like a Cscript      = header { import | detect | enum | struct | statement }
-library     = { import | enum | struct }declaration, from the top down. Each line
+A script reads like a C declaration, from the top down. Each line
 reads a field from the file and names it. Byte literals are ddhx patterns,
 written the same way as in the find box.
 

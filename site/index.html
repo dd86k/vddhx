@@ -26,6 +26,7 @@
   <nav aria-label="Sections">
     <a href="#tour">Tour</a>
     <a href="#structure">Structure</a>
+    <a href="#scripts">Scripts</a>
     <a href="#syntax">Syntax</a>
     <a href="#workspace">Workspace</a>
     <a href="#get">Download</a>
@@ -40,7 +41,7 @@
   <div class="hero-body">
     <h1 class="wordmark" aria-label="vddhx"><span class="wm-grid" aria-hidden="true"></span><span class="wm-static" aria-hidden="true">vddhx</span></h1>
     <p class="tagline">A hex editor that <em>works</em> for you.</p>
-    <p class="lede">Structure overlays, ddhx's find syntax, splits, compare, hashes, and a minimap of the whole file. Native and GPU-drawn.</p>
+    <p class="lede">Scriptable structure overlays, ddhx's find syntax, splits, compare, hashes, and a minimap of the whole file. Native and GPU-drawn.</p>
     <div class="cta">
       <a class="btn primary" id="dl-main" href="https://github.com/dd86k/vddhx/releases/latest"><span class="btn-l">Download</span><span class="btn-d" id="dl-main-d">latest release</span></a>
       <a class="btn" href="#tour"><span class="btn-l">Take the tour</span></a>
@@ -100,7 +101,7 @@
     <header class="sec-head wide">
       <p class="label"><span class="chip"></span>structure</p>
       <h2>It understands structures.</h2>
-      <p>Fields colored by role, named in a tooltip and in the breadcrumbs: <code>PNG / IHDR / width</code>. Every byte is covered, broken files included.</p>
+      <p>Fields colored by role, named in a tooltip and in the breadcrumbs: <code>PNG / IHDR / width</code>. Click a crumb to list and jump to nearby fields. Every byte is covered, broken files included.</p>
     </header>
     <div class="magic" role="table" aria-label="Formats vddhx reads, and the bytes that announce them">
       <div class="mrow mhead" role="row"><span role="columnheader">format</span><span role="columnheader">opening bytes</span><span role="columnheader">text</span></div>
@@ -114,6 +115,40 @@
     <div class="shots two">
       <figure><img src="img/structure-tip.webp" alt="A PNG in vddhx, with a tooltip naming the field under the pointer: IHDR / width" width="800" height="600" loading="lazy"><figcaption><span>IHDR / width</span></figcaption></figure>
       <figure><img src="img/omni-struct.webp" alt="The omnibar in field mode, listing the fields of a PNG with their offsets and sizes" width="800" height="600" loading="lazy"><figcaption><span>#</span> every field</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section id="scripts" data-role="scalar" data-title="Structure scripts">
+  <div class="stack">
+    <div class="split">
+      <header class="sec-head">
+        <p class="label"><span class="chip"></span>scripts</p>
+        <h2>Teach it a format.</h2>
+        <p>Every structure is a script. C-like, one field per line, byte literals in the find syntax.</p>
+        <p><strong>Tools &gt; Edit Structure Script</strong> opens it beside the file. Every edit that compiles redraws the overlay. Errors are underlined where they happen.</p>
+        <p>Scripts in your config folder are tried first, so yours can replace a shipped one. Libraries share structs with <code>import</code>.</p>
+        <p class="aside">PNG, JPEG, GIF, RIFF, BMP and ZIP ship as scripts. <a href="https://github.com/dd86k/vddhx/blob/master/docs/structure-scripts.md">The language</a>.</p>
+      </header>
+      <pre class="rc vds" aria-label="A structure script for PNG"><code><span class="c">// png.vds</span>
+<span class="k">structure</span> <span class="s">"PNG"</span> : <span class="n">be</span>;
+<span class="k">detect</span> <span class="s">`x:89 utf8:PNG x:0d 0a 1a 0a`</span>;
+
+<span class="k">struct</span> <span class="t">Chunk</span> {
+    <span class="a">@length</span> <span class="t">u32</span> length;
+    <span class="a">@magic</span> <span class="t">char</span>[<span class="m">4</span>] type;
+    <span class="k">name</span> = type;
+    <span class="t">u8</span>[length] data;
+    <span class="a">@checksum</span> <span class="t">u32</span> crc;
+}
+
+<span class="a">@magic</span> <span class="t">u8</span>[<span class="m">8</span>] signature;
+<span class="t">Chunk</span>[] chunks <span class="k">until</span> (<span class="n">last</span>.type == <span class="s">"IEND"</span>);
+<span class="t">u8</span>[<span class="n">$</span>] trailing_data;</code></pre>
+    </div>
+    <div class="shots two">
+      <figure><img src="img/script.webp" alt="A PNG on the left, its structure script in a tab on the right, colored like the overlay" width="800" height="600" loading="lazy"><figcaption><span>Script: vddhx-256.png</span></figcaption></figure>
+      <figure><img src="img/script-error.webp" alt="The script tab with an unknown name underlined, the error under the editor" width="800" height="600" loading="lazy"><figcaption><span>25:13 unknown name 'nope'</span></figcaption></figure>
     </div>
   </div>
 </section>
@@ -225,6 +260,7 @@
         <h3>Tools</h3>
         <ul class="sheet">
           <li><span>CRC, MD5, RIPEMD-160, SHA-1, SHA-2</span></li>
+          <li><span>Edit the structure script beside the file</span></li>
         </ul>
       </div>
       <div class="sheet-group">

@@ -24,9 +24,11 @@ when hosting elsewhere.
   `magick IN.png -strip -define webp:lossless=true OUT.webp`.
   The `tour-*` files are `omni-command`, `omni-find-words`, `omni-find-picked`,
   `omni-goto-percent`, `omni-inspect-write`, `mark-named`, `charset-ebcdic`,
-  `prompt-columns-browse`, `tab-split-hover` and `hashes`.
+  `prompt-columns-browse`, `tab-split-hover` and `hashes`. `script` and
+  `script-error` keep their names.
   `site-*` come from `./vddhx --shots DIR --site`.
-- Colors in `style.css` are `source/theme.d`'s.
+- Colors in `style.css` are `source/theme.d`'s. Script token colors follow
+  `source/ui/highlight.d` through the `[textarea]` section.
 
 ## Files
 
