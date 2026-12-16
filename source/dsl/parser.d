@@ -852,10 +852,14 @@ private struct Parser
         case "find":
             Expr e = node(ExprKind.find, t);
             expect(Tok.lparen);
-            Token p = expect(Tok.pattern);
-            e.pat = pattern(p);
-            if (e.pat.length > STRUCTURE_LOOKAHEAD)
-                fail(p, format("find patterns are at most %s bytes", STRUCTURE_LOOKAHEAD));
+            do
+            {
+                Token p = expect(Tok.pattern);
+                e.pats ~= pattern(p);
+                if (e.pats[$ - 1].length > STRUCTURE_LOOKAHEAD)
+                    fail(p, format("find patterns are at most %s bytes", STRUCTURE_LOOKAHEAD));
+            }
+            while (take(Tok.comma));
             expect(Tok.rparen);
             return e;
         default:
@@ -1142,6 +1146,8 @@ private Static staticOf(Expr e, ref Stmt[][string] own, Stmt[][string] outer, St
         }
         if (e.text == "length" && (a.form == Form.array || a.form == Form.text))
             return Static(Form.number);
+        if (e.text == "sum" && ((a.form == Form.array && a.def is null) || a.form == Form.text))
+            return Static(Form.number);
         if (e.text == "last" && a.form == Form.array)
             return a.def !is null ? Static(Form.record, a.def) : Static(Form.number);
         return Static.init;
@@ -1240,6 +1246,9 @@ unittest
     assertThrown!ScriptError(dsl_compile(H ~ "u32 x until (last.x);"));           // until on scalar
     assertThrown!ScriptError(dsl_compile(H ~ "u32 x == last;"));                   // last outside until
     assertThrown!ScriptError(dsl_compile(H ~ "u8[find(`x:00 *`)] x;"));            // '*'
+    assertThrown!ScriptError(dsl_compile(H ~ "u8[find(`x:00`, `x:00 *`)] x;"));    // '*' in any
+    assertThrown!ScriptError(dsl_compile(H ~ "u8[find(`x:00`,)] x;"));
+    dsl_compile(H ~ "u8[find(`x:00`, `x:ff x8:01..cf`)] x;");
     assertThrown!ScriptError(dsl_compile(H ~ "u8[find(`x:00 01 02 03 04 05 06 07 08`)] x;"));
     assertThrown!ScriptError(dsl_compile(H ~ "u32 x; x = 2;"));                    // assigning a field
     assertThrown!ScriptError(dsl_compile(H ~ "name = \"a\";"));                    // name at top level

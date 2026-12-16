@@ -1,0 +1,127 @@
+// GIF: header, screen descriptor, global color table, then extensions and
+// images up to the trailer. Sub-blocks show their size byte.
+structure "GIF" : le;
+detect `utf8:GIF87a` | `utf8:GIF89a`;
+
+enum Label : u8 {
+    plain_text = 0x01,
+    graphic_control = 0xf9,
+    comment = 0xfe,
+    application = 0xff,
+}
+
+struct Screen {
+    u16 width;
+    u16 height;
+    @flags u8 flags;
+    u8 background_color;
+    u8 aspect_ratio;
+}
+
+// Sub-blocks up to the empty one.
+inline struct Data {
+    if (peek!u8 != 0)
+        SubBlock[] blocks until (peek!u8 == 0);
+    @length u8 terminator;
+}
+
+inline struct SubBlock {
+    @length u8 size;
+    u8[size] data;
+}
+
+inline struct Text {
+    if (peek!u8 != 0)
+        TextBlock[] blocks until (peek!u8 == 0);
+    @length u8 terminator;
+}
+
+inline struct TextBlock {
+    @length u8 size;
+    char[size] text;
+}
+
+inline struct GraphicControl {
+    @length u8 block_size;
+    @flags u8 flags;
+    u16 delay;
+    u8 transparent_color;
+}
+
+inline struct Application {
+    @length u8 block_size;
+    char[8] identifier;
+    char[3] auth_code;
+}
+
+inline struct PlainText {
+    @length u8 block_size;
+    u16 left;
+    u16 top;
+    u16 width;
+    u16 height;
+    u8 cell_width;
+    u8 cell_height;
+    u8 foreground_color;
+    u8 background_color;
+}
+
+struct Extension {
+    @magic u8[1] introducer;
+    @magic Label label;
+    switch (label) {
+    case Label.graphic_control:
+        name = "graphic control";
+        if (peek!u8 == 4)
+            GraphicControl fixed;
+        Data data;
+    case Label.application:
+        name = "application";
+        if (peek!u8 == 11)
+            Application fixed;
+        Data data;
+    case Label.plain_text:
+        name = "plain text";
+        if (peek!u8 == 12)
+            PlainText fixed;
+        Text text;
+    case Label.comment:
+        name = "comment";
+        Text text;
+    default:
+        name = "extension";
+        Data data;
+    }
+}
+
+struct Image {
+    @magic u8[1] separator;
+    u16 left;
+    u16 top;
+    u16 width;
+    u16 height;
+    @flags u8 flags;
+    if (flags & 0x80)
+        u8[3 << ((flags & 7) + 1)] local_color_table;
+    u8 LZW_code_size;
+    Data data;
+}
+
+inline struct Block {
+    switch (peek!u8) {
+    case 0x21: Extension extension;
+    case 0x2c: Image image;
+    default:   u8[$] unknown_data;
+    }
+}
+
+@magic char[3] signature;
+char[3] version;
+Screen screen_descriptor;
+if (screen_descriptor.flags & 0x80)
+    u8[3 << ((screen_descriptor.flags & 7) + 1)] global_color_table;
+if (peek!u8 != 0x3b)
+    Block[] blocks until (peek!u8 == 0x3b);
+if (peek!u8 == 0x3b)
+    @magic u8[1] trailer;
+u8[$] trailing_data;

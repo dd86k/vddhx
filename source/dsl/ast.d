@@ -35,7 +35,7 @@ enum ExprKind : ubyte
     dollar,    // bytes left in the enclosing scope
     last,      // newest element, in until
     peek,      // peek!T
-    find,      // find(pattern)
+    find,      // find(pattern, ...)
 }
 
 /// ddhx pattern literal, encoded once per byte order.
@@ -64,6 +64,8 @@ final class Expr
     string text;
     /// Pattern literal.
     ScriptPattern pat;
+    /// Patterns find looks for, nearest match wins.
+    ScriptPattern[] pats;
     /// Operator.
     Op op;
     /// Operands (cond: a ? b : c, member: a.text).

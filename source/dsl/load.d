@@ -22,6 +22,8 @@ enum string DSL_EXT = ".vds";
 /// Example scripts shipped with vddhx, by file name.
 immutable string[2][] DSL_EXAMPLES = [
     [ "bmp.vds",  import("bmp.vds") ],
+    [ "gif.vds",  import("gif.vds") ],
+    [ "jpeg.vds", import("jpeg.vds") ],
     [ "png.vds",  import("png.vds") ],
     [ "riff.vds", import("riff.vds") ],
     [ "zip.vds",  import("zip.vds") ],

@@ -13,7 +13,7 @@
 /// Authors: dd86k <dd@dax.moe>
 module dsl.run;
 
-import std.algorithm.comparison : min;
+import std.algorithm.comparison : max, min;
 import std.format : format;
 import std.system : Endian;
 
@@ -51,6 +51,8 @@ final class ArrayValue
     long length;
     /// Newest element.
     Value last;
+    /// Sum of the integer elements.
+    long sum;
 }
 
 /// Script value.
@@ -441,12 +443,14 @@ final class ScriptStructure : IStructure
         Env env = topEnv(end);
         long was = b.at;
         long i = frames[fi].i++;
+        long sum = i > 0 ? globals[st.name].arr.sum : 0;
         Value last = runElement(st, i, env);
         Value v;
         v.kind = Kind.array;
         v.arr = new ArrayValue;
         v.arr.length = i + 1;
         v.arr.last = last;
+        v.arr.sum = sum + (last.kind == Kind.integer ? last.i : 0);
         globals[st.name] = v;
 
         if (b.at == was)
@@ -662,9 +666,11 @@ final class ScriptStructure : IStructure
             {
                 long was = b.at;
                 Value last = runElement(st, i, inner);
+                long sum = v.arr.sum;
                 v.arr = new ArrayValue;
                 v.arr.length = i + 1;
                 v.arr.last = last;
+                v.arr.sum = sum + (last.kind == Kind.integer ? last.i : 0);
                 (*env.vars)[st.name] = v;
                 if (b.at == was)
                     break;
@@ -835,6 +841,29 @@ final class ScriptStructure : IStructure
         return cast(string) got;
     }
 
+    /// Sum of the bytes of `v` (bytes or blob), read in steps.
+    long byteSum(Value v)
+    {
+        long sum;
+        if (v.kind == Kind.bytes)
+        {
+            foreach (char c; v.s)
+                sum += cast(ubyte) c;
+            return sum;
+        }
+        ubyte[] buf = new ubyte[16 * 1024];
+        for (long at = v.i, end = v.i + v.len; at < end;)
+        {
+            ubyte[] got = b.read(at, buf[0 .. cast(size_t) min(cast(long) buf.length, end - at)]);
+            if (got.length == 0)
+                break;
+            foreach (ubyte c; got)
+                sum += c;
+            at += cast(long) got.length;
+        }
+        return sum;
+    }
+
     /// Integer of `v`. Throws Halt for other kinds.
     long integer(Value v, Expr at)
     {
@@ -959,31 +988,36 @@ final class ScriptStructure : IStructure
         throw new Halt(format("%s isn't read yet here", name), true, at.line, at.col);
     }
 
-    /// Distance from the cursor to the next match of `p` in the region, or to
-    /// the region's end.
-    long find(ScriptPattern p, ref Env env)
+    /// Distance from the cursor to the nearest match of any of `pats` in the
+    /// region, or to the region's end.
+    long find(ScriptPattern[] pats, ref Env env)
     {
-        Pattern pat = current() == StructureOrder.big ? p.big : p.little;
+        bool big = current() == StructureOrder.big;
+        size_t longest;
+        foreach (ScriptPattern p; pats)
+            longest = max(longest, p.length);
         long from = b.at;
         long end = lim(env.limit);
         ubyte[] buf = new ubyte[16 * 1024];
         long pos = from;
-        while (pos + cast(long) p.length <= end)
+        while (pos < end)
         {
             size_t want = cast(size_t) min(cast(long) buf.length, end - pos);
             ubyte[] got = b.scanRead(pos, buf[0 .. want]);
-            if (got.length < p.length)
+            bool last = got.length < want || pos + cast(long) got.length >= end;
+            // Starts past this go to the next read, where every pattern fits.
+            size_t stop = last ? got.length : got.length - longest + 1;
+            foreach (size_t h; 0 .. stop)
+                foreach (ScriptPattern p; pats)
+                    if (h + p.length <= got.length && matchPattern(got, big ? p.big : p.little, h, 0) >= 0)
+                    {
+                        long hit = pos + cast(long) h;
+                        b.examined(hit + cast(long) p.length);
+                        return hit - from;
+                    }
+            if (last)
                 break;
-            foreach (size_t h; 0 .. got.length - p.length + 1)
-                if (matchPattern(got, pat, h, 0) >= 0)
-                {
-                    long hit = pos + cast(long) h;
-                    b.examined(hit + cast(long) p.length);
-                    return hit - from;
-                }
-            if (got.length < want)
-                break;
-            pos += cast(long)(got.length - p.length + 1);
+            pos += cast(long) stop;
         }
         b.examined(end);
         return end - from;
@@ -1041,6 +1075,13 @@ final class ScriptStructure : IStructure
                     throw new Halt("empty array has no last", true, e.line, e.col);
                 return a.arr.last;
             }
+            if (e.text == "sum")
+            {
+                if (a.kind == Kind.array && (a.arr.length == 0 || a.arr.last.kind == Kind.integer))
+                    return vint(a.arr.sum);
+                if (a.kind == Kind.bytes || a.kind == Kind.blob)
+                    return vint(byteSum(a));
+            }
             throw new Halt(format("no member '%s' here", e.text), true, e.line, e.col);
         case ExprKind.unary:
             Value a = eval(e.a, env);
@@ -1078,7 +1119,7 @@ final class ScriptStructure : IStructure
         case ExprKind.peek:
             return read(e.type.scalar, b.at, current());
         case ExprKind.find:
-            return vint(find(e.pat, env));
+            return vint(find(e.pats, env));
         }
     }
 

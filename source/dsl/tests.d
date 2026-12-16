@@ -117,6 +117,48 @@ private ubyte[] zipFile()
     return doc;
 }
 
+/// GIF89a: 2-entry global table, graphic control, comment, application,
+/// one image with a sub-block, trailer, trailing byte.
+private ubyte[] gifFile()
+{
+    ubyte[] doc = cast(ubyte[]) "GIF89a".dup;
+    doc ~= [ 1, 0, 1, 0, 0x80, 0, 0 ];
+    doc ~= [ 0, 0, 0, 255, 255, 255 ];
+    doc ~= [ 0x21, 0xf9, 4, 0, 10, 0, 0, 0 ];
+    doc ~= [ 0x21, 0xfe, 2, 'h', 'i', 0 ];
+    doc ~= cast(ubyte[]) [ 0x21, 0xff, 11 ] ~ cast(ubyte[]) "NETSCAPE2.0" ~ cast(ubyte[]) [ 3, 1, 0, 0, 0 ];
+    doc ~= [ 0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0 ];
+    doc ~= [ 2, 2, 0x4c, 0x01, 0 ];
+    doc ~= [ 0x3b, 0x99 ];
+    return doc;
+}
+
+/// JPEG segment `m` holding `data`.
+private ubyte[] jpegSegment(ubyte m, const(ubyte)[] data)
+{
+    size_t n = data.length + 2;
+    return cast(ubyte[]) [ 0xff, m, cast(ubyte)(n >> 8), cast(ubyte) n ] ~ data;
+}
+
+/// SOI, APP0 JFIF, DQT, DHT with two tables, DRI, COM, SOF0, SOS, scan data
+/// with a stuffed zero and RST0, fill, EOI, a trailing byte.
+private ubyte[] jpegFile()
+{
+    ubyte[] doc = [ 0xff, 0xd8 ];
+    doc ~= jpegSegment(0xe0, cast(ubyte[]) "JFIF\0".dup ~ cast(ubyte[]) [ 1, 2, 0, 0, 1, 0, 1, 0, 0 ]);
+    ubyte[] table = new ubyte[65];
+    doc ~= jpegSegment(0xdb, table);
+    ubyte[] dht = [ 0x00, 1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 8, 9 ];
+    doc ~= jpegSegment(0xc4, dht ~ cast(ubyte[]) [ 0x10, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5 ]);
+    doc ~= jpegSegment(0xdd, [ 0, 4 ]);
+    doc ~= jpegSegment(0xfe, cast(ubyte[]) "hi".dup);
+    doc ~= jpegSegment(0xc0, [ 8, 0, 1, 0, 1, 1, 1, 0x11, 0 ]);
+    doc ~= jpegSegment(0xda, [ 1, 1, 0, 0, 63, 0 ]);
+    doc ~= [ 0x12, 0xff, 0x00, 0xff, 0xd0, 0x34 ];
+    doc ~= [ 0xff, 0xff, 0xff, 0xd9, 0x42 ];
+    return doc;
+}
+
 // The PNG script registers the same spans as the built-in parser.
 unittest
 {
@@ -144,6 +186,9 @@ unittest
     assert(dsl_matches(example!"bmp.vds", bmpFile()));
     assert(dsl_matches(example!"zip.vds", zipFile()));
     assert(dsl_matches(example!"zip.vds", bmpFile()) == false);
+    assert(dsl_matches(example!"gif.vds", gifFile()));
+    assert(dsl_matches(example!"jpeg.vds", jpegFile()));
+    assert(dsl_matches(example!"jpeg.vds", gifFile()) == false);
 }
 
 // RIFF: nesting, names joined with ~, padding.
@@ -221,6 +266,48 @@ unittest
     assert(structure_level(c, doc.length - 1, 0, s) && s.name == "end");
 }
 
+// GIF: enum label, sub-block chains, color tables from flags.
+unittest
+{
+    ubyte[] doc = gifFile();
+    StructureCache c = run(example!"gif.vds", doc);
+    assert(structure_test_tiles(c, doc));
+
+    StructureSpan s;
+    assert(structure_level(c, 6, 0, s) && s.name == "screen descriptor" && s.length == 7);
+    assert(structure_at(c, 13, s) && s.name == "global color table" && s.length == 6);
+    assert(structure_level(c, 19, 0, s) && s.name == "graphic control" && s.length == 8);
+    assert(structure_at(c, 20, s) && s.name == "label" && s.value == "graphic_control");
+    assert(structure_at(c, 30, s) && s.name == "text" && s.role == StructureRole.text);
+    assert(structure_level(c, 33, 0, s) && s.name == "application" && s.length == 19);
+    assert(structure_at(c, 51, s) && s.name == "terminator");
+    assert(structure_level(c, 52, 0, s) && s.name == "image" && s.length == 15);
+    assert(structure_at(c, 67, s) && s.name == "trailer" && s.depth == 0);
+    assert(structure_at(c, 68, s) && s.name == "trailing data");
+}
+
+// JPEG: find() over several patterns, .sum, fill runs, enum marker names.
+unittest
+{
+    ubyte[] doc = jpegFile();
+    StructureCache c = run(example!"jpeg.vds", doc);
+    assert(structure_test_tiles(c, doc));
+
+    StructureSpan s;
+    assert(structure_level(c, 2, 0, s) && s.name == "APP0" && s.length == 18);
+    assert(structure_at(c, 2, s) && s.name == "marker" && s.value == "APP0");
+    assert(structure_at(c, 6, s) && s.name == "identifier" && s.length == 5);
+    assert(structure_level(c, 93, 1, s) && s.name == "table" && s.length == 20);
+    assert(structure_at(c, 110, s) && s.name == "symbols" && s.length == 3);
+    assert(structure_level(c, 113, 1, s) && s.name == "table" && s.length == 18);
+    assert(structure_level(c, 143, 0, s) && s.name == "SOF0");
+    // Stuffed zero and RST0 stay in the scan data, the fill keeps the last FF.
+    assert(structure_at(c, 166, s) && s.name == "scan data" && s.length == 6);
+    assert(structure_at(c, 172, s) && s.name == "fill" && s.length == 2);
+    assert(structure_at(c, 174, s) && s.name == "EOI");
+    assert(structure_at(c, 176, s) && s.name == "trailing data");
+}
+
 // Cut at the document end: what's there is shown, nothing past it.
 unittest
 {
@@ -243,7 +330,11 @@ unittest
     structure_test_fuzz(() => new ScriptStructure(png), pngFile(), 3000);
     structure_test_fuzz(() => new ScriptStructure(riff), wavFile(), 3000);
     structure_test_fuzz(() => new ScriptStructure(bmp), bmpFile(), 3000);
+    Script gif = example!"gif.vds";
+    Script jpeg = example!"jpeg.vds";
     structure_test_fuzz(() => new ScriptStructure(zip), zipFile(), 3000);
+    structure_test_fuzz(() => new ScriptStructure(gif), gifFile(), 3000);
+    structure_test_fuzz(() => new ScriptStructure(jpeg), jpegFile(), 3000);
 }
 
 // Top-level arrays of scalars, within() on arrays, order switches, script faults.
@@ -399,4 +490,38 @@ unittest
     assert(structure_at(c, 12, sp) && sp.name == "rest" && sp.depth == 0);
 
     structure_test_fuzz(() => new ScriptStructure(s), doc, 3000);
+}
+
+// find() takes the nearest of several patterns, even when a longer one
+// crosses a read step and a shorter one matches inside it.
+unittest
+{
+    Script s = dsl_compile("structure \"T\" : le; detect `x:00`;\n" ~
+        "u8[find(`x:aa bb cc dd`, `x:cc`)] head; u8[$] rest;");
+    ubyte[] doc = new ubyte[20_000];
+    doc[16_381 .. 16_385] = [ 0xaa, 0xbb, 0xcc, 0xdd ];
+    StructureCache c = run(s, doc);
+    StructureSpan sp;
+    assert(structure_at(c, 0, sp) && sp.name == "head" && sp.length == 16_381);
+
+    doc[16_381] = 0;
+    c = run(s, doc);
+    assert(structure_at(c, 0, sp) && sp.name == "head" && sp.length == 16_383);
+}
+
+// .sum adds the bytes of a u8 array or the elements of a number array.
+unittest
+{
+    Script s = dsl_compile("structure \"T\" : le; detect `x:01`;\n" ~
+        "struct S { u16[2] w; u8[w.sum] e; }\n" ~
+        "u8[3] counts; u8[counts.sum] body; u16[2] words; u8[words.sum] tail; S s; u8[$] rest;");
+    ubyte[] doc = [ 1, 2, 0, 7, 7, 7, 1, 0, 1, 0, 8, 8, 2, 0, 0, 0, 9, 9, 5 ];
+    StructureCache c = run(s, doc);
+    assert(structure_test_tiles(c, doc));
+    StructureSpan sp;
+    assert(structure_at(c, 3, sp) && sp.name == "body" && sp.length == 3);
+    assert(structure_at(c, 10, sp) && sp.name == "tail" && sp.length == 2);
+    assert(structure_at(c, 16, sp) && sp.name == "e" && sp.length == 2);
+    assert(structure_at(c, 18, sp) && sp.name == "rest");
+    structure_test_fuzz(() => new ScriptStructure(s), doc, 2000);
 }

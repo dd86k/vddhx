@@ -1,0 +1,143 @@
+// JPEG: marker segments, and the entropy-coded data after each SOS up to the
+// next marker. Stuffed zeros and restart markers stay inside it.
+structure "JPEG" : be;
+detect `x:ff d8 ff`;
+
+enum Marker : u16 {
+    TEM = 0xff01,
+    SOF0 = 0xffc0, SOF1, SOF2, SOF3, DHT, SOF5, SOF6, SOF7,
+    JPG, SOF9, SOF10, SOF11, DAC, SOF13, SOF14, SOF15,
+    RST0, RST1, RST2, RST3, RST4, RST5, RST6, RST7,
+    SOI, EOI, SOS, DQT, DNL, DRI, DHP, EXP,
+    APP0, APP1, APP2, APP3, APP4, APP5, APP6, APP7,
+    APP8, APP9, APP10, APP11, APP12, APP13, APP14, APP15,
+    JPG0, JPG1, JPG2, JPG3, JPG4, JPG5, JPG6, JPG7,
+    JPG8, JPG9, JPG10, JPG11, JPG12, JPG13, COM,
+}
+
+struct FrameComponent {
+    u8 id;
+    @flags u8 sampling;
+    u8 quantization_table;
+}
+
+inline struct Frame {
+    u8 precision;
+    u16 height;
+    u16 width;
+    @count u8 components;
+    FrameComponent[components] component;
+    if ($)
+        u8[$] data;
+}
+
+struct ScanComponent {
+    u8 id;
+    @flags u8 tables;
+}
+
+inline struct ScanHeader {
+    @count u8 components;
+    ScanComponent[components] component;
+    u8 spectral_start;
+    u8 spectral_end;
+    @flags u8 approximation;
+    if ($)
+        u8[$] data;
+}
+
+struct QuantizationTable {
+    @flags u8 precision_and_id;
+    u8[precision_and_id >> 4 ? 128 : 64] values;
+}
+
+struct HuffmanTable {
+    @flags u8 class_and_id;
+    @count u8[16] code_counts;
+    if (code_counts.sum)
+        u8[code_counts.sum] symbols;
+}
+
+// APPn: a zero-terminated identifier if there is one. JFIF follows its own.
+inline struct App {
+    if (peek!u8 >= 0x20 && peek!u8 < 0x7f && find(`x:00`) < 32) {
+        char[find(`x:00`) + 1] identifier;
+        if (identifier == "JFIF\0" && $ >= 9) {
+            u16 version;
+            @flags u8 units;
+            u16 x_density;
+            u16 y_density;
+            u8 thumbnail_width;
+            u8 thumbnail_height;
+            if ($)
+                u8[$] thumbnail;
+        }
+    }
+    if ($)
+        u8[$] data;
+}
+
+struct Segment {
+    @magic Marker marker;
+    @length u16 length;
+    switch (marker) {
+    case Marker.DHT: name = "DHT";
+    case Marker.JPG: name = "JPG";
+    case Marker.DAC: name = "DAC";
+    case Marker.SOS: name = "SOS";
+    case Marker.DQT: name = "DQT";
+    case Marker.DNL: name = "DNL";
+    case Marker.DRI: name = "DRI";
+    case Marker.DHP: name = "DHP";
+    case Marker.EXP: name = "EXP";
+    case Marker.COM: name = "COM";
+    default:
+        name = marker >= Marker.APP0 && marker <= Marker.APP15 ? "APP" ~ (marker - Marker.APP0)
+            : marker >= Marker.JPG0 && marker <= Marker.JPG13 ? "JPG" ~ (marker - Marker.JPG0)
+            : marker >= Marker.SOF0 && marker <= Marker.SOF15 ? "SOF" ~ (marker - Marker.SOF0)
+            : "marker";
+    }
+    if (length > 2) switch (marker) {
+    case Marker.SOF0, Marker.SOF1, Marker.SOF2, Marker.SOF3, Marker.SOF5,
+        Marker.SOF6, Marker.SOF7, Marker.SOF9, Marker.SOF10, Marker.SOF11,
+        Marker.SOF13, Marker.SOF14, Marker.SOF15:
+        Frame frame within(length - 2);
+    case Marker.SOS:
+        ScanHeader scan within(length - 2);
+    case Marker.DQT:
+        QuantizationTable[] table within(length - 2);
+    case Marker.DHT:
+        HuffmanTable[] table within(length - 2);
+    case Marker.DRI:
+        u16 restart_interval;
+    case Marker.COM:
+        char[length - 2] comment;
+    default:
+        if (marker >= Marker.APP0 && marker <= Marker.APP15)
+            App app within(length - 2);
+        else
+            u8[length - 2] data;
+    }
+}
+
+// Scan data, a fill run, or a segment.
+inline struct Part {
+    if (peek!u8 != 0xff || peek!u16 == 0xff00 ||
+        (peek!u16 >= Marker.RST0 && peek!u16 <= Marker.RST7))
+        u8[find(`x:ff x8:01..cf`, `x:ff x8:d8..ff`)] scan_data;
+    else if (peek!u16 == 0xffff)
+        @reserved u8[find(`x:ff x8:00..fe`)] fill;
+    else if (peek!u16 == Marker.SOI)
+        @magic u8[2] SOI;
+    else if (peek!u16 == Marker.TEM)
+        @magic u8[2] TEM;
+    else
+        Segment segment;
+}
+
+@magic u8[2] SOI == `x:ff d8`;
+if (peek!u16 != Marker.EOI)
+    Part[] parts until (peek!u16 == Marker.EOI);
+if (peek!u16 == Marker.EOI)
+    @magic u8[2] EOI;
+u8[$] trailing_data;

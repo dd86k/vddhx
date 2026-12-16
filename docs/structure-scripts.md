@@ -74,8 +74,8 @@ cp assets/structures/*.vds ~/.config/vddhx/structures/
   caret on them. The editor underlines compile errors in red and errors while
   running in yellow, with the message on hover.
 
-The examples in `assets/structures` cover PNG, RIFF (WAV, AVI, WebP), BMP and
-ZIP. The PNG script registers the same fields as the built-in PNG format.
+The examples in `assets/structures` cover PNG, JPEG, GIF, RIFF (WAV, AVI,
+WebP), BMP and ZIP. The PNG script registers the same fields as the built-in PNG format.
 
 ## Walkthrough
 
@@ -276,7 +276,8 @@ Record[] records;
 - `n` is any expression, so it can use earlier fields: `u8[length] data;`
   or `u8[file.pixels - here] palette;`.
 - `last` is allowed only in an `until` condition. After the array, `x.last`
-  is its newest element and `x.length` is its element count.
+  is its newest element, `x.length` is its element count, and `x.sum` adds
+  the elements of a number array.
 - An element that reads no bytes ends the array. Without this rule, a struct
   whose fields are all inside a false `if` would repeat forever.
 - Elements of a struct array are each a container named after the array field,
@@ -478,7 +479,7 @@ and fields are the variables.
 | pattern | pattern literals |
 | order | `le`, `be` |
 | struct | struct fields, with `.field` |
-| array | struct and number arrays, with `.length` and `.last` |
+| array | struct and number arrays, with `.length`, `.last` and `.sum` |
 
 Truth: zero and empty bytes are false. Everything else is true, including
 `true` (1) and `false` (0).
@@ -501,7 +502,7 @@ From lowest to highest precedence:
 | `+` `-` `~` | `~` joins text: bytes as is, numbers in decimal |
 | `*` `/` `%` | division by zero is an error while running |
 | `!` `-` `~` (prefix) | not, negate, complement |
-| `.member` | struct field, `.length`, `.last`, `Enum.member` |
+| `.member` | struct field, `.length`, `.last`, `.sum`, `Enum.member` |
 
 Integer math wraps around at 64 bits. If either side is a float, the math is
 done in floating point, and `%`, bitwise operators and shifts are errors on
@@ -517,15 +518,18 @@ As in C, `&` binds looser than `==`, so write `(flags & 8) == 8`, not
 | `here` | current offset in the file |
 | `$` | bytes left in the enclosing `within` region, or in the file |
 | `peek!T` | a number of type `T` read at the cursor without moving it, in the order in force. 0 past the end of the file |
-| `find(PATTERN)` | distance to the next match of the pattern, or to the region's end if there is none. The pattern is at most 8 bytes |
+| `find(PATTERN, ...)` | distance to the nearest match of any of the patterns, or to the region's end if there is none. Each pattern is at most 8 bytes |
 | `last` | newest element, only in `until (...)` |
 | `x.length` | element count of an array, or byte count of a `char`/`u8` field |
 | `x.last` | newest element of an array |
+| `x.sum` | sum of the bytes of a `char`/`u8` field, or of the elements of a number array |
 
 ```d
 InfoHeader info within(peek!u32);        // the header gives its own size
 u8[find(`x:50 4b 07 08`)] data;          // up to the next descriptor
 char[find(`x:00`)] text;                 // C string
+u8[find(`x:ff x8:01..cf`, `x:ff x8:d8..ff`)] scan;  // JPEG scan data
+u8[code_counts.sum] symbols;             // JPEG Huffman table
 ```
 
 ## Errors and coverage
@@ -700,5 +704,5 @@ unary       = ( "!" | "-" | "~" ) unary | postfix
 postfix     = primary { "." IDENT }
 primary     = INTEGER | FLOAT | STRING | CHAR | PATTERN | "$" | "(" expr ")"
             | "true" | "false" | "le" | "be" | "here" | "last"
-            | "peek" "!" IDENT | "find" "(" PATTERN ")" | IDENT
+            | "peek" "!" IDENT | "find" "(" PATTERN { "," PATTERN } ")" | IDENT
 ```
