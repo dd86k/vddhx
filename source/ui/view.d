@@ -47,7 +47,7 @@ struct Document
     /// since writes go straight to the device.
     bool restricted;
 
-    /// Bookmarks, sorted. Shifted by panel edits (bookmark_shift).
+    /// Bookmarks, sorted. Shifted by panel edits (ui_doc_shift).
     /// NOTE: Undo/redo doesn't shift them (the editor reports no move distance),
     /// so marks can drift after undoing an insert.
     Bookmark[] marks;

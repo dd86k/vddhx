@@ -85,6 +85,7 @@ final class HexGrid : Node
     private ShapedRun labelRun;      // text lane header
     private string labelFor;         // its text
     private ShapedRun offsetRun;     // "offset" header
+    private ShapedRun gapRun;        // gap cell, hex lane
 
     // From sync(), node coordinates. The header row is on top, the body under
     // it, the strip right of the body.
@@ -176,6 +177,7 @@ final class HexGrid : Node
         foreach (size_t i; 0 .. 16)
             digitRuns[i] = shape(HEX_PAIRS[i][1 .. 2]);
         offsetRun = shape("offset");
+        gapRun = shape("??");
         textFor[] = null;
         labelFor = null;
         metricsFor = tree.styleVersion;
@@ -204,7 +206,7 @@ final class HexGrid : Node
             v.columns = hex_fit_columns(bodyW, charW,
                 hex_fit_digits(cast(ulong)(v.baseAddress + total), v.offsetDigits, v.offsetBase));
         cols = v.columns > 0 ? v.columns : 16;
-        rows = (cast(long) total + cols - 1) / cols;
+        rows = (hex_cell_count(*v) + cols - 1) / cols;
 
         // Widen for the last row's offset, else large offsets lose digits.
         long lastRowOff = v.baseAddress + (rows > 0 ? (rows - 1) * cols : 0);
@@ -212,7 +214,7 @@ final class HexGrid : Node
 
         visibleRows = max(1, bodyH / rowH);
         // Editable with a full last row: the append slot needs its own row.
-        long scrollRows = hex_editable(*v) ? cast(long) total / cols + 1 : rows;
+        long scrollRows = hex_editable(*v) ? max(rows, hex_cell_of(*v, cast(long) total) / cols + 1) : rows;
         maxTop = scrollRows > visibleRows ? scrollRows - visibleRows : 0;
 
         v.visRows   = visibleRows;
@@ -361,7 +363,12 @@ final class HexGrid : Node
         long lastRow  = min(v.topRow + bodyH / rowH, rows - 1);
 
         for (long row = firstRow; row <= lastRow; ++row)
-            paintOffset(rowY(row), row * cols);
+        {
+            // First byte of the row. Rows of gaps only have none.
+            long at = hex_snap(*v, row * cols, false);
+            if (at < cast(long) total && hex_cell_of(*v, at) < (row + 1) * cols)
+                paintOffset(rowY(row), at);
+        }
 
         cacheText();
         list.pushClip(lanes);
@@ -377,9 +384,10 @@ final class HexGrid : Node
         // Caret on the append slot is outside every row's range.
         if (v.active && v.cursor == total)
         {
-            long row = cast(long)(total / cols);
+            long cell = hex_cell_of(*v, cast(long) total);
+            long row = cell / cols;
             if (row >= firstRow && row <= lastRow + 1)
-                paintCaret(originX, rowY(row), cast(int)(total % cols));
+                paintCaret(originX, rowY(row), cast(int)(cell % cols));
         }
         list.popClip();
     }
@@ -424,11 +432,11 @@ final class HexGrid : Node
     private void paintBack(int originX, int y, long row)
     {
         HexView* v = view;
-        size_t total = hex_total(*v);
-        size_t rowStart = cast(size_t)(row * cols);
-        int count = cast(int) min(cast(size_t) cols, total - rowStart);
-        size_t selLow  = hex_sel_low(*v);
-        size_t selHigh = hex_sel_high(*v);
+        long rowStart = row * cols;
+        int count = cast(int) min(cast(long) cols, hex_cell_count(*v) - rowStart);
+        // Gaps inside the selection are washed with it.
+        long selLow  = hex_cell_of(*v, cast(long) hex_sel_low(*v));
+        long selHigh = hex_cell_of(*v, cast(long) hex_sel_high(*v));
 
         // Backgrounds by priority: hook wash, selection, then the wash outline.
         // The outline goes over the selection so a fresh mark under it stays
@@ -453,18 +461,26 @@ final class HexGrid : Node
     {
         HexView* v = view;
         size_t total = hex_total(*v);
-        size_t rowStart = cast(size_t)(row * cols);
-        int count = cast(int) min(cast(size_t) cols, total - rowStart);
+        long rowStart = row * cols;
+        int count = cast(int) min(cast(long) cols, hex_cell_count(*v) - rowStart);
 
         // Hex pair and text glyph share the byte color.
         HexColorFn colorFn = v.colorFn ? v.colorFn : &hex_classify;
         for (int i; i < count; ++i)
         {
-            size_t idx = rowStart + i;
+            int hx = originX + hex_col_for(lay, i) * charW;
+            long at = hex_byte_in(*v, rowStart + i);
+            if (at < 0) // gap: nothing in the text lane
+            {
+                if (hex_fits(hx, 2, charW, startX, endX))
+                    glyphs(gapRun, hx, y, v.colors.gap);
+                continue;
+            }
+
+            size_t idx = cast(size_t) at;
             ubyte b = hex_byte(*v, idx);
             Color color = colorFn(idx, b, v.colorUser);
 
-            int hx = originX + hex_col_for(lay, i) * charW;
             if (hex_fits(hx, 2, charW, startX, endX))
                 glyphs(pairRuns[b], hx, y, color);
 
@@ -473,21 +489,44 @@ final class HexGrid : Node
                 glyphs(textRuns[b], ax, y, color);
         }
 
-        if (v.active && v.cursor >= rowStart && v.cursor < rowStart + count)
-            paintCaret(originX, y, cast(int)(v.cursor - rowStart));
+        if (v.active && v.cursor < total)
+        {
+            long cell = hex_cell_of(*v, cast(long) v.cursor);
+            if (cell >= rowStart && cell < rowStart + count)
+                paintCaret(originX, y, cast(int)(cell - rowStart));
+        }
+    }
+
+    /// Wash of `cell` from backFn, transparent for a gap.
+    private Color cellBack(long cell)
+    {
+        HexView* v = view;
+        long at = hex_byte_in(*v, cell);
+        if (at < 0)
+            return Color(0, 0, 0, 0);
+        return v.backFn(cast(size_t) at, hex_byte(*v, cast(size_t) at), v.backUser);
+    }
+
+    /// Ditto from backSpanFn, for cells outside the read window.
+    private Color cellSpanBack(long cell)
+    {
+        HexView* v = view;
+        long at = cell >= 0 ? hex_byte_in(*v, cell) : -1;
+        if (at < 0)
+            return Color(0, 0, 0, 0);
+        return v.backSpanFn(at, 1, v.backUser);
     }
 
     /// Washed cells, same-color neighbors (gaps included) merged into one rect.
-    private void washFill(int originX, int y, size_t rowStart, int count)
+    private void washFill(int originX, int y, long rowStart, int count)
     {
-        HexView* v = view;
         int runStart;
         Color runColor; // .init is transparent
         for (int i; i <= count; ++i)
         {
             Color c;
             if (i < count)
-                c = v.backFn(rowStart + i, hex_byte(*v, rowStart + i), v.backUser);
+                c = cellBack(rowStart + i);
             if (i < count && hex_coleq(c, runColor))
                 continue;
             if (runColor.a)
@@ -500,28 +539,27 @@ final class HexGrid : Node
     /// Outline of washed cells in a stronger color, edges dropped between
     /// same-wash neighbors so runs outline as one region across rows. Rows
     /// above and below come from backSpanFn, no backSpanFn draws no outline.
-    private void washOutline(int originX, int y, size_t rowStart, int count)
+    private void washOutline(int originX, int y, long rowStart, int count)
     {
         HexView* v = view;
         if (v.backSpanFn is null || count <= 0)
             return;
 
-        void* user = v.backUser;
         Color left;  // carried, not queried again
-        Color here = v.backFn(rowStart, hex_byte(*v, rowStart), user);
+        Color here = cellBack(rowStart);
 
         for (int i; i < count; ++i)
         {
             // Transparent at row end: wrapped runs close here and reopen next row.
             Color right;
             if (i + 1 < count)
-                right = v.backFn(rowStart + i + 1, hex_byte(*v, rowStart + i + 1), user);
+                right = cellBack(rowStart + i + 1);
 
             if (here.a)
             {
-                long idx = cast(long)(rowStart + i);
-                Color above = idx >= cols ? v.backSpanFn(idx - cols, 1, user) : Color(0, 0, 0, 0);
-                Color below = v.backSpanFn(idx + cols, 1, user);
+                long idx = rowStart + i;
+                Color above = cellSpanBack(idx - cols);
+                Color below = cellSpanBack(idx + cols);
 
                 bool joinR  = hex_coleq(here, right);
                 bool top    = hex_coleq(here, above) == false;
@@ -548,14 +586,17 @@ final class HexGrid : Node
     private void paintSpans(int originX, long first, long last)
     {
         HexView* v = view;
-        long to = min(cast(long) hex_total(*v), (last + 1) * cols);
+        long to = min(cast(long) hex_total(*v), hex_snap(*v, (last + 1) * cols, false));
         float px = pppFor > 0 ? pppFor : 1;
         float width = max(1f, cast(float) round(SPAN_STROKE * px)); // physical
         float half = width / px / 2;
+        // Ends past the body are clipped, so they clamp to one row out.
+        long before = hex_snap(*v, (first - 1) * cols, false);
+        long after  = hex_snap(*v, (last + 2) * cols, false);
 
         for (int level; level < v.spanDepth; ++level)
         {
-            long at = first * cols;
+            long at = max(0L, hex_snap(*v, first * cols, false));
             while (at < to)
             {
                 HexSpan span;
@@ -564,17 +605,19 @@ final class HexGrid : Node
                     ++at;
                     continue;
                 }
-                // Ends past the body are clipped, so they clamp to one row out.
-                long a = max(span.start, (first - 1) * cols);
-                long b = min(span.start + span.length, (last + 2) * cols) - 1;
-                spanBorder(originX, a, b, true, half, width, span.edge);
-                spanBorder(originX, a, b, false, half, width, span.edge);
+                long a = max(span.start, before);
+                long b = min(span.start + span.length, after) - 1;
+                // Gaps inside a span are boxed with it.
+                long ca = hex_cell_of(*v, a);
+                long cb = hex_cell_of(*v, b);
+                spanBorder(originX, ca, cb, true, half, width, span.edge);
+                spanBorder(originX, ca, cb, false, half, width, span.edge);
                 at = max(at + 1, span.start + span.length);
             }
         }
     }
 
-    /// Border of bytes `a` to `b` in the hex or text lane: one box per row
+    /// Border of cells `a` to `b` in the hex or text lane: one box per row
     /// when wrapped rows don't overlap, else one stepped outline. `half` is
     /// half the stroke in logical pixels, `width` the stroke in physical ones.
     private void spanBorder(int originX, long a, long b, bool hex, float half, float width, Color color)
@@ -739,13 +782,26 @@ final class HexGrid : Node
         if (done == false && hexMapWake is null) // else the reader wakes the UI
             schedule();
 
-        foreach (size_t i, Color c; v.mapCells)
+        // Samples are by byte, the ribbon by cell like the scroll: with gaps,
+        // each block shows the sample at its first byte, blank for gaps only.
+        long count = hex_cell_count(*v);
+        foreach (size_t i; 0 .. v.mapCells.length)
         {
+            long j = cast(long) i;
+            if (v.cells)
+            {
+                long end = (j + 1) * count / cells;
+                long at = hex_snap(*v, j * count / cells, false);
+                if (at >= cast(long) total || hex_cell_of(*v, at) >= max(end, j * count / cells + 1))
+                    continue;
+                j = at * cells / cast(long) total;
+            }
             int y = sy + cast(int) i * MINIMAP_BLOCK;
+            Color c = v.mapCells[cast(size_t) j];
             if (c.a) // not built yet
                 fill(sx, y, stripW, MINIMAP_BLOCK, c);
             // Washes on top, same priority as the grid.
-            Color wash = hex_map_wash(*v, cast(long) i, cells, cast(long) total);
+            Color wash = hex_map_wash(*v, j, cells, cast(long) total);
             if (wash.a)
                 fill(sx, y, stripW, MINIMAP_BLOCK, wash);
         }
@@ -800,15 +856,30 @@ final class HexGrid : Node
     {
         if (x >= bodyW || y < rowH)
             return -1;
-        return hex_hit(lay, gridX(x), rowH, view.topRow, rowH, cols, hex_total(*view), x, y, true);
+        long cell = hex_hit(lay, gridX(x), rowH, view.topRow, rowH, cols,
+            cast(size_t) hex_cell_count(*view), x, y, true);
+        return cell < 0 ? -1 : hex_byte_in(*view, cell);
+    }
+
+    /// Byte under a click or drag at `x`, `y`: a gap takes the byte after it,
+    /// past the end the last byte. -1 with no bytes.
+    private long dragByte(int x, int y)
+    {
+        HexView* v = view;
+        long cell = hex_drag_hit(lay, gridX(x), rowH, v.topRow, rowH, cols,
+            cast(size_t) hex_cell_count(*v), x, y);
+        if (cell < 0)
+            return -1;
+        return min(hex_snap(*v, cell, false), cast(long) hex_total(*v) - 1);
     }
 
     /// Window point in the middle of byte `at` on the hex lane, as of the last
     /// layout. For tests and screenshots.
     Point pointOf(long at)
     {
-        long row = at / cols - view.topRow;
-        int x = (hex_col_for(lay, cast(int)(at % cols)) - view.leftCol) * charW + charW;
+        long cell = hex_cell_of(*view, at);
+        long row = cell / cols - view.topRow;
+        int x = (hex_col_for(lay, cast(int)(cell % cols)) - view.leftCol) * charW + charW;
         return Point(bounds.x + x, bounds.y + rowH * (row + 1) + rowH / 2);
     }
 
@@ -861,7 +932,6 @@ final class HexGrid : Node
         sync();
         int x = cast(int)(e.pos.x - bounds.x);
         int y = cast(int)(e.pos.y - bounds.y);
-        size_t total = hex_total(*v);
 
         switch (e.kind)
         {
@@ -886,7 +956,7 @@ final class HexGrid : Node
             {
                 drag = Drag.select;
                 v.dragSel = true;
-                long hit = hex_drag_hit(lay, gridX(x), rowH, v.topRow, rowH, cols, total, x, y);
+                long hit = dragByte(x, y);
                 if (hit >= 0)
                 {
                     v.cursor = cast(size_t) hit;
@@ -940,7 +1010,7 @@ final class HexGrid : Node
             else
                 hex_edge_stop(*v);
 
-            long hit = hex_drag_hit(lay, gridX(x), rowH, v.topRow, rowH, cols, hex_total(*v), x, y);
+            long hit = dragByte(x, y);
             if (hit >= 0 && cast(size_t) hit != v.cursor)
             {
                 v.cursor  = cast(size_t) hit;

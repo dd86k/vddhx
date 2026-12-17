@@ -231,6 +231,7 @@ Node settings_defaults()
     static immutable string[] ENDIANS = ["Little-endian", "Big-endian"];
     static immutable string[] MODES = ["Overwrite", "Insert", "Read-only"];
     static immutable string[] BASES = ["Hexadecimal", "Decimal", "Octal"];
+    static immutable string[] ALIGNS = ["By content", "By offset"];
     string[] sets;
     foreach (immutable(Charset)* set; charsets)
         sets ~= set.name;
@@ -251,7 +252,9 @@ Node settings_defaults()
             (int i) { prefs.writemode = cast(WriteMode) i; save(); })),
         field("Offsets", choice(BASES, () => cast(int) prefs.address,
             (int i) { prefs.address = cast(HexBase) i; save(); })),
-        field("Compare", checkbox(bound(() => prefs.diffCaret, (bool b) { prefs.diffCaret = b; save(); }),
+        field("Compare", choice(ALIGNS, () => prefs.diffAlign ? 0 : 1,
+            (int i) { prefs.diffAlign = i == 0; save(); })),
+        field("", checkbox(bound(() => prefs.diffCaret, (bool b) { prefs.diffCaret = b; save(); }),
             "Sync caret to the base side")),
         saved());
 }

@@ -47,6 +47,7 @@ struct Prefs
     bool fieldTips = true;  /// Name the structure field under the pointer.
     bool recent = true;     /// Remember opened files, see recent.d.
     bool diffCaret;     /// Caret moves on the compared side follow on the base side.
+    bool diffAlign = true; /// Compare aligns by content, else by offset.
     int fontsize = FONT_SIZE;   /// Text size in points.
     string font;        /// UI font file or name, empty for the default.
     string monofont;    /// Hex panel font file or name, empty for the default.
@@ -63,7 +64,7 @@ __gshared Prefs prefs;
 /// All keys, in the order a new file lists them.
 immutable string[] PREFS_KEYS = [
     "columns", "charset", "endian", "writemode", "address", "minimap",
-    "breadcrumbs", "field-tooltips", "recent-files", "diff-caret", "fontsize",
+    "breadcrumbs", "field-tooltips", "recent-files", "diff-caret", "diff-align", "fontsize",
     "font", "monofont", "theme", "theme-dark", "theme-light", "status-format",
     "status-selection",
 ];
@@ -201,6 +202,13 @@ bool prefs_set(ref Prefs p, string key, string value)
     case "field-tooltips": return prefs_bool(value, p.fieldTips);
     case "recent-files": return prefs_bool(value, p.recent);
     case "diff-caret":  return prefs_bool(value, p.diffCaret);
+    case "diff-align":
+        switch (value)
+        {
+        case "content": p.diffAlign = true;  return true;
+        case "offset":  p.diffAlign = false; return true;
+        default:        return false;
+        }
     case "fontsize":
         int pt;
         try
@@ -249,6 +257,7 @@ string prefs_get(ref const(Prefs) p, string key)
     case "field-tooltips": return p.fieldTips ? "on" : "off";
     case "recent-files": return p.recent ? "on" : "off";
     case "diff-caret":  return p.diffCaret ? "on" : "off";
+    case "diff-align":  return p.diffAlign ? "content" : "offset";
     case "fontsize":    return to!string(p.fontsize);
     case "font":        return prefs_quote(p.font);
     case "monofont":    return prefs_quote(p.monofont);

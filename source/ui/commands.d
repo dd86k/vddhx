@@ -37,7 +37,7 @@ public enum
 {
     CMD_NEW_TAB, CMD_OPEN, CMD_OPEN_DEVICE, CMD_RECENT_CLEAR,
     CMD_PROJECT_OPEN, CMD_PROJECT_SAVE, CMD_PROJECT_SAVE_AS,
-    CMD_COMPARE, CMD_COMPARE_STOP, CMD_DIFF_NEXT, CMD_DIFF_PREV, CMD_DIFF_CARET,
+    CMD_COMPARE, CMD_COMPARE_STOP, CMD_DIFF_NEXT, CMD_DIFF_PREV, CMD_DIFF_CARET, CMD_DIFF_ALIGN,
     CMD_SAVE, CMD_SAVE_AS, CMD_EXPORT,
     CMD_CLOSE_TAB, CMD_CLOSE_OTHERS, CMD_READONLY, CMD_REFRESH, CMD_RELOAD,
     CMD_UNDO, CMD_REDO, CMD_CUT, CMD_CUT_TEXT, CMD_COPY, CMD_COPY_TEXT, CMD_PASTE,
@@ -78,6 +78,7 @@ public immutable Entry[] COMMANDS = [
     Entry("Next Difference",        "", CMD_DIFF_NEXT,     "diff compare change hunk forward"),
     Entry("Previous Difference",    "", CMD_DIFF_PREV,     "diff compare change hunk back backward"),
     Entry("Toggle Sync Caret",      "", CMD_DIFF_CARET,    "diff compare caret cursor follow sync link mirror"),
+    Entry("Toggle Content Alignment", "", CMD_DIFF_ALIGN,  "diff compare align insertion offset gap realign"),
     Entry("Save File",              "", CMD_SAVE,          "write store commit"),
     Entry("Save File As...",        "", CMD_SAVE_AS,       "write export copy to"),
     Entry("Export Selection...",    "", CMD_EXPORT,        "write save range bytes extract dump carve file"),
@@ -192,6 +193,7 @@ public immutable MenuDef[] MENUS = [
         MenuRow(),
         MenuRow("Compare With...", CMD_COMPARE),
         MenuRow("Sync Caret", CMD_DIFF_CARET),
+        MenuRow("Align by Content", CMD_DIFF_ALIGN),
         MenuRow(),
         MenuRow("Save File", CMD_SAVE),
         MenuRow("Save File As...", CMD_SAVE_AS),
@@ -287,6 +289,7 @@ public bool ui_menu_toggle(int id, out bool on)
     case CMD_CRUMBS:    on = prefs.crumbs;                          return true;
     case CMD_FIELD_TIPS: on = prefs.fieldTips;                      return true;
     case CMD_DIFF_CARET: on = prefs.diffCaret;                      return true;
+    case CMD_DIFF_ALIGN: on = ui_diff_aligned();                     return true;
     default:            return false;
     }
 }
@@ -396,6 +399,7 @@ public void ui_omni_run(int id)
     case CMD_DIFF_NEXT: ui_diff_step(false);   break;
     case CMD_DIFF_PREV: ui_diff_step(true);    break;
     case CMD_DIFF_CARET: ui_toggle_diff_caret(); break;
+    case CMD_DIFF_ALIGN: ui_toggle_diff_align(); break;
     case CMD_SAVE:      cast(void)ui_save();             break;
     case CMD_SAVE_AS:   ui_save_as();          break;
     case CMD_EXPORT:    ui_export_dialog();    break;

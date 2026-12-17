@@ -126,6 +126,7 @@ immutable Command[] BINDABLE = [
     Command("diff-next",        CMD_DIFF_NEXT,      "}"),
     Command("diff-prev",        CMD_DIFF_PREV,      "{"),
     Command("toggle-diff-caret", CMD_DIFF_CARET,    ""),
+    Command("toggle-diff-align", CMD_DIFF_ALIGN,    ""),
     Command("undo",             CMD_UNDO,           "ctrl+z"),
     Command("redo",             CMD_REDO,           "ctrl+y ctrl+shift+z"),
     Command("cut",              CMD_CUT,            "ctrl+x"),

@@ -69,10 +69,11 @@ int shots_run(Host h, string dir, ShotSet set)
 private:
 
 /// Fixture paths. `mid`: multi-screen document, `other`: second document,
-/// `diffB`: `diffA` with overwritten bytes and a tail.
+/// `diffB`: `diffA` with overwritten bytes and a tail, `diffC`: `diffA` with
+/// bytes inserted, removed and overwritten.
 struct Fixtures
 {
-    string mid, other, diffA, diffB;
+    string mid, other, diffA, diffB, diffC;
 }
 
 /// Write the fixtures. Seeded PRNG so runs produce identical pixels.
@@ -95,6 +96,7 @@ Fixtures fixtures()
     f.other = buildPath(dir, "other.bin");
     f.diffA = buildPath(dir, "diff-a.bin");
     f.diffB = buildPath(dir, "diff-b.bin");
+    f.diffC = buildPath(dir, "diff-c.bin");
 
     // 0x1000: several screens, so %50, Ctrl+End and find wrap-around move.
     write(f.mid, noise(0x1000));
@@ -107,6 +109,9 @@ Fixtures fixtures()
         b[at] = cast(ubyte) ~b[at];
     write(f.diffA, a);
     write(f.diffB, b ~ noise(0x400)); // tail only in diffB
+    ubyte[] c = a[0 .. 0x40] ~ noise(5) ~ a[0x40 .. 0x100] ~ a[0x120 .. $];
+    c[0x190] = cast(ubyte) ~c[0x190];
+    write(f.diffC, c);
     return f;
 }
 
@@ -1224,6 +1229,30 @@ void shots_all()
     ui_close_current_tab(); // the focused pane is the diff's
     park();
     shot("diff-closed");
+
+    // Aligned by content: 5 bytes inserted at 0x40 and 0x20 removed at 0x100
+    // show as gaps, rows after them stay level.
+    ui_open(fix.diffA);
+    frame();
+    ui_compare_with(fix.diffC);
+    frame();
+    shot("diff-aligned");
+    ui_diff_step(false); // the insertion
+    frame();
+    ui_diff_step(false); // the removal
+    frame();
+    shot("diff-aligned-removal");
+    // An insert on the colored side faces a gap, undoing it realigns.
+    focusedView.hex.insertMode = true;
+    text("ee");
+    shot("diff-aligned-insert");
+    key('z', Mod.ctrl);
+    shot("diff-aligned-undone");
+    focusedView.hex.insertMode = false;
+    ui_toggle_diff_align();
+    shot("diff-aligned-off");
+    ui_close_current_tab();
+    frame();
 
     // Menu items that open the omnibar, clicked. One shot for the sheet, the
     // rest check for a row of the expected mode.

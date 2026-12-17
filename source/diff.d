@@ -4,8 +4,10 @@
 /// Both sides are cut into content-defined chunks, so an insertion only moves
 /// the cuts near it. Chunks found once on each side are anchors, and the
 /// longest run of anchors in the same order on both sides is kept. Gaps
-/// between anchors are trimmed of common bytes, then aligned with a bounded
-/// Myers diff. Offset alignment (ui/diff.d) needs none of this.
+/// between anchors are trimmed of common bytes, then aligned in a band that
+/// keeps bytes paired unless shifting them saves more, so a run of zeros reads
+/// as overwritten rather than shuffled. Offset alignment (ui/diff.d) needs none
+/// of this.
 /// Authors: dd86k <dd@dax.moe>
 module diff;
 
@@ -27,12 +29,16 @@ enum HunkKind : ubyte
 }
 
 /// Run of aligned bytes. Hunks follow each other on both sides with no holes.
+///
+/// Both sides share one row of cells, a hunk taking `length` of them. A side
+/// with no bytes in a hunk shows gaps there.
 struct Hunk
 {
     long left;     /// Start on the left.
     long right;    /// Start on the right.
     long length;   /// Byte count on each side holding bytes.
     HunkKind kind; /// What the bytes are.
+    long cell;     /// First cell.
 }
 
 /// Byte count of `h` on the left.
@@ -64,11 +70,7 @@ struct DiffContext
 /// Align `ctx.left` against `ctx.right` into `hunks`, or false if canceled.
 bool diff_align(ref DiffContext ctx, out Hunk[] hunks)
 {
-    if (ctx.window.length == 0)
-    {
-        ctx.window     = new ubyte[DIFF_WINDOW];
-        ctx.peerWindow = new ubyte[DIFF_WINDOW];
-    }
+    diff_ready(ctx);
     long sizeLeft  = ctx.left.size();
     long sizeRight = ctx.right.size();
     ctx.total = sizeLeft + sizeRight;
@@ -99,6 +101,8 @@ bool diff_align(ref DiffContext ctx, out Hunk[] hunks)
         atRight = r.right + r.length;
         diff_report(ctx, CHUNK_SHARE + cast(int)((100 - CHUNK_SHARE) * (i + 1) / regions.length));
     }
+    if (hunks_slide(ctx, al.hunks) == false)
+        return false;
     hunks = al.hunks;
     return true;
 }
@@ -111,14 +115,243 @@ size_t diff_hunk_at(const(Hunk)[] hunks, long offset, bool right)
     while (lo < hi)
     {
         size_t mid = (lo + hi) / 2;
-        const(Hunk)* h = &hunks[mid];
-        long end = right ? h.right + hunk_right_length(*h) : h.left + hunk_left_length(*h);
-        if (end <= offset)
+        if (hunk_start(hunks[mid], right) + hunk_side_length(hunks[mid], right) <= offset)
             lo = mid + 1;
         else
             hi = mid;
     }
     return lo;
+}
+
+/// Cell count of an alignment.
+long diff_cell_count(const(Hunk)[] hunks)
+{
+    return hunks.length ? hunks[$ - 1].cell + hunks[$ - 1].length : 0;
+}
+
+/// Cell of byte `at` on the right side, or on the left. Past the last byte,
+/// the cell count.
+long diff_cell_of(const(Hunk)[] hunks, bool right, long at)
+{
+    size_t i = diff_hunk_at(hunks, at, right);
+    if (i >= hunks.length)
+        return diff_cell_count(hunks);
+    return hunks[i].cell + (at - hunk_start(hunks[i], right));
+}
+
+/// Byte in `cell` on the right side, or on the left. A gap sets `gap` and
+/// gives the first byte after it, the side's size when none.
+long diff_byte_at(const(Hunk)[] hunks, bool right, long cell, out bool gap)
+{
+    size_t i = hunk_of_cell(hunks, cell);
+    if (i >= hunks.length || cell < 0)
+    {
+        gap = true;
+        return cell < 0 ? 0 : diff_side_size(hunks, right);
+    }
+    const(Hunk)* h = &hunks[i];
+    if (hunk_side_length(*h, right) == 0)
+    {
+        gap = true;
+        return hunk_start(*h, right);
+    }
+    return hunk_start(*h, right) + (cell - h.cell);
+}
+
+/// Byte count of the right side, or of the left, as the alignment has it.
+long diff_side_size(const(Hunk)[] hunks, bool right)
+{
+    if (hunks.length == 0)
+        return 0;
+    return hunk_start(hunks[$ - 1], right) + hunk_side_length(hunks[$ - 1], right);
+}
+
+/// Byte on the right side, or the left, starting the next run of differing
+/// cells after the one holding byte `from`, or the previous run when
+/// `backward`, into `at` (-1 if none). A run starting with gaps gives the byte
+/// after them. False if canceled.
+bool diff_step(ref DiffContext ctx, const(Hunk)[] hunks, bool right, long from, bool backward,
+    out long at)
+{
+    at = -1;
+    long size = diff_side_size(hunks, right);
+    if (size == 0)
+        return true;
+    long cell = diff_cell_of(hunks, right, from);
+
+    /// Byte landing on cell `c`, or -1 in a trailing gap.
+    long land(long c)
+    {
+        bool gap;
+        long b = diff_byte_at(hunks, right, c, gap);
+        return b < size ? b : -1;
+    }
+
+    long found;
+    if (backward == false)
+    {
+        // Past the run holding the caret, then to the next one.
+        if (diff_seek(ctx, hunks, cell, false, false, found) == false)
+            return false;
+        if (found < 0)
+            return true;
+        if (diff_seek(ctx, hunks, found, false, true, found) == false)
+            return false;
+        if (found >= 0 && land(found) > from)
+            at = land(found); // a trailing gap lands nowhere
+        return true;
+    }
+
+    // Start of the run holding `c`, past `c` when `c` matches.
+    long start;
+    bool run_start(long c)
+    {
+        long m;
+        if (diff_seek(ctx, hunks, c, true, false, m) == false)
+            return false;
+        start = m + 1;
+        return true;
+    }
+
+    if (run_start(cell) == false)
+        return false;
+    long before = cell;
+    if (start <= cell) // inside a run: its start first
+    {
+        if (land(start) >= 0 && land(start) < from)
+        {
+            at = land(start);
+            return true;
+        }
+        before = start - 1;
+    }
+    while (before >= 0)
+    {
+        if (diff_seek(ctx, hunks, before, true, true, found) == false)
+            return false;
+        if (found < 0)
+            return true;
+        if (run_start(found) == false)
+            return false;
+        // A run of gaps lands past itself, maybe on the caret: keep going.
+        if (land(start) >= 0 && land(start) < from)
+        {
+            at = land(start);
+            return true;
+        }
+        before = start - 1;
+    }
+    return true;
+}
+
+/// First cell from `cell` on, or back from it when `backward`, whose sides
+/// differ (`want`) or match, into `found` (-1 if none). A gap differs. False if
+/// canceled.
+bool diff_seek(ref DiffContext ctx, const(Hunk)[] hunks, long cell, bool backward, bool want,
+    out long found)
+{
+    found = -1;
+    long count = diff_cell_count(hunks);
+    if (backward)
+    {
+        if (cell < 0)
+            return true;
+        if (cell >= count)
+            cell = count - 1;
+    }
+    else
+    {
+        if (cell >= count)
+            return true;
+        if (cell < 0)
+            cell = 0;
+    }
+    diff_ready(ctx);
+
+    ptrdiff_t i = cast(ptrdiff_t) hunk_of_cell(hunks, cell);
+    for (; i >= 0 && i < cast(ptrdiff_t) hunks.length; i += backward ? -1 : 1)
+    {
+        const(Hunk)* h = &hunks[i];
+        long k = backward ? min(cell, h.cell + h.length - 1) - h.cell
+                          : (cell > h.cell ? cell : h.cell) - h.cell;
+        if (h.kind == HunkKind.insert || h.kind == HunkKind.remove)
+        {
+            if (want)
+            {
+                found = h.cell + k;
+                return true;
+            }
+            continue;
+        }
+
+        while (backward ? k >= 0 : k < h.length)
+        {
+            if (diff_halted(ctx))
+                return false;
+            size_t n = cast(size_t) min(cast(long) ctx.window.length, backward ? k + 1 : h.length - k);
+            long base = backward ? k + 1 - cast(long) n : k;
+            ubyte[] a = ctx.left.view(h.left + base, ctx.window[0 .. n]);
+            ubyte[] b = ctx.right.view(h.right + base, ctx.peerWindow[0 .. n]);
+            if (a.length < n || b.length < n) // changed underneath
+                break;
+            for (size_t j; j < n; ++j)
+            {
+                size_t x = backward ? n - 1 - j : j;
+                if ((a[x] != b[x]) == want)
+                {
+                    found = h.cell + base + cast(long) x;
+                    return true;
+                }
+            }
+            k = backward ? base - 1 : base + cast(long) n;
+        }
+    }
+    return true;
+}
+
+/// Follow an edit of the right side, or of the left: `delta` bytes inserted at
+/// `at` (positive) or removed from it (negative). Inserted bytes face gaps.
+/// Removed bytes leave gaps facing the other side's, or vanish when the other
+/// side had none.
+void diff_shift(ref Hunk[] hunks, bool right, long at, long delta)
+{
+    if (delta == 0)
+        return;
+    HunkKind lone = hunk_lone(right);
+    HunkKind other = hunk_lone(!right);
+    Hunk[] result;
+    result.reserve(hunks.length + 2);
+
+    long pos;  // side position of the hunk
+    bool placed = delta < 0;
+    long end = at - delta; // removal end
+    foreach (ref const(Hunk) h; hunks)
+    {
+        long length = hunk_side_length(h, right);
+        if (placed == false && at < pos + length)
+        {
+            long before = at - pos;
+            hunk_add(result, h.kind, before);
+            hunk_add(result, lone, delta);
+            hunk_add(result, h.kind, h.length - before);
+            placed = true;
+        }
+        else if (delta < 0 && length > 0 && at < pos + length && end > pos)
+        {
+            long from = at > pos ? at : pos;
+            long to = end < pos + length ? end : pos + length;
+            hunk_add(result, h.kind, from - pos);
+            if (h.kind != lone) // the other side's bytes stay
+                hunk_add(result, other, to - from);
+            hunk_add(result, h.kind, pos + length - to);
+        }
+        else
+            hunk_add(result, h.kind, h.length);
+        pos += length;
+    }
+    if (placed == false)
+        hunk_add(result, lone, delta);
+    hunks = result;
 }
 
 private:
@@ -133,10 +366,14 @@ enum uint CHUNK_AVERAGE_MAX = 1024 * 1024;
 enum long CHUNK_COUNT = 1L << 20;
 /// Progress percent given to cutting chunks, the rest going to gaps.
 enum int CHUNK_SHARE = 90;
-/// Longest gap side read for Myers. Longer gaps count as changed.
+/// Longest gap side aligned. Longer gaps count as changed.
 enum long GAP_MAX = 16 * 1024;
-/// Most edits Myers looks for before a gap counts as changed.
-enum int EDIT_MAX = 256;
+/// Largest size difference of a gap aligned. Larger ones count as changed.
+enum long SKEW_MAX = 256;
+/// Bytes a gap's alignment may stray past the band its size difference sets.
+enum long BAND_SLACK = 32;
+/// Cost of an inserted or removed byte, a mismatch costing 1.
+enum int GAP_COST = 2;
 /// Shortest equal run kept inside an aligned gap. Shorter ones are noise.
 enum long EQUAL_MIN = 8;
 
@@ -199,12 +436,13 @@ struct Region
     long length; /// Byte count.
 }
 
-/// Myers edit step.
+/// Alignment step.
 enum Edit : ubyte
 {
-    same,
-    remove,
-    insert,
+    same,   /// Paired, equal.
+    change, /// Paired, different.
+    remove, /// Left byte alone.
+    insert, /// Right byte alone.
 }
 
 /// Hunks being built and buffers reused across gaps.
@@ -213,8 +451,33 @@ struct Aligner
     Hunk[] hunks;      /// Output.
     ubyte[] gapLeft;   /// Left gap bytes.
     ubyte[] gapRight;  /// Right gap bytes.
-    int[] trace;       /// Myers frontier per edit count.
-    Edit[] script;     /// Myers edit script.
+    int[] cost;        /// Alignment costs, two rows.
+    ubyte[] trace;     /// Alignment moves, a row per left byte.
+    Edit[] script;     /// Alignment steps.
+}
+
+/// Index of the hunk holding `cell`, or `hunks.length` past the end.
+size_t hunk_of_cell(const(Hunk)[] hunks, long cell)
+{
+    size_t lo, hi = hunks.length;
+    while (lo < hi)
+    {
+        size_t mid = (lo + hi) / 2;
+        if (hunks[mid].cell + hunks[mid].length <= cell)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return lo;
+}
+
+/// Allocate the read windows of `ctx` once.
+void diff_ready(ref DiffContext ctx)
+{
+    if (ctx.window.length)
+        return;
+    ctx.window     = new ubyte[DIFF_WINDOW];
+    ctx.peerWindow = new ubyte[DIFF_WINDOW];
 }
 
 /// Whether the alignment was canceled.
@@ -405,7 +668,38 @@ void hunk_put(ref Hunk[] hunks, Hunk h)
         hunks[$ - 1].length += h.length;
         return;
     }
+    h.cell = hunks.length ? hunks[$ - 1].cell + hunks[$ - 1].length : 0;
     hunks ~= h;
+}
+
+/// Append `length` bytes of `kind` after the last hunk.
+void hunk_add(ref Hunk[] hunks, HunkKind kind, long length)
+{
+    long left, right;
+    if (hunks.length)
+    {
+        left  = hunks[$ - 1].left + hunk_left_length(hunks[$ - 1]);
+        right = hunks[$ - 1].right + hunk_right_length(hunks[$ - 1]);
+    }
+    hunk_put(hunks, Hunk(left, right, length, kind));
+}
+
+/// Start of `h` on the right side, or on the left.
+long hunk_start(ref const(Hunk) h, bool right)
+{
+    return right ? h.right : h.left;
+}
+
+/// Byte count of `h` on the right side, or on the left.
+long hunk_side_length(ref const(Hunk) h, bool right)
+{
+    return right ? hunk_right_length(h) : hunk_left_length(h);
+}
+
+/// Kind of bytes found on the right side only, or on the left only.
+HunkKind hunk_lone(bool right)
+{
+    return right ? HunkKind.insert : HunkKind.remove;
 }
 
 /// Append `removed` left bytes at `left` replaced by `inserted` right bytes at
@@ -448,7 +742,7 @@ void gap_core(ref DiffContext ctx, ref Aligner al, long left, long leftLength,
     long right, long rightLength)
 {
     long skew = leftLength > rightLength ? leftLength - rightLength : rightLength - leftLength;
-    if (skew == 0 || leftLength == 0 || rightLength == 0 || skew > EDIT_MAX ||
+    if (skew == 0 || leftLength == 0 || rightLength == 0 || skew > SKEW_MAX ||
         leftLength > GAP_MAX || rightLength > GAP_MAX)
     {
         edits_put(al.hunks, left, leftLength, right, rightLength);
@@ -462,12 +756,12 @@ void gap_core(ref DiffContext ctx, ref Aligner al, long left, long leftLength,
     }
     ubyte[] a = ctx.left.view(left, al.gapLeft[0 .. cast(size_t) leftLength]);
     ubyte[] b = ctx.right.view(right, al.gapRight[0 .. cast(size_t) rightLength]);
-    if (a.length != leftLength || b.length != rightLength ||
-        myers(a, b, EDIT_MAX, al.trace, al.script) == false)
+    if (a.length != leftLength || b.length != rightLength)
     {
         edits_put(al.hunks, left, leftLength, right, rightLength);
         return;
     }
+    band_align(a, b, al.cost, al.trace, al.script);
 
     long removed, inserted, run;
     void settle()
@@ -499,6 +793,11 @@ void gap_core(ref DiffContext ctx, ref Aligner al, long left, long leftLength,
         case Edit.same:
             ++run;
             break;
+        case Edit.change:
+            settle();
+            ++removed;
+            ++inserted;
+            break;
         case Edit.remove:
             settle();
             ++removed;
@@ -511,6 +810,57 @@ void gap_core(ref DiffContext ctx, ref Aligner al, long left, long leftLength,
     }
     settle();
     edits_put(al.hunks, left, removed, right, inserted);
+}
+
+/// Slide each lone run as late as the equal bytes after it allow, its bytes
+/// turning over (zeros inserted among zeros go to their end). False if
+/// canceled.
+bool hunks_slide(ref DiffContext ctx, ref Hunk[] hunks)
+{
+    Hunk[] result;
+    result.reserve(hunks.length);
+    long taken; // bytes moved off the start of the next hunk
+    foreach (size_t i, ref const(Hunk) h; hunks)
+    {
+        long length = h.length - taken;
+        taken = 0;
+        bool lone = h.kind == HunkKind.insert || h.kind == HunkKind.remove;
+        if (lone && i + 1 < hunks.length && hunks[i + 1].kind == HunkKind.same)
+        {
+            bool right = h.kind == HunkKind.insert;
+            if (slide_length(ctx, right ? ctx.right : ctx.left, hunk_start(h, right), h.length,
+                hunks[i + 1].length, taken) == false)
+                return false;
+            hunk_add(result, HunkKind.same, taken);
+        }
+        hunk_add(result, h.kind, length);
+    }
+    hunks = result;
+    return true;
+}
+
+/// Count of bytes of `ed` a run of `length` at `at` can slide over, each byte
+/// after it equal to the one leaving its start, up to `most`. False if
+/// canceled.
+bool slide_length(ref DiffContext ctx, IDocumentEditor ed, long at, long length, long most,
+    out long count)
+{
+    while (count < most)
+    {
+        if (diff_halted(ctx))
+            return false;
+        size_t n = cast(size_t) min(cast(long) ctx.window.length, most - count);
+        ubyte[] a = ed.view(at + count, ctx.window[0 .. n]);
+        ubyte[] b = ed.view(at + length + count, ctx.peerWindow[0 .. n]);
+        size_t got = min(a.length, b.length);
+        size_t i;
+        while (i < got && a[i] == b[i])
+            ++i;
+        count += i;
+        if (i < n)
+            break;
+    }
+    return true;
 }
 
 /// Count of equal bytes from `left` and `right` onward, up to `most`, or false
@@ -558,67 +908,88 @@ bool common_suffix(ref DiffContext ctx, long leftEnd, long rightEnd, long most, 
     return true;
 }
 
-/// Shortest edit script from `x` to `y` into `script`, or false past `limit`
-/// edits. `trace` is scratch.
-bool myers(const(ubyte)[] x, const(ubyte)[] y, int limit, ref int[] trace, ref Edit[] script)
+/// Alignment of `x` to `y` into `script`, straying at most BAND_SLACK bytes
+/// past the band their size difference sets. A mismatch costs 1, an inserted
+/// or removed byte GAP_COST. Ties put insertions and removals last, so offsets
+/// stay paired as long as they can. `cost` and `trace` are scratch.
+void band_align(const(ubyte)[] x, const(ubyte)[] y, ref int[] cost, ref ubyte[] trace,
+    ref Edit[] script)
 {
-    int n = cast(int) x.length;
-    int m = cast(int) y.length;
-    int most = min(n + m, limit);
-    int offset = most + 1;
-    size_t width = 2 * most + 3;
+    enum ubyte PAIR = 0, DROP = 1, ADD = 2;
+    enum int FAR = int.max / 2;
+    long n = cast(long) x.length;
+    long m = cast(long) y.length;
+    // Diagonal d = j - i, kept within [low, low + width).
+    long low = min(0L, m - n) - BAND_SLACK;
+    size_t width = cast(size_t)((m > n ? m - n : n - m) + 2 * BAND_SLACK + 1);
+    cost.length  = 2 * width;
+    trace.length = cast(size_t)(n + 1) * width;
+    int[] prev = cost[0 .. width];
+    int[] row  = cost[width .. $];
 
-    // v[offset + k]: furthest x on diagonal k. trace holds v before each round.
-    int[] v = new int[width];
-    trace.length = 0;
-    int found = -1;
-    Lsearch: for (int d; d <= most; ++d)
+    foreach (size_t k; 0 .. width)
     {
-        trace ~= v;
-        for (int k = -d; k <= d; k += 2)
-        {
-            int px = (k == -d || (k != d && v[offset + k - 1] < v[offset + k + 1]))
-                ? v[offset + k + 1]
-                : v[offset + k - 1] + 1;
-            int py = px - k;
-            while (px < n && py < m && x[px] == y[py])
-            {
-                ++px;
-                ++py;
-            }
-            v[offset + k] = px;
-            if (px >= n && py >= m)
-            {
-                found = d;
-                break Lsearch;
-            }
-        }
+        long j = low + cast(long) k;
+        prev[k] = j >= 0 && j <= m ? cast(int) j * GAP_COST : FAR;
+        trace[k] = ADD;
     }
-    if (found < 0)
-        return false;
+    for (long i = 1; i <= n; ++i)
+    {
+        ubyte[] moves = trace[cast(size_t) i * width .. cast(size_t)(i + 1) * width];
+        foreach (size_t k; 0 .. width)
+        {
+            long j = i + low + cast(long) k;
+            if (j < 0 || j > m)
+            {
+                row[k] = FAR;
+                continue;
+            }
+            int best = FAR;
+            ubyte move = PAIR;
+            if (j >= 1 && prev[k] < FAR)
+                best = prev[k] + (x[cast(size_t) i - 1] == y[cast(size_t) j - 1] ? 0 : 1);
+            if (k + 1 < width && prev[k + 1] < FAR && prev[k + 1] + GAP_COST <= best)
+            {
+                best = prev[k + 1] + GAP_COST;
+                move = DROP;
+            }
+            if (k >= 1 && row[k - 1] < FAR && row[k - 1] + GAP_COST <= best)
+            {
+                best = row[k - 1] + GAP_COST;
+                move = ADD;
+            }
+            row[k]   = best;
+            moves[k] = move;
+        }
+        int[] swap = prev;
+        prev = row;
+        row  = swap;
+    }
 
     script.length = 0;
-    int cx = n, cy = m;
-    for (int d = found; d >= 0; --d)
+    long i = n;
+    size_t k = cast(size_t)(m - n - low);
+    while (i > 0 || i + low + cast(long) k > 0)
     {
-        const(int)[] pv = trace[d * width .. (d + 1) * width];
-        int k = cx - cy;
-        int pk = (k == -d || (k != d && pv[offset + k - 1] < pv[offset + k + 1])) ? k + 1 : k - 1;
-        int px = pv[offset + pk];
-        int py = px - pk;
-        while (cx > px && cy > py)
+        long j = i + low + cast(long) k;
+        final switch (trace[cast(size_t) i * width + k])
         {
-            script ~= Edit.same;
-            --cx;
-            --cy;
+        case PAIR:
+            script ~= x[cast(size_t) i - 1] == y[cast(size_t) j - 1] ? Edit.same : Edit.change;
+            --i;
+            break;
+        case DROP:
+            script ~= Edit.remove;
+            --i;
+            ++k;
+            break;
+        case ADD:
+            script ~= Edit.insert;
+            --k;
+            break;
         }
-        if (d > 0)
-            script ~= cx == px ? Edit.insert : Edit.remove;
-        cx = px;
-        cy = py;
     }
     reverse(script);
-    return true;
 }
 
 version (unittest)
@@ -634,10 +1005,11 @@ version (unittest)
         Hunk[] hunks;
         assert(diff_align(ctx, hunks));
 
-        long l, r;
+        long l, r, c;
         foreach (size_t i, ref const(Hunk) h; hunks)
         {
-            assert(h.left == l && h.right == r);
+            assert(h.left == l && h.right == r && h.cell == c);
+            c += h.length;
             assert(h.length > 0);
             assert(i == 0 || hunks[i - 1].kind != h.kind);
             if (h.kind == HunkKind.same)
@@ -675,9 +1047,9 @@ unittest
     assert(test_align(hello, null) == [H(0, 0, 11, K.remove)]);
     assert(test_align(hello, hello) == [H(0, 0, 11, K.same)]);
     assert(test_align(hello, cast(immutable(ubyte)[]) "hello, world") ==
-        [H(0, 0, 5, K.same), H(5, 5, 1, K.insert), H(5, 6, 6, K.same)]);
+        [H(0, 0, 5, K.same), H(5, 5, 1, K.insert, 5), H(5, 6, 6, K.same, 6)]);
     assert(test_align(hello, cast(immutable(ubyte)[]) "jello world") ==
-        [H(0, 0, 1, K.change), H(1, 1, 10, K.same)]);
+        [H(0, 0, 1, K.change), H(1, 1, 10, K.same, 1)]);
 }
 
 // Insertion, removal and change far apart in a megabyte.
@@ -693,12 +1065,12 @@ unittest
     Hunk[] hunks = test_align(a, b);
     assert(hunks == [
         H(0, 0, 1000, K.same),
-        H(1000, 1000, 37, K.insert),
-        H(1000, 1037, 499_000, K.same),
-        H(500_000, 500_037, 100, K.remove),
-        H(500_100, 500_037, 199_900, K.same),
-        H(700_000, 699_937, 10, K.change),
-        H(700_010, 699_947, a.length - 700_010, K.same),
+        H(1000, 1000, 37, K.insert, 1000),
+        H(1000, 1037, 499_000, K.same, 1037),
+        H(500_000, 500_037, 100, K.remove, 500_037),
+        H(500_100, 500_037, 199_900, K.same, 500_137),
+        H(700_000, 699_937, 10, K.change, 700_037),
+        H(700_010, 699_947, a.length - 700_010, K.same, 700_047),
     ], "hunks");
 
     assert(diff_hunk_at(hunks, 0, false) == 0);
@@ -708,7 +1080,7 @@ unittest
     assert(diff_hunk_at(hunks, a.length, false) == hunks.length);
 }
 
-// Several edits in one gap, aligned by Myers.
+// Several edits in one gap.
 unittest
 {
     immutable(ubyte)[] a = test_noise(4096, 4);
@@ -749,11 +1121,148 @@ unittest
     alias H = Hunk;
     alias K = HunkKind;
     assert(test_align(test_noise(100_000, 7), test_noise(90_000, 8)) ==
-        [H(0, 0, 90_000, K.change), H(90_000, 90_000, 10_000, K.remove)]);
+        [H(0, 0, 90_000, K.change), H(90_000, 90_000, 10_000, K.remove, 90_000)]);
 
     immutable(ubyte)[] zeros = new immutable(ubyte)[200_000];
     assert(test_align(zeros, zeros ~ zeros[0 .. 5]) ==
-        [H(0, 0, 200_000, K.same), H(200_000, 200_000, 5, K.insert)]);
+        [H(0, 0, 200_000, K.same), H(200_000, 200_000, 5, K.insert, 200_000)]);
+}
+
+// Mostly zeros: overwrites stay paired, zeros appended stay at the end.
+unittest
+{
+    alias H = Hunk;
+    alias K = HunkKind;
+    ubyte[] a = new ubyte[0x1000];
+    a[0x100 .. 0x104] = [ 0xca, 0xfe, 0xba, 0xbe ];
+    a[0x300 .. 0x304] = [ 0xca, 0xfe, 0xba, 0xbe ];
+    ubyte[] b = a ~ new ubyte[0x10];
+    b[0x10 .. 0x14] = 0xee;
+    b[0x200] = 0xee;
+    assert(test_align(a.idup, b.idup) == [
+        H(0, 0, 0x10, K.same),
+        H(0x10, 0x10, 4, K.change, 0x10),
+        H(0x14, 0x14, 0x1ec, K.same, 0x14),
+        H(0x200, 0x200, 1, K.change, 0x200),
+        H(0x201, 0x201, 0xdff, K.same, 0x201),
+        H(0x1000, 0x1000, 0x10, K.insert, 0x1000),
+    ]);
+}
+
+// Cells: left "abcXYZdef" against right "abcdefQ".
+unittest
+{
+    alias K = HunkKind;
+    Hunk[] hunks;
+    hunk_add(hunks, K.same, 3);
+    hunk_add(hunks, K.remove, 3);
+    hunk_add(hunks, K.same, 3);
+    hunk_add(hunks, K.insert, 1);
+    assert(diff_cell_count(hunks) == 10);
+
+    assert(diff_cell_of(hunks, false, 4) == 4);
+    assert(diff_cell_of(hunks, true, 3) == 6);   // "d" after the gap
+    assert(diff_cell_of(hunks, false, 9) == 10); // append slot
+    assert(diff_cell_of(hunks, true, 7) == 10);
+
+    bool gap;
+    assert(diff_byte_at(hunks, true, 4, gap) == 3 && gap);
+    assert(diff_byte_at(hunks, true, 9, gap) == 6 && gap == false);
+    assert(diff_byte_at(hunks, false, 9, gap) == 9 && gap);
+    assert(diff_byte_at(hunks, false, 12, gap) == 9 && gap);
+    assert(diff_byte_at(hunks, false, 5, gap) == 5 && gap == false);
+}
+
+// Stepping between differences: left "abcXYZdefghij", right "abcdefgQij".
+unittest
+{
+    alias K = HunkKind;
+    Hunk[] hunks;
+    hunk_add(hunks, K.same, 3);
+    hunk_add(hunks, K.remove, 3);
+    hunk_add(hunks, K.same, 4);
+    hunk_add(hunks, K.change, 1);
+    hunk_add(hunks, K.same, 2);
+
+    DiffContext ctx;
+    ctx.left  = new DummyDocumentEditor(cast(immutable(ubyte)[]) "abcXYZdefghij");
+    ctx.right = new DummyDocumentEditor(cast(immutable(ubyte)[]) "abcdefgQij");
+    long at;
+    long step(bool right, long from, bool backward)
+    {
+        assert(diff_step(ctx, hunks, right, from, backward, at));
+        return at;
+    }
+
+    assert(step(true, 0, false) == 3); // gap: the byte after it
+    assert(step(true, 3, false) == 7);
+    assert(step(true, 7, false) == -1);
+    assert(step(false, 0, false) == 3);
+    assert(step(false, 4, false) == 10); // from inside the removal
+
+    assert(step(true, 9, true) == 7);
+    assert(step(true, 7, true) == 3);
+    assert(step(true, 3, true) == -1); // the gap lands on the caret
+    assert(step(false, 12, true) == 10);
+    assert(step(false, 10, true) == 3);
+    assert(step(false, 5, true) == 3); // inside the removal: its start
+
+    // Gaps at the end have no byte after them to land on.
+    hunks = null;
+    hunk_add(hunks, K.same, 3);
+    hunk_add(hunks, K.insert, 2);
+    ctx.left  = new DummyDocumentEditor(cast(immutable(ubyte)[]) "abc");
+    ctx.right = new DummyDocumentEditor(cast(immutable(ubyte)[]) "abcde");
+    assert(step(true, 0, false) == 3);
+    assert(step(false, 0, false) == -1);
+    assert(step(false, 3, true) == -1);
+}
+
+// Edits shift the alignment.
+unittest
+{
+    alias H = Hunk;
+    alias K = HunkKind;
+    Hunk[] base;
+    hunk_add(base, K.same, 10);
+    hunk_add(base, K.insert, 4);
+    hunk_add(base, K.same, 10);
+
+    // Inside a hunk: splits it.
+    Hunk[] h = base.dup;
+    diff_shift(h, false, 5, 2);
+    assert(h == [H(0, 0, 5, K.same), H(5, 5, 2, K.remove, 5), H(7, 5, 5, K.same, 7),
+        H(12, 10, 4, K.insert, 12), H(12, 14, 10, K.same, 16)]);
+
+    // Right side, next to its own lone bytes: joins them.
+    h = base.dup;
+    diff_shift(h, true, 12, 3);
+    assert(h == [H(0, 0, 10, K.same), H(10, 10, 7, K.insert, 10), H(10, 17, 10, K.same, 17)]);
+
+    // At the end.
+    h = base.dup;
+    diff_shift(h, false, 20, 1);
+    assert(h[$ - 1] == H(20, 24, 1, K.remove, 24));
+
+    // Removing across both kinds: lone bytes vanish, paired ones leave gaps.
+    h = base.dup;
+    diff_shift(h, true, 8, -8); // right 8 .. 16: 2 same, 4 lone, 2 same
+    assert(h == [H(0, 0, 8, K.same), H(8, 8, 4, K.remove, 8), H(12, 8, 8, K.same, 12)]);
+
+    // Every hunk keeps tiling after a run of edits.
+    h = base.dup;
+    diff_shift(h, false, 0, 3);
+    diff_shift(h, true, 0, -24);
+    diff_shift(h, false, 10, -13);
+    long l, r, c;
+    foreach (ref const(Hunk) x; h)
+    {
+        assert(x.left == l && x.right == r && x.cell == c);
+        l += hunk_left_length(x);
+        r += hunk_right_length(x);
+        c += x.length;
+    }
+    assert(l == 10 && r == 0);
 }
 
 // Cancel.

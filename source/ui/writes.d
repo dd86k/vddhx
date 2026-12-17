@@ -171,7 +171,7 @@ void ui_write_commit(const(char)[] typed)
         return;
     }
     if (w.insert)
-        bookmark_shift(d.marks, req.start, req.length);
+        ui_doc_shift(d, req.start, req.length);
     ++d.revision;
     structureEdited(d, req.start);
 
@@ -313,7 +313,7 @@ void ui_file_write(string path, bool insert)
         return;
     }
     if (insert)
-        bookmark_shift(d.marks, at, len);
+        ui_doc_shift(d, at, len);
     ++d.revision;
     structureEdited(d, at);
 

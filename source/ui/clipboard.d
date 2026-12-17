@@ -158,7 +158,7 @@ void cutSelection(bool asText)
     }
     ++doc.revision;
     structureEdited(doc, cast(long) low);
-    bookmark_shift(doc.marks, cast(long) low, -cast(long)(high - low + 1));
+    ui_doc_shift(doc, cast(long) low, -cast(long)(high - low + 1));
 
     view.hex.dataSize = doc.editor.size();
     hex_set_caret(view.hex, low); // caret at the gap
@@ -231,9 +231,9 @@ public void ui_paste()
     }
     if (ok)
     {
-        bookmark_shift(doc.marks, pos, -cut);
+        ui_doc_shift(doc, pos, -cut);
         if (inserting)
-            bookmark_shift(doc.marks, pos, cast(long) bytes.length);
+            ui_doc_shift(doc, pos, cast(long) bytes.length);
     }
 
     // Refresh even on failure: without history, the remove stays.

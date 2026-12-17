@@ -38,6 +38,11 @@ layout and progress into a single file, to be resumed later.
 - **Tools**: Edit Structure Script opens a script tab beside the file. Edits
   show on the file as you type, colored, with errors underlined and under the
   editor. Ctrl+S saves to the structure folder.
+- **Compare**: Comparisons line up by content. Bytes one file has and the other
+  lacks show as `??` gaps across from them, so the rest stays level after an
+  insertion. File > Align by Content (`toggle-diff-align`) switches a
+  comparison to offsets, `diff-align offset` makes that the default. Disks and
+  devices compare by offset.
 
 ### Changed
 

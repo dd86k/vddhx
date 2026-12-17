@@ -40,12 +40,13 @@ Color hexColor(size_t offset, ubyte value, void* user)
 
     if (diff_reports(v))
     {
-        if (cast(long) offset >= v.peerSize)
+        long facing = diff_facing(v, cast(long) offset);
+        if (facing < 0)
             return theme_fg(Scheme.diff_missing);
 
         // Short peer read (file changing underneath): not a difference.
         ubyte other;
-        if (diff_peer_byte(v, offset, other) && other != value)
+        if (diff_peer_byte(v, cast(size_t) facing, other) && other != value)
             return theme_fg(Scheme.diff_changed);
         return diff_dim(byteColor(v, offset, value), theme_bg(Scheme.ui_canvas));
     }
@@ -392,7 +393,7 @@ void hexInsert(long pos, ubyte value, void* user)
     {
         v.doc.editor.insert(pos, &value, 1);
         ++v.doc.revision;
-        bookmark_shift(v.doc.marks, pos, 1); // bytes after moved up
+        ui_doc_shift(v.doc, pos, 1); // bytes after moved up
         structureEdited(v.doc, pos);
     }
     catch (Exception e)
@@ -406,7 +407,7 @@ void hexRemove(long pos, long len, void* user)
     {
         v.doc.editor.remove(pos, len);
         ++v.doc.revision;
-        bookmark_shift(v.doc.marks, pos, -len);
+        ui_doc_shift(v.doc, pos, -len);
         structureEdited(v.doc, pos);
     }
     catch (Exception e)
@@ -504,7 +505,8 @@ public void ui_view_prepare(View* v)
 {
     v.hex.minimap = prefs.minimap;
     v.hex.colors = theme_hex();
-    v.hex.colorStamp = theme_stamp();
+    // A comparison recolors the colored side without touching its bytes.
+    v.hex.colorStamp = theme_stamp() + (v.diff ? v.diff.stamp * 0x10000 : 0);
 
     // Charset is per document. Rebind each frame so moved tabs follow.
     v.hex.textFn    = &ui_charset_text;
@@ -530,4 +532,11 @@ public void ui_view_prepare(View* v)
         v.peerSize = peer ? peer.size() : 0;
         v.peerLen  = 0;
     }
+
+    // Gaps on the colored side are bytes the base has alone.
+    v.hex.cells = diff_cells(v);
+    if (diff_reports(v))
+        v.hex.colors.gap = theme_fg(Scheme.diff_changed);
+    else
+        v.hex.colors.gap = v.hex.colors.header;
 }

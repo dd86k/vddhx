@@ -57,11 +57,11 @@ int ui_job_progress(const(View)* v)
 }
 
 /// Kind of background job, for its messages.
-enum JobKind { search, hash, export_ }
+enum JobKind { search, hash, export_, align_ }
 /// Ditto, as in "search canceled".
-immutable string[] JOB_NOUNS = ["search", "hash", "export"];
+immutable string[] JOB_NOUNS = ["search", "hash", "export", "alignment"];
 /// Ditto, as in "busy searching".
-immutable string[] JOB_VERBS = ["searching", "hashing", "exporting"];
+immutable string[] JOB_VERBS = ["searching", "hashing", "exporting", "aligning"];
 
 /// Run `walk` on `v`'s document on a worker, then `land(v)` on the UI thread.
 /// `v` is locked and edits refused until then, on `peer` too if the walk reads

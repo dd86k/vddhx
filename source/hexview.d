@@ -111,6 +111,19 @@ alias HexRedoFn = long function(void* user);
 /// See HexView.groupFn.
 alias HexGroupFn = void function(bool open, void* user);
 
+/// Grid cells with gaps between bytes, for aligned compare. Rows count cells,
+/// a gap cell holds no byte, and bytes keep their order.
+interface HexCells
+{
+    /// Cell count, gaps included.
+    long count() const;
+    /// Cell of byte `at`. The byte count gives the append slot's.
+    long cellOf(long at) const;
+    /// Byte in `cell`, or with `gap` set the first byte after it (the byte
+    /// count when none).
+    long byteAt(long cell, out bool gap) const;
+}
+
 /// Grid metrics in pixels, shared by the drawing modules.
 enum
 {
@@ -149,6 +162,7 @@ struct HexColors
     Color thumb  = Color( 90, 110, 150, 255);  /// Scrollbar thumb.
     Color view   = Color(190, 215, 255, 255);  /// Minimap view marker.
     Color viewWash = Color(150, 185, 235, 255); /// Ditto, wash, drawn translucent.
+    Color gap    = Color( 90,  90, 100, 255);  /// Gap cell glyphs, see HexCells.
 }
 
 /// Max row width, drawn or auto-fitted.
@@ -262,6 +276,9 @@ struct HexView
 
     /// Ignore all pointer and key input except the wheel.
     bool locked;
+
+    /// Optional gap cells. Null: one cell per byte. Read per frame.
+    HexCells cells;
 
     // Grid state, written by hexgrid. Other modules go through the hex_*
     // functions.
@@ -410,12 +427,13 @@ void hex_reset_scroll(ref HexView v)
     v.leftCol = 0;
 }
 
-/// Offset of the first visible byte. For syncing panels (diff). Offsets, since
-/// panels may differ in columns.
+/// Offset of the first visible byte, or of the next one when the top row starts
+/// with gaps. For syncing panels (diff). Offsets, since panels may differ in
+/// columns.
 long hex_top_offset(ref const(HexView) v)
 {
     int cols = v.columns > 0 ? v.columns : 16;
-    return v.topRow * cols;
+    return hex_snap(v, v.topRow * cols, false);
 }
 
 /// Scroll so the row holding `offset` is on top (rounded down to the row).
@@ -423,7 +441,103 @@ long hex_top_offset(ref const(HexView) v)
 void hex_set_top_offset(ref HexView v, long offset)
 {
     int cols = v.columns > 0 ? v.columns : 16;
-    v.topRow = offset > 0 ? offset / cols : 0;
+    v.topRow = offset > 0 ? hex_cell_of(v, offset) / cols : 0;
+}
+
+/// First visible cell, gaps counted. For syncing panels sharing cells.
+long hex_top_cell(ref const(HexView) v)
+{
+    int cols = v.columns > 0 ? v.columns : 16;
+    return v.topRow * cols;
+}
+
+/// Scroll so the row holding `cell` is on top. Unclamped.
+void hex_set_top_cell(ref HexView v, long cell)
+{
+    int cols = v.columns > 0 ? v.columns : 16;
+    v.topRow = cell > 0 ? cell / cols : 0;
+}
+
+/// Cell count, gaps included.
+long hex_cell_count(ref const(HexView) v)
+{
+    return v.cells ? v.cells.count() : cast(long) hex_total(v);
+}
+
+/// Cell of byte `at`.
+long hex_cell_of(ref const(HexView) v, long at)
+{
+    return v.cells ? v.cells.cellOf(at) : at;
+}
+
+/// Byte in `cell`, or -1 for a gap.
+long hex_byte_in(ref const(HexView) v, long cell)
+{
+    if (v.cells is null)
+        return cell;
+    bool gap;
+    long at = v.cells.byteAt(cell, gap);
+    return gap ? -1 : at;
+}
+
+/// Byte in `cell`. A gap gives the first byte after it, or the last one before
+/// it when `back` (-1 if none). Negative cells pass through.
+long hex_snap(ref const(HexView) v, long cell, bool back)
+{
+    if (v.cells is null || cell < 0)
+        return cell;
+    bool gap;
+    long at = v.cells.byteAt(cell, gap);
+    return gap && back ? at - 1 : at;
+}
+
+unittest
+{
+    // Bytes 0-3, three gaps, bytes 4-5.
+    static final class Gaps : HexCells
+    {
+        long count() const { return 9; }
+        long cellOf(long at) const { return at < 4 ? at : at + 3; }
+        long byteAt(long cell, out bool gap) const
+        {
+            if (cell < 4)
+                return cell;
+            gap = cell < 7 || cell >= 9;
+            return cell < 7 ? 4 : cell >= 9 ? 6 : cell - 3;
+        }
+    }
+
+    HexView v;
+    v.data = new ubyte[6];
+    v.columns = 4;
+    v.cells = new Gaps;
+    assert(hex_cell_count(v) == 9);
+    assert(hex_byte_in(v, 5) == -1);
+    assert(hex_byte_in(v, 8) == 5);
+    assert(hex_snap(v, 5, false) == 4);
+    assert(hex_snap(v, 5, true) == 3);
+    assert(hex_snap(v, -2, true) == -2);
+
+    hex_set_top_offset(v, 4); // cell 7, row 1
+    assert(v.topRow == 1);
+    assert(hex_top_offset(v) == 4); // row 1 starts with gaps
+    assert(hex_top_cell(v) == 4);
+
+    v.active = true;
+    v.cursor = 1;
+    assert(hex_step(v, HexMove.down, false, 4, 4)); // cell 5 is a gap: next byte
+    assert(v.cursor == 4);
+    assert(hex_step(v, HexMove.up, false, 4, 4)); // cell 3
+    assert(v.cursor == 3);
+    v.cursor = 5;                                   // cell 8, row 2
+    assert(hex_step(v, HexMove.up, false, 4, 4)); // cell 4 is a gap: byte before
+    assert(v.cursor == 3);
+    v.cursor = 4;                                   // cell 7
+    // Row 1 holds only byte 4 (cell 7): home and end stay.
+    assert(hex_step(v, HexMove.home, false, 4, 4) == false);
+    assert(hex_step(v, HexMove.end, false, 4, 4) == false);
+    assert(hex_step(v, HexMove.pageDown, false, 4, 2)); // cell 11, past the end
+    assert(v.cursor == 5);
 }
 
 unittest
@@ -570,7 +684,7 @@ void hex_center(ref HexView v, size_t pos, int coversTo = 0)
         rows = 1;
 
     int cols = v.columns > 0 ? v.columns : 16;
-    v.topRow = cast(long)(pos / cols) - hidden - rows / 2;
+    v.topRow = hex_cell_of(v, cast(long) pos) / cols - hidden - rows / 2;
     if (v.topRow < 0)
         v.topRow = 0;
 }
@@ -837,7 +951,7 @@ unittest
     assert(hex_fits(-8, 2, 8, 0, 200) == false);  // half scrolled off
 }
 
-/// Screen position to byte index, or -1. Hex and text columns are hittable.
+/// Screen position to cell index, or -1. Hex and text columns are hittable.
 /// `snap` assigns the gap after a pair to it, for hover tracking (a third of
 /// the hex lane is gaps).
 long hex_hit(ref const(HexLayout) lay, int bodyX, int bodyY, long topRow, int rowH,
@@ -864,8 +978,8 @@ long hex_hit(ref const(HexLayout) lay, int bodyX, int bodyY, long topRow, int ro
     return -1;
 }
 
-/// hex_hit for clicks and drags, never missing: gaps take the left byte, the
-/// space before text the last pair, past EOF the last byte.
+/// hex_hit for clicks and drags, never missing: spaces between pairs take the left
+/// cell, the space before text the last pair, past the end the last cell.
 long hex_drag_hit(ref const(HexLayout) lay, int bodyX, int bodyY, long topRow, int rowH,
     int cols, size_t total, int mx, int my)
 {
@@ -946,7 +1060,7 @@ void hex_edge_stop(ref HexView v)
     v.edgeRows = 0;
 }
 
-/// Byte index of cell `i` on `row`, or -1 past either end.
+/// Cell index of column `i` on `row`, or -1 past either end.
 long hex_index(long row, int cols, int i, size_t total)
 {
     if (row < 0)
@@ -1001,6 +1115,9 @@ bool hex_step(ref HexView v, HexMove move, bool extend, int cols, int visibleRow
     long dst = cast(long) v.cursor;
     bool low = v.editLow;
     int page = max(1, (visibleRows - 1) * cols);
+    // Row moves go by cells. Landing on a gap takes the byte beyond it, so the
+    // caret never sticks.
+    long cell = hex_cell_of(v, dst);
 
     // Byte-wise moves reset to the high nibble.
     final switch (move)
@@ -1008,12 +1125,12 @@ bool hex_step(ref HexView v, HexMove move, bool extend, int cols, int visibleRow
     case HexMove.none:     break;
     case HexMove.viewUp:   v.topRow -= 1; break;
     case HexMove.viewDown: v.topRow += 1; break;
-    case HexMove.up:       dst -= cols; low = false; break;
-    case HexMove.down:     dst += cols; low = false; break;
-    case HexMove.pageUp:   dst -= page; low = false; break;
-    case HexMove.pageDown: dst += page; low = false; break;
-    case HexMove.home:     dst -= dst % cols; low = false; break;
-    case HexMove.end:      dst += (cols - 1) - (dst % cols); low = false; break;
+    case HexMove.up:       dst = hex_snap(v, cell - cols, true); low = false; break;
+    case HexMove.down:     dst = hex_snap(v, cell + cols, false); low = false; break;
+    case HexMove.pageUp:   dst = hex_snap(v, cell - page, true); low = false; break;
+    case HexMove.pageDown: dst = hex_snap(v, cell + page, false); low = false; break;
+    case HexMove.home:     dst = hex_snap(v, cell - cell % cols, false); low = false; break;
+    case HexMove.end:      dst = hex_snap(v, cell + (cols - 1) - cell % cols, true); low = false; break;
     case HexMove.top:      dst = 0; low = false; break;
     case HexMove.bottom:   dst = caretMax; low = false; break;
     // A nibble when editing, a byte when extending or read-only.
@@ -1240,13 +1357,14 @@ unittest
 /// scrolling fully left if it fits there.
 void hex_reveal(ref HexView v, size_t cursor, int cols, int visibleRows)
 {
-    long row = cast(long)(cursor / cols);
+    long cell = hex_cell_of(v, cast(long) cursor);
+    long row = cell / cols;
     if (row < v.topRow)
         v.topRow = row;
     else if (row >= v.topRow + visibleRows)
         v.topRow = row - visibleRows + 1;
 
-    int start = hex_col_for(v.gridLay, cast(int)(cursor % cols));
+    int start = hex_col_for(v.gridLay, cast(int)(cell % cols));
     int end = start + 2;
     int pin = v.gridLay.hexStart;
     if (start - pin < v.leftCol)
@@ -1294,7 +1412,7 @@ void hex_fill_window(ref HexView v, int bodyH, long topRow, int rowH, int cols)
         return;
 
     size_t total = hex_total(v);
-    long rows  = (cast(long) total + cols - 1) / cols;
+    long rows  = (hex_cell_count(v) + cols - 1) / cols;
 
     long firstRow = topRow;
     long lastRow  = topRow + bodyH / rowH;
@@ -1306,9 +1424,13 @@ void hex_fill_window(ref HexView v, int bodyH, long topRow, int rowH, int cols)
         return;
     }
 
-    size_t start = cast(size_t)(firstRow * cols);
-    size_t need  = cast(size_t)((lastRow - firstRow + 1) * cols);
-    size_t end   = start + need < total ? start + need : total;
+    size_t start = cast(size_t) hex_snap(v, firstRow * cols, false);
+    size_t end   = cast(size_t) hex_snap(v, (lastRow + 1) * cols, false);
+    if (end > total)
+        end = total;
+    if (end <= start) // only gaps
+        return;
+    size_t need = end - start;
 
     if (v.revision && v.windowRev == *v.revision && v.windowUser == v.readUser &&
         start >= v.windowStart && end <= v.windowStart + v.windowLen)

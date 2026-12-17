@@ -1315,6 +1315,11 @@ void keys_diff(ref const(Files) f)
     type("{");
     expect(ui_probe().cursor == DIFF_B, "{ works from the other side too");
 
+    run("Toggle Content Alignment");
+    expect(ui_diff_aligned() == false, "Toggle Content Alignment drops to offsets");
+    run("Toggle Content Alignment");
+    expect(ui_diff_aligned(), "and back");
+
     press('2', CTRL);
     press('w', CTRL); // ends the diff
 }
