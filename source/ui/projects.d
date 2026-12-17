@@ -133,6 +133,18 @@ void ui_project_write(string path)
         }
     }
     p.layout = shell_layout(saved);
+    foreach (Pane* pane; panes)
+        foreach (View* v; pane.views)
+        {
+            // Once per pair, both sides kept.
+            Diff* d = v.diff;
+            if (d is null || d.base !is v)
+                continue;
+            uint* base = v in saved;
+            uint* against = d.against in saved;
+            if (base && against)
+                p.compares ~= ProjectCompare(*base, *against, d.wantContent);
+        }
     if (uint* id = &focusedView() in saved)
         p.focus = *id;
 
@@ -247,6 +259,17 @@ void ui_project_apply(string path, ref Project p)
 
     projectPath = path;
     shell_restore(p.layout, byId, all, p.focus);
+    foreach (ref const(ProjectCompare) c; p.compares)
+    {
+        View** base = c.base in byId;
+        View** against = c.against in byId;
+        if (base is null || against is null) // a side failed to open
+            continue;
+        diff_link(*base, *against);
+        // Disks and devices stay by offset, as when compared by hand.
+        if (c.content && ui_fixed((*base).doc) == false && ui_fixed((*against).doc) == false)
+            diff_realign((*base).diff);
+    }
     logInfo("opened project %s (%u files, %u missing)", path, p.documents.length - missing, missing);
     if (missing)
         ui_status("opened project %s, %u file(s) could not be opened",

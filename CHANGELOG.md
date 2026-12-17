@@ -20,8 +20,8 @@ layout and progress into a single file, to be resumed later.
 ### Added
 
 - **File**: Open Project, Save Project and Save Project As. A `.vddhxproj`
-  keeps the open files, their tabs, carets, bookmarks and the pane layout.
-  Opening one replaces the workspace.
+  keeps the open files, their tabs, carets, bookmarks, comparisons and the
+  pane layout. Opening one replaces the workspace.
 - **File**: Export Selection (`export-range`) writes the selected bytes to a
   file.
 - **View**: Flip Record Byte Order (`toggle-endian-record`) flips the byte

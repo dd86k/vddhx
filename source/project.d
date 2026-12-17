@@ -1,4 +1,5 @@
-/// Project files: documents, their views and bookmarks, and the pane layout.
+/// Project files: documents, their views and bookmarks, the pane layout and
+/// comparisons.
 ///
 /// Lines are `key value` like .vddhxrc, with its spellings for shared keys
 /// (prefs_set), and marks are ddhx bookmark lines. Each key applies to the last
@@ -47,6 +48,14 @@ struct ProjectDocument
     ProjectView[] views;    /// Its tabs. Empty opens one with the defaults.
 }
 
+/// Two views compared, see ui.diff.
+struct ProjectCompare
+{
+    uint base;              /// View compared against, normal colors.
+    uint against;           /// View opened to compare, colored.
+    bool content;           /// Aligned by content, else by offset.
+}
+
 /// Pane layout node, a split or a tab stack. Mirrors dentrite's DockNode.
 final class ProjectNode
 {
@@ -69,6 +78,7 @@ struct Project
 {
     ProjectDocument[] documents;    /// Files in opening order.
     ProjectNode layout;     /// Null to let the app place the views.
+    ProjectCompare[] compares; /// Comparisons, each view in one at most.
     uint focus;             /// View with keyboard focus, 0 for the app's choice.
 }
 
@@ -111,6 +121,8 @@ string project_format(ref const(Project) p)
         text.put("\nlayout\n");
         project_format_node(text, p.layout, 1);
     }
+    foreach (ref const(ProjectCompare) c; p.compares)
+        text.formattedWrite("compare %u %u %s\n", c.base, c.against, c.content ? "content" : "offset");
     if (p.focus)
         text.formattedWrite("focus %u\n", p.focus);
     return text.data;
@@ -126,6 +138,7 @@ string project_parse(const(char)[] text, ref const(Prefs) defaults, out Project 
     bool inView;        // a view was declared since the last document
     bool[uint] declared;
     bool[uint] placed;
+    bool[uint] compared;
     ProjectNode[] open; // splits still taking children
 
     foreach (const(char)[] raw; lineSplitter(text))
@@ -275,6 +288,10 @@ string project_parse(const(char)[] text, ref const(Prefs) defaults, out Project 
             if (node.split)
                 open ~= node;
             continue;
+        case "compare":
+            if (string error = project_compare(args, defaults, declared, compared, p))
+                return error;
+            continue;
         case "focus":
             uint id;
             if (args.length != 1 || project_id(args[0], id) == false)
@@ -343,6 +360,35 @@ void project_format_node(ref Appender!string text, const(ProjectNode) node, int 
             text.formattedWrite(" %u", id);
     }
     text.put('\n');
+}
+
+/// Parse `compare BASE AGAINST [content|offset]` arguments into `p`. Views must
+/// be `declared`, two, and not yet `compared`. Returns null, or the error.
+string project_compare(string[] args, ref const(Prefs) defaults, ref bool[uint] declared,
+    ref bool[uint] compared, ref Project p)
+{
+    ProjectCompare c;
+    c.content = defaults.diffAlign;
+    if (args.length < 2 || args.length > 3 ||
+        project_id(args[0], c.base) == false || project_id(args[1], c.against) == false)
+        return "expected 'compare <id> <id> [content|offset]'";
+    if (args.length == 3)
+    {
+        Prefs values;
+        if (prefs_set(values, "diff-align", args[2]) == false)
+            return "compare aligns by 'content' or 'offset'";
+        c.content = values.diffAlign;
+    }
+    if ((c.base in declared) is null || (c.against in declared) is null)
+        return "compare names no such view";
+    if (c.base == c.against)
+        return "view compared with itself";
+    if (c.base in compared || c.against in compared)
+        return "view compared twice";
+    compared[c.base] = true;
+    compared[c.against] = true;
+    p.compares ~= c;
+    return null;
 }
 
 /// Parse view id `text` into `id`, false unless a positive integer.
@@ -430,6 +476,7 @@ unittest
     p.layout = new ProjectNode;
     p.layout.shares = [ 1, 0.5 ];
     p.layout.children = [ left, right ];
+    p.compares = [ ProjectCompare(1, 2, true) ];
     p.focus = 2;
 
     string text = project_format(p);
@@ -463,6 +510,7 @@ layout
   split right 1 0.5
     tabs 1
     tabs 2
+compare 1 2 content
 focus 2
 `, text);
 
@@ -470,6 +518,7 @@ focus 2
     size_t line;
     assert(project_parse(text, defaults, back, line) is null);
     assert(back.documents == p.documents);
+    assert(back.compares == p.compares);
     assert(project_format(back) == text);
 
     // Hand-written: defaults fill in, marks sort, indentation is free.
@@ -480,6 +529,11 @@ focus 2
     assert(back.documents[0].marks == [ Bookmark(0x10, 2), Bookmark(0x20, 2) ]);
     assert(back.documents[0].views == [ ProjectView(3, 8, WriteMode.overwrite, HexBase.hex, 5, 5, 0) ]);
     assert(back.layout is null && back.focus == 0);
+
+    // Alignment left out: the default.
+    defaults.diffAlign = false;
+    assert(project_parse("version 1\ndocument a\nview 1\nview 2\ncompare 2 1\n", defaults, back, line) is null);
+    assert(back.compares == [ ProjectCompare(2, 1, false) ]);
 
     // Nested splits close in order, the star picks the shown tab.
     assert(project_parse("version 1\ndocument a\nview 1\nview 2\nview 3\nview 4\nlayout\n" ~
@@ -536,6 +590,11 @@ unittest
     assert(line == 7);
     fails(views ~ "tabs 1\nfocus 3\n");
     assert(line == 7);
+    fails(views ~ "compare 1 3\n");
+    fails(views ~ "compare 1 1\n");
+    fails(views ~ "compare 1 2 sideways\n");
+    fails(views ~ "compare 1 2\ncompare 2 1\n");
+    fails("version 1\ndocument a\nview 1\ncompare 1 2\nview 2\n");
     assert(fails("version 1\n\n# note\nview 1\n") == "'view' outside a document");
     assert(line == 4);
 }

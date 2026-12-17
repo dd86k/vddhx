@@ -1355,4 +1355,19 @@ void keys_project(ref const(Files) f)
     p = ui_probe();
     expect(p.panes == 2 && p.pane == 0 && p.path == f.nav && p.cursor == 0x200,
         "opening it again restores the saved state");
+
+    // A comparison between the two panes comes back aligned the same way.
+    diff_link(panes[0].views[panes[0].current], panes[1].views[panes[1].current]);
+    run("Toggle Content Alignment");
+    frame();
+    run("Save Project");
+    frame();
+    text = cast(string) read(f.project);
+    expect(text.canFind("compare 1 2 content"), "Save Project keeps comparisons");
+    run("Open Project");
+    frame();
+    View* v = &focusedView();
+    expect(v.diff && v.diff.base is v && v.diff.content && ui_diff_aligned(),
+        "and opening it compares them again, by content");
+    run("Stop Comparing");
 }
