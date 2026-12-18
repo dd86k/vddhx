@@ -4,13 +4,12 @@ module ui.script;
 
 import core.time : Duration, MonoTime, seconds;
 import std.algorithm.comparison : min;
-import std.algorithm.searching : canFind;
 import std.ascii : isAlphaNum;
 import std.file : exists, mkdirRecurse, readText, timeLastModified, write;
 import std.format : format;
 import std.functional : toDelegate;
-import std.path : baseName, buildPath, dirName, extension;
-import std.string : indexOf, toLower, toUpper;
+import std.path : baseName, buildPath, dirName;
+import std.string : indexOf;
 import std.utf : count;
 
 import dentrite.command : command;
@@ -594,26 +593,16 @@ string script_home(string path)
     return path;
 }
 
-/// Extensions too generic to name a format, lowercase without the dot.
-immutable string[] GENERIC_EXTS = [
-    "bin", "dat", "data", "dmp", "dump", "fw", "hex", "img", "mem", "out", "raw", "rom",
-];
-
-/// Name a stub gets when the extension doesn't say the format.
+/// Name of a new stub, selected so it is typed over first.
 enum string SCRIPT_UNTITLED = "Untitled";
 /// Column of the name in a stub's first line.
 enum size_t STUB_NAME = `structure "`.length;
 
-/// Starting script for `d`: named after its extension, detecting its first
-/// bytes. A generic or missing extension gives SCRIPT_UNTITLED and leaves the
-/// detect pattern commented out, since those bytes rarely identify a format.
+/// Starting script for `d`, named SCRIPT_UNTITLED. Its detect pattern of the
+/// first bytes is commented out, since extensions and opening bytes rarely
+/// name a format.
 string script_stub(Document* d)
 {
-    string ext = extension(d.title);
-    string low = ext.length > 1 ? toLower(ext[1 .. $]) : null;
-    bool generic = low is null || GENERIC_EXTS.canFind(low);
-    string name = generic ? SCRIPT_UNTITLED : toUpper(low);
-
     ubyte[4] head = void;
     ubyte[] got;
     try
@@ -627,8 +616,7 @@ string script_stub(Document* d)
         foreach (size_t i, ubyte b; got)
             magic ~= format(i ? " %02x" : "%02x", b);
     }
-    return format("structure \"%s\" : le;\n%sdetect `%s`;\n\nu8[$] data;\n",
-        name, generic ? "// " : "", magic);
+    return format("structure \"%s\" : le;\n// detect `%s`;\n\nu8[$] data;\n", SCRIPT_UNTITLED, magic);
 }
 
 /// Compile the script of `v` and show it on the document if it compiled.

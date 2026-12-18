@@ -63,10 +63,9 @@ cp assets/structures/*.vds ~/.config/vddhx/structures/
 - **Editing:** Tools > Edit Structure Script opens a script tab beside the
   file. The tab starts from the script the file was parsed with. If the file
   used a shipped script, it starts from a copy of that script, and
-  otherwise from a stub that detects the file's first bytes. A generic
-  extension (`.bin`, `.img`, `.rom`...) gives an `"Untitled"` stub, its name
-  selected and its `detect` commented out. Every edit that
-  compiles is shown on the file at once, whether or not `detect` matches it.
+  otherwise from an `"Untitled"` stub, its name selected for you to type
+  over, with a `detect` of the file's first bytes commented out. Every edit
+  that compiles is shown on the file at once, whether or not `detect` matches it.
   Ctrl+S saves the script to the folder above, naming a new script after its
   format. Closing the tab without saving puts back what the saved scripts give.
 - **Reloading:** other files read the scripts again when they are opened. The
