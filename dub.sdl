@@ -5,7 +5,7 @@ copyright "Copyright © 2026, dd86k <dd@dax.moe>"
 license "MIT"
 
 dependency "ddlogger" version="==1.0.0"
-dependency "ddhx" repository="git+https://github.com/dd86k/ddhx.git" version="fe4e9f11364bc3a1a3abd5d7e2720e3a18c36171"
+dependency "ddhx" repository="git+https://github.com/dd86k/ddhx.git" version="32a7d5180fb8701234081c71926a08c7c244b037"
 dependency "dentrite" repository="git+https://github.com/dd86k/dentrite.git" version="436bc2d8564220c35b2c1d76f13d48bd0608e9bc"
 dependency "sha3-d" version="==1.3.0"
 dependency "blake2-d" version="==1.0.0"

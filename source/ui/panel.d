@@ -6,6 +6,7 @@ import std.format : sformat;
 
 import bookmarks;
 import ddhx.editor : IDocumentEditor;
+import ddhx.editor.base : EditChange;
 import ddlogger;
 import hexview;
 import preferences : prefs;
@@ -445,31 +446,34 @@ void ui_end_typing(Document* d)
 /// caret. Updates `user`'s view size. Other views update in ui_frame.
 long hexUndo(void* user)
 {
-    View* v = cast(View*) user;
-    ui_end_typing(v.doc);
-    long at = -1;
-    try
-        at = v.doc.editor.undo();
-    catch (Exception e)
-        logError("undo failed: %s", e.msg);
-    ++v.doc.revision;
-    v.hex.dataSize = v.doc.editor.size();
-    structureEdited(v.doc, at);
-    return at;
+    return hexHistory(cast(View*) user, false);
 }
 /// Ditto.
 long hexRedo(void* user)
 {
-    View* v = cast(View*) user;
+    return hexHistory(cast(View*) user, true);
+}
+
+/// Undo or redo (`redo`) `v`'s document, shifting bookmarks and alignments by
+/// the bytes it changed. Returns the caret position, or -1.
+long hexHistory(View* v, bool redo)
+{
     ui_end_typing(v.doc);
     long at = -1;
+    EditChange change;
     try
-        at = v.doc.editor.redo();
+        at = redo ? v.doc.editor.redo(change) : v.doc.editor.undo(change);
     catch (Exception e)
-        logError("redo failed: %s", e.msg);
+        logError("%s failed: %s", redo ? "redo" : "undo", e.msg);
     ++v.doc.revision;
     v.hex.dataSize = v.doc.editor.size();
-    structureEdited(v.doc, at);
+    if (change.position < 0)
+        return at;
+
+    // Same-size part replaced in place, the rest added or removed past it
+    long common = change.removed < change.inserted ? change.removed : change.inserted;
+    ui_doc_shift(v.doc, change.position + common, change.inserted - change.removed);
+    structureEdited(v.doc, change.position);
     return at;
 }
 

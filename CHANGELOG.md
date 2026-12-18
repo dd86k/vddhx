@@ -29,7 +29,7 @@ line up, with gaps where one has bytes the other lacks.
   file.
 - **Compare**: Comparisons line up by content. Bytes one file has and the other
   lacks show as `??` gaps across from them, so the rest stays level after an
-  insertion. Edits keep it lined up. File > Align by Content
+  insertion. Edits, undo and redo keep it lined up. File > Align by Content
   (`toggle-diff-align`) switches a comparison to offsets, `diff-align offset`
   makes that the default. Disks and devices compare by offset.
 - **View**: Flip Record Byte Order (`toggle-endian-record`) flips the byte
@@ -61,6 +61,7 @@ line up, with gaps where one has bytes the other lacks.
 
 ### Fixed
 
+- Undo and redo keep bookmarks on their bytes.
 - A crashing find, skip or hash no longer leaves its tab locked.
 - **Windows**: Opening a disk tells a crashed elevation helper apart from an
   access error.

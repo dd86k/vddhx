@@ -25,7 +25,7 @@ package:
 /// `against` is tinted and reads the peer's bytes.
 ///
 /// Content alignment starts as a job. Until it lands, and while either size
-/// drifts from it (undo, reload), the pair shows by offset.
+/// drifts from it (reload), the pair shows by offset.
 struct Diff
 {
     /// View the diff was started from. Normal colors, the left side of `hunks`.

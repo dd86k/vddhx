@@ -396,6 +396,24 @@ void keys_marks()
     press(Key.home, CTRL);
     type("]");
     expect(ui_probe().cursor == at, "] steps to the next bookmark");
+
+    // Undo and redo move it like the insert did
+    press(Key.home, CTRL);
+    press(Key.insert);
+    type("0");
+    type("0");
+    press(Key.insert);
+    press('z', CTRL);
+    press(Key.home, CTRL);
+    type("]");
+    expect(ui_probe().cursor == at, "Ctrl+Z moves it back");
+    press('y', CTRL);
+    press(Key.home, CTRL);
+    type("]");
+    expect(ui_probe().cursor == at + 1, "Ctrl+Y moves it again");
+    press('z', CTRL);
+    press(Key.home, CTRL);
+    type("]");
     press('b', CTRL);
     expect(ui_probe().marks == 0, "Ctrl+B again clears it");
 }
@@ -1319,6 +1337,24 @@ void keys_diff(ref const(Files) f)
     expect(ui_diff_aligned() == false, "Toggle Content Alignment drops to offsets");
     run("Toggle Content Alignment");
     expect(ui_diff_aligned(), "and back");
+
+    // Undo and redo shift the alignment, no new job
+    char[256] buf = void;
+    bool message;
+    press('2', CTRL);
+    press(Key.home, CTRL);
+    press(Key.insert);
+    type("0");
+    type("0");
+    press(Key.insert);
+    ui_status_dismiss();
+    press('z', CTRL);
+    const(char)[] line = ui_status_line(buf, message);
+    expect(ui_diff_aligned() && line.canFind("aligned") == false, "Ctrl+Z keeps the alignment");
+    press('y', CTRL);
+    line = ui_status_line(buf, message);
+    expect(ui_diff_aligned() && line.canFind("aligned") == false, "and Ctrl+Y");
+    press('z', CTRL);
 
     press('2', CTRL);
     press('w', CTRL); // ends the diff
