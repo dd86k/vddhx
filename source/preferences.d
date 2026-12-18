@@ -18,7 +18,7 @@ import std.system : Endian;
 import bindings : Binding, bind_apply, bind_defaults, bind_edited, bind_lines, bind_parse_binding;
 import ddhx.charset : Charset, ASCII, findCharset;
 import ddlogger;
-import hexview : HEX_COLUMNS_MAX, HexBase;
+import hexview : HEX_COLUMNS_MAX, HexBase, MINIMAP_WIDTH, MINIMAP_WIDTH_MAX, MINIMAP_WIDTH_MIN;
 import os.path : findConfig, getSystemFolder, getUserConfigFolder;
 import statusline : STATUS_FORMAT, STATUS_SELECTION;
 import theme : theme_color, theme_defaults, theme_exists;
@@ -43,6 +43,7 @@ struct Prefs
     WriteMode writemode;    /// Change write mode default.
     HexBase address;        /// Offset base default.
     Minimap minimap = Minimap.on; /// Minimap shading, or a plain scrollbar.
+    int minimapWidth = MINIMAP_WIDTH; /// Minimap width in pixels.
     bool crumbs = true;     /// Show breadcrumbs.
     bool fieldTips = true;  /// Name the structure field under the pointer.
     bool recent = true;     /// Remember opened files, see recent.d.
@@ -71,7 +72,7 @@ enum Minimap
 
 /// All keys, in the order a new file lists them.
 immutable string[] PREFS_KEYS = [
-    "columns", "charset", "endian", "writemode", "address", "minimap",
+    "columns", "charset", "endian", "writemode", "address", "minimap", "minimap-width",
     "breadcrumbs", "field-tooltips", "recent-files", "diff-caret", "diff-align", "fontsize",
     "font", "monofont", "theme", "theme-dark", "theme-light", "status-format",
     "status-selection",
@@ -224,6 +225,16 @@ bool prefs_set(ref Prefs p, string key, string value)
         case "offset":  p.diffAlign = false; return true;
         default:        return false;
         }
+    case "minimap-width":
+        int px;
+        try
+            px = to!int(value);
+        catch (Exception)
+            return false;
+        if (px < MINIMAP_WIDTH_MIN || px > MINIMAP_WIDTH_MAX)
+            return false;
+        p.minimapWidth = px;
+        return true;
     case "fontsize":
         int pt;
         try
@@ -273,6 +284,7 @@ string prefs_get(ref const(Prefs) p, string key)
     case "recent-files": return p.recent ? "on" : "off";
     case "diff-caret":  return p.diffCaret ? "on" : "off";
     case "diff-align":  return p.diffAlign ? "content" : "offset";
+    case "minimap-width": return to!string(p.minimapWidth);
     case "fontsize":    return to!string(p.fontsize);
     case "font":        return prefs_quote(p.font);
     case "monofont":    return prefs_quote(p.monofont);
@@ -543,6 +555,10 @@ unittest
     assert(prefs_get(p, "minimap") == "entropy");
     assert(prefs_set(p, "recent-files", "off") && p.recent == false);
     assert(prefs_get(p, "recent-files") == "off");
+    assert(prefs_set(p, "minimap-width", "32") && p.minimapWidth == 32);
+    assert(prefs_get(p, "minimap-width") == "32");
+    assert(prefs_set(p, "minimap-width", "4") == false);
+    assert(prefs_set(p, "minimap-width", "wide") == false);
     assert(prefs_set(p, "fontsize", "18"));
     assert(p.fontsize == 18);
     assert(prefs_get(p, "fontsize") == "18");

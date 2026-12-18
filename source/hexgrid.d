@@ -197,7 +197,7 @@ final class HexGrid : Node
         HexView* v = view;
         size_t total = hex_total(*v);
 
-        stripW = v.minimap ? MINIMAP_WIDTH : SCROLLBAR_WIDTH;
+        stripW = v.minimap ? clamp(v.minimapWidth, MINIMAP_WIDTH_MIN, MINIMAP_WIDTH_MAX) : SCROLLBAR_WIDTH;
         bodyW = max(0, cast(int) size.w - stripW);
         bodyH = max(0, cast(int) size.h - rowH);
 

@@ -508,6 +508,7 @@ void wireView(View* v)
 public void ui_view_prepare(View* v)
 {
     v.hex.minimap = prefs.minimap != Minimap.off;
+    v.hex.minimapWidth = prefs.minimapWidth;
     v.hex.mapMode = prefs.minimap == Minimap.entropy ? HexMapMode.entropy : HexMapMode.classes;
     v.hex.colors = theme_hex();
     // A comparison recolors the colored side without touching its bytes.

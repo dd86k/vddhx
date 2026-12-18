@@ -134,7 +134,9 @@ interface HexCells
 /// Grid metrics in pixels, shared by the drawing modules.
 enum
 {
-    MINIMAP_WIDTH = 16,         /// pixels
+    MINIMAP_WIDTH = 16,         /// pixels, default
+    MINIMAP_WIDTH_MIN = 8,      /// pixels, narrowest setting
+    MINIMAP_WIDTH_MAX = 96,     /// pixels, widest setting
     MINIMAP_BLOCK = 3,          /// pixels per cell
     MINIMAP_PROBE = 256,        /// bytes sampled per cell
     MINIMAP_ENTROPY_PROBE = 1024, /// ditto, entropy shading: fewer bytes undercount
@@ -197,6 +199,8 @@ struct HexView
     HexBase offsetBase;
     /// Minimap ribbon. False shows a plain scrollbar instead. Read per frame.
     bool minimap = true;
+    /// Ribbon width in pixels, MINIMAP_WIDTH_MIN to MINIMAP_WIDTH_MAX. Read per frame.
+    int minimapWidth = MINIMAP_WIDTH;
     /// Minimap shading. Read per frame.
     HexMapMode mapMode;
 

@@ -31,7 +31,7 @@ import dentrite.widgets.textbox : TextBox;
 
 import bindings;
 import ddhx.charset : Charset, charsets;
-import hexview : HexBase;
+import hexview : HexBase, MINIMAP_WIDTH_MAX, MINIMAP_WIDTH_MIN;
 import preferences;
 import recent : recent_clear, recent_count;
 import theme : SCHEMES, SCHEME_UI, Scheme, SchemeInfo, theme_bg, theme_changed, theme_copy,
@@ -297,6 +297,13 @@ Node settings_appearance()
             "A font file or name, empty for the default."),
         field("Minimap", choice(MINIMAPS, () => cast(int) prefs.minimap,
             (int i) { prefs.minimap = cast(Minimap) i; save(); })),
+        field("Minimap width", entry("Minimap width", () => prefs_get(prefs, "minimap-width"), (string s) {
+            if (prefs_set(prefs, "minimap-width", s) == false)
+                return false;
+            save();
+            return true;
+        })),
+        note(format("In pixels, %d to %d.", MINIMAP_WIDTH_MIN, MINIMAP_WIDTH_MAX)),
         field("", checkbox(bound(() => prefs.crumbs, (bool b) { prefs.crumbs = b; save(); }),
             "Breadcrumbs")),
         field("", checkbox(bound(() => prefs.fieldTips, (bool b) { prefs.fieldTips = b; save(); }),

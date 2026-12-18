@@ -35,6 +35,7 @@ line up, with gaps where one has bytes the other lacks.
 - **View**: Entropy Minimap (`toggle-entropy`, `minimap entropy`) shades
   the minimap by how random the bytes are, so padding, code and compressed or
   encrypted data stand apart across the whole file.
+- **Settings**: Minimap width (`minimap-width`, 8 to 96 pixels).
 - **View**: Flip Record Byte Order (`toggle-endian-record`) flips the byte
   order of the whole structure record at the caret.
 - **Tools**: Hash... adds SHA-3, SHAKE128, SHAKE256, BLAKE2b, BLAKE2s and
