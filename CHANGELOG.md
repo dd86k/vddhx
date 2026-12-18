@@ -11,11 +11,14 @@ Rules:
 
 ## Unreleased
 
-Project files, Structure Overlay scripts and editor, and additional hashes.
+Project files, Structure Overlay scripts and editor, comparisons aligned by
+content, and additional hashes.
 
 It's true! You can now script structure overlays for your reverse engineering
 projects. And saving your current work as a project allows you to save your
-layout and progress into a single file, to be resumed later.
+layout and progress into a single file, to be resumed later. Comparing two
+versions of a file no longer turns red past the first inserted byte: both sides
+line up, with gaps where one has bytes the other lacks.
 
 ### Added
 
@@ -24,6 +27,11 @@ layout and progress into a single file, to be resumed later.
   pane layout. Opening one replaces the workspace.
 - **File**: Export Selection (`export-range`) writes the selected bytes to a
   file.
+- **Compare**: Comparisons line up by content. Bytes one file has and the other
+  lacks show as `??` gaps across from them, so the rest stays level after an
+  insertion. Edits keep it lined up. File > Align by Content
+  (`toggle-diff-align`) switches a comparison to offsets, `diff-align offset`
+  makes that the default. Disks and devices compare by offset.
 - **View**: Flip Record Byte Order (`toggle-endian-record`) flips the byte
   order of the whole structure record at the caret.
 - **Tools**: Hash... adds SHA-3, SHAKE128, SHAKE256, BLAKE2b, BLAKE2s and
@@ -38,11 +46,6 @@ layout and progress into a single file, to be resumed later.
 - **Tools**: Edit Structure Script opens a script tab beside the file. Edits
   show on the file as you type, colored, with errors underlined and under the
   editor. Ctrl+S saves to the structure folder.
-- **Compare**: Comparisons line up by content. Bytes one file has and the other
-  lacks show as `??` gaps across from them, so the rest stays level after an
-  insertion. File > Align by Content (`toggle-diff-align`) switches a
-  comparison to offsets, `diff-align offset` makes that the default. Disks and
-  devices compare by offset.
 
 ### Changed
 
