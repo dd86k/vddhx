@@ -53,7 +53,7 @@ public enum
     CMD_ZOOM_IN, CMD_ZOOM_OUT, CMD_ZOOM_RESET,
     CMD_MINIMAP, CMD_MINIMAP_OFF, CMD_MINIMAP_CLASSES, CMD_MINIMAP_ENTROPY, CMD_CRUMBS, CMD_FIELD_TIPS, CMD_ENDIAN, CMD_ENDIAN_RECORD,
     CMD_COLUMNS, CMD_CHARSET, CMD_ADDRESS,
-    CMD_HASH, CMD_SCRIPT,
+    CMD_HASH, CMD_STRUCTURE_SET, CMD_SCRIPT,
     CMD_SETTINGS, CMD_KEYS, CMD_ABOUT, CMD_QUIT,
     // Key bindings only.
     CMD_LEFT, CMD_RIGHT, CMD_UP, CMD_DOWN, CMD_HOME, CMD_END, CMD_TOP, CMD_BOTTOM,
@@ -156,6 +156,8 @@ public immutable Entry[] COMMANDS = [
         ~ "oct octal"),
     Entry("Hash...",                "", CMD_HASH,          "checksum digest crc crc32 crc64 md5 sha sha1 sha256 "
         ~ "sha512 sha3 shake blake2 blake2b blake2s blake3 ripemd fingerprint verify"),
+    Entry("Set Structure...",       "", CMD_STRUCTURE_SET, "structure format template dsl vds parse fields "
+        ~ "overlay pick choose apply firmware none"),
     Entry("Edit Structure Script",  "", CMD_SCRIPT,        "structure format template dsl vds parse fields "
         ~ "overlay write author"),
     Entry("Settings",               "", CMD_SETTINGS,      "preferences options configure defaults rc vddhxrc"),
@@ -278,6 +280,7 @@ public immutable MenuDef[] MENUS = [
     ]),
     MenuDef("&Tools", [
         MenuRow("Hash...", CMD_HASH),
+        MenuRow("Set Structure...", CMD_STRUCTURE_SET),
         MenuRow("Edit Structure Script", CMD_SCRIPT),
     ]),
     MenuDef("&Help", [
@@ -475,6 +478,7 @@ public void ui_omni_run(int id)
     case CMD_CHARSET:   ui_charset_prompt();         return;
     case CMD_ADDRESS:   ui_address_prompt();         return;
     case CMD_HASH:      ui_hash_prompt();            return;
+    case CMD_STRUCTURE_SET: ui_structure_prompt();   return;
     case CMD_OPEN_DEVICE: ui_open_device_prompt();   return;
     case CMD_REPLACE:       ui_write_prompt(false, false); return;
     case CMD_INSERT:        ui_write_prompt(true, false);  return;

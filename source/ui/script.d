@@ -4,12 +4,13 @@ module ui.script;
 
 import core.time : Duration, MonoTime, seconds;
 import std.algorithm.comparison : min;
+import std.algorithm.searching : canFind;
 import std.ascii : isAlphaNum;
 import std.file : exists, mkdirRecurse, readText, timeLastModified, write;
 import std.format : format;
 import std.functional : toDelegate;
 import std.path : baseName, buildPath, dirName, extension;
-import std.string : indexOf, toUpper;
+import std.string : indexOf, toLower, toUpper;
 import std.utf : count;
 
 import dentrite.command : command;
@@ -24,11 +25,12 @@ import dentrite.widgets.textarea : TextArea, TextDocument, TextEdit, TextPos, te
 
 import dsl.ast : Script;
 import dsl.lexer : ScriptError;
-import dsl.load : dsl_dir, dsl_example, dsl_new_path, DSL_EXT;
+import dsl.load : dsl_choices, dsl_dir, dsl_example, dsl_new_path, DSL_EXT;
 import dsl.parser : dsl_compile;
 import dsl.run : dsl_matches, ScriptStructure;
 import bindings : bind_keys;
 import ddlogger;
+import omnibar : omni_prompt, omni_select;
 import structure;
 import ui;
 import ui.highlight : script_highlight;
@@ -62,6 +64,7 @@ public View* ui_script_open(Document* d)
     e.saved = e.path ? text : null;
     e.base = text;
     e.text = new TextDocument(text);
+    e.untitled = e.path is null && text.indexOf(`"` ~ SCRIPT_UNTITLED ~ `"`) == STUB_NAME - 1;
     e.text.highlighter = toDelegate(&script_highlight);
     e.text.subscribe((ref const TextEdit _) { script_apply(v, e); });
     edits[v] = e;
@@ -88,6 +91,11 @@ package Node script_page(View* v, Signal!uint stamp, out Node focus)
         accessName: "Structure script");
     e.area = area;
     focus = area;
+    if (e.untitled) // the name to type first
+    {
+        area.select(TextPos(0, STUB_NAME), TextPos(0, STUB_NAME + SCRIPT_UNTITLED.length));
+        e.untitled = false;
+    }
 
     /// Where Save puts the script.
     string where()
@@ -127,6 +135,8 @@ package Node script_page(View* v, Signal!uint stamp, out Node focus)
         uint line, col;
         if (script_problem(e, line, col) !is null || e.live is null)
             return null;
+        if (e.live.source().detect.length == 0)
+            return format("Showing %s. It has no detect pattern, Tools > Set Structure picks it.", e.live.name());
         if (e.matches == false)
             return format("Showing %s. Its detect patterns don't match this file.", e.live.name());
         return format("Showing %s.", e.live.name());
@@ -434,6 +444,7 @@ final class ScriptEdit
     string[] imports;       /// files the last compile imported, full paths
     string importStamp;     /// their times at the last compile
     string appliedStamp;    /// their times when the bound structure compiled
+    bool untitled;          /// stub named SCRIPT_UNTITLED, its name not selected yet
 }
 
 /// Script tab state by view.
@@ -486,6 +497,88 @@ string script_source(Document* d, out string path)
     return script_stub(d);
 }
 
+/// Structure prompt: the document and the scripts it lists, compiled when it
+/// opened. Row 0 is none, row i is choices[i - 1].
+struct StructurePrompt
+{
+    Document* doc;
+    Script[] choices;
+    size_t user; /// leading choices from the user folder
+}
+/// Ditto.
+__gshared StructurePrompt structPrompt;
+
+/// Prompt for the structure of the focused document, from every script,
+/// detect patterns or not.
+public void ui_structure_prompt()
+{
+    if (ui_on_hex() == false || focusedDoc.editor is null)
+        return;
+    string[] errors;
+    Script[] choices = dsl_choices(errors, structPrompt.user);
+    foreach (string e; errors)
+        logWarning("structure script %s", e);
+    if (errors.length)
+        ui_status("Structure script %s", errors[0]);
+    structPrompt.doc = &focusedDoc();
+    structPrompt.choices = choices;
+    promptKind = PromptKind.structure;
+    omni_prompt(omni, "structure name");
+    omni_select(omni, ui_structure_current());
+}
+
+/// Row of the structure bound to the prompt's document, 0 for none.
+int ui_structure_current()
+{
+    ScriptStructure s = cast(ScriptStructure) structure_impl(structPrompt.doc.structure);
+    if (s is null)
+        return 0;
+    foreach (size_t i, Script c; structPrompt.choices)
+        if (c.name == s.source().name && c.file == s.source().file)
+            return cast(int) i + 1;
+    return 0;
+}
+
+/// Structure prompt rows: none, then each script with where it comes from.
+package void ui_structure_rows(scope void delegate(string, string, int, bool, bool, string) put)
+{
+    int current = ui_structure_current();
+    put("None", current == 0 ? "current" : "no overlay", 0, false, false, null);
+    string dir = dsl_dir();
+    foreach (size_t i, Script c; structPrompt.choices)
+    {
+        string from = i < structPrompt.user ? script_home(buildPath(dir, c.file)) : "shipped";
+        if (c.detect.length == 0)
+            from ~= ", by hand";
+        if (current == i + 1)
+            from ~= "  -  current";
+        put(ui_row_text(c.name), ui_row_text(from), cast(int) i + 1, false, false, "vds");
+    }
+}
+
+/// Bind the structure of prompt row `id` to the prompt's document.
+package void ui_structure_commit(int id)
+{
+    Document* d = structPrompt.doc;
+    Script[] choices = structPrompt.choices;
+    structPrompt = StructurePrompt.init;
+    if (id < 0 || id > choices.length || d is null || d.editor is null)
+        return;
+    if (id == 0)
+    {
+        d.structure = StructureCache.init;
+        ui_status("no structure");
+    }
+    else
+    {
+        Script s = choices[id - 1];
+        d.structure = structure_bind(new ScriptStructure(s), documentReader(d), d.editor.size());
+        logInfo("structure %s picked by hand", s.name);
+        ui_status("structure %s", s.name);
+    }
+    redrawWanted = true;
+}
+
 /// `path` with the home folder as "~".
 string script_home(string path)
 {
@@ -500,12 +593,25 @@ string script_home(string path)
     return path;
 }
 
+/// Extensions too generic to name a format, lowercase without the dot.
+immutable string[] GENERIC_EXTS = [
+    "bin", "dat", "data", "dmp", "dump", "fw", "hex", "img", "mem", "out", "raw", "rom",
+];
+
+/// Name a stub gets when the extension doesn't say the format.
+enum string SCRIPT_UNTITLED = "Untitled";
+/// Column of the name in a stub's first line.
+enum size_t STUB_NAME = `structure "`.length;
+
 /// Starting script for `d`: named after its extension, detecting its first
-/// bytes.
+/// bytes. A generic or missing extension gives SCRIPT_UNTITLED and leaves the
+/// detect pattern commented out, since those bytes rarely identify a format.
 string script_stub(Document* d)
 {
     string ext = extension(d.title);
-    string name = ext.length > 1 ? toUpper(ext[1 .. $]) : "Untitled";
+    string low = ext.length > 1 ? toLower(ext[1 .. $]) : null;
+    bool generic = low is null || GENERIC_EXTS.canFind(low);
+    string name = generic ? SCRIPT_UNTITLED : toUpper(low);
 
     ubyte[4] head = void;
     ubyte[] got;
@@ -520,7 +626,8 @@ string script_stub(Document* d)
         foreach (size_t i, ubyte b; got)
             magic ~= format(i ? " %02x" : "%02x", b);
     }
-    return format("structure \"%s\" : le;\ndetect `%s`;\n\nu8[$] data;\n", name, magic);
+    return format("structure \"%s\" : le;\n%sdetect `%s`;\n\nu8[$] data;\n",
+        name, generic ? "// " : "", magic);
 }
 
 /// Compile the script of `v` and show it on the document if it compiled.

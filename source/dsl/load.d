@@ -160,6 +160,24 @@ IStructure dsl_detect_bundled(const(ubyte)[] head)
     return null;
 }
 
+/// Scripts a document can use: those in `dir` by file name, then the shipped
+/// ones no user script shares a name with. `user` gets how many came from
+/// `dir`, compile failures go to `errors`.
+Script[] dsl_choices(ref string[] errors, out size_t user, string dir = dsl_dir())
+{
+    Script[] scripts = dsl_load(dir, errors);
+    user = scripts.length;
+    foreach (Script s; dsl_bundled())
+    {
+        bool taken;
+        foreach (Script u; scripts[0 .. user])
+            taken = taken || u.name == s.name;
+        if (taken == false)
+            scripts ~= s;
+    }
+    return scripts;
+}
+
 unittest
 {
     import std.file : mkdirRecurse, remove, rmdirRecurse, tempDir, write;
@@ -209,4 +227,17 @@ unittest
     structure_test_bind(run, [ 'C', 0, 1, 2 ]);
     uint line, col;
     assert(run.fault(line, col) == "lib.vds:3:8: division by zero" && line == 0, run.fault(line, col));
+
+    // No detect: never detected, still offered. A user PNG hides the shipped one.
+    write(buildPath(dir, "d.vds"), "structure \"Firmware\" : le; u8[$] all;");
+    write(buildPath(dir, "png.vds"), "structure \"PNG\" : be; u8[$] all;");
+    errors = null;
+    assert(dsl_detect(cast(const(ubyte)[]) "\0\0\0\0", errors, dir) is null);
+    string names;
+    size_t user;
+    foreach (Script c; dsl_choices(errors, user, dir))
+        names ~= c.name ~ "/" ~ c.file ~ " ";
+    assert(names == "A/a.vds B/b.vds C/c.vds Firmware/d.vds PNG/png.vds "
+        ~ "JPEG/jpeg.vds GIF/gif.vds ZIP/zip.vds RIFF/riff.vds BMP/bmp.vds ", names);
+    assert(user == 5);
 }

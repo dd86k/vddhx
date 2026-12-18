@@ -51,6 +51,8 @@ line up, with gaps where one has bytes the other lacks.
 - **Tools**: Edit Structure Script opens a script tab beside the file. Edits
   show on the file as you type, colored, with errors underlined and under the
   editor. Ctrl+S saves to the structure folder.
+- **Tools**: Set Structure picks a script by hand. Scripts may skip `detect`,
+  for firmware and other formats without a signature.
 
 ### Changed
 

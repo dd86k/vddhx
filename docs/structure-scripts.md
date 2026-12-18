@@ -58,10 +58,14 @@ cp assets/structures/*.vds ~/.config/vddhx/structures/
 - **Detection:** opening a file tries each script, sorted by file name, and
   the first whose `detect` pattern matches is used. Your scripts are tried
   before the shipped ones, so a script can replace one.
+- **Picking:** Tools > Set Structure lists every script, with or without
+  `detect`, and None. The pick lasts until the file is closed.
 - **Editing:** Tools > Edit Structure Script opens a script tab beside the
   file. The tab starts from the script the file was parsed with. If the file
   used a shipped script, it starts from a copy of that script, and
-  otherwise from a stub that detects the file's first bytes. Every edit that
+  otherwise from a stub that detects the file's first bytes. A generic
+  extension (`.bin`, `.img`, `.rom`...) gives an `"Untitled"` stub, its name
+  selected and its `detect` commented out. Every edit that
   compiles is shown on the file at once, whether or not `detect` matches it.
   Ctrl+S saves the script to the folder above, naming a new script after its
   format. Closing the tab without saving puts back what the saved scripts give.
@@ -158,13 +162,15 @@ detect PATTERN [| PATTERN ...];
 ```
 
 - `structure` comes first and appears once. The name is shown in the UI and
-  the log. A file without it is a [library](#imports-and-libraries).
+  the log. Name the format, not the file extension: `"ESP32 App Image"`, not
+  `"BIN"`. A file without it is a [library](#imports-and-libraries).
 - The byte order is required. It applies to every number field unless the
   field or an `order =` statement overrides it. For a format where the order
   doesn't matter, or one that sets it from its own bytes, pick either.
 - `detect` lists patterns that are matched against the first 64 bytes of the
-  file. Any one of them matching is enough. A script needs at least one
-  `detect` statement, and it may appear several times.
+  file. Any one of them matching is enough, and `detect` may appear several
+  times. A script without one is never picked on open, only with
+  Tools > Set Structure. That suits firmware and other formats with no magic.
 
 ```d
 detect `x:50 4b 03 04` | `x:50 4b 05 06`;

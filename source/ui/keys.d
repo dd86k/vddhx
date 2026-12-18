@@ -1217,6 +1217,31 @@ void keys_script(ref const(Files) f)
     expect(ui_script_path(v) == saved, "it reopens from the saved file");
     press('w', CTRL);
     expect(ui_probe().panes == panes, "the emptied pane closes with it");
+
+    // A script without detect is never picked on open, only by hand.
+    write(buildPath(dirName(saved), "firmware.vds"), "structure \"Boot ROM\" : le; u8[4] head; u8[$] rest;");
+    run("Set Structure");
+    Probe sp = ui_probe();
+    expect(sp.omni && sp.mode == OmniMode.prompt, "Set Structure raises its prompt");
+    type("boot rom");
+    press(Key.enter);
+    expect(structure_name(d.structure) == "Boot ROM", "a detect-less script is picked by name");
+    run("Set Structure");
+    type("none");
+    press(Key.enter);
+    expect(structure_impl(d.structure) is null, "None drops the overlay");
+    press('w', CTRL);
+
+    // A file whose extension says nothing starts from an untitled stub, its
+    // name selected.
+    press('t', CTRL);
+    type("00");
+    run("Edit Structure Script");
+    v = &focusedView();
+    d = v.doc;
+    type("Boot ROM");
+    expect(structure_name(d.structure) == "Boot ROM", "typing replaces the selected name");
+    press('w', CTRL);
     press('w', CTRL);
 }
 

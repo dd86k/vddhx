@@ -59,6 +59,7 @@ enum PromptKind
     write,
     select,
     hash,
+    structure,
 }
 /// Ditto. Only valid while the box is in OmniMode.prompt.
 __gshared PromptKind promptKind;
@@ -306,6 +307,9 @@ const(OmniItem)[] ui_omni_items()
             break;
         case PromptKind.hash:
             ui_hash_rows(&put);
+            break;
+        case PromptKind.structure:
+            ui_structure_rows(&put);
             break;
         }
         break;
@@ -570,6 +574,7 @@ void ui_omni_accept(OmniMode mode, int id, bool transfer = false)
         case PromptKind.hash:
             ui_hash_commit(id);
             return; // the hashes tab has focus, or the commit gave it back
+        case PromptKind.structure: ui_structure_commit(id); break;
         }
         focusedView.hex.takeFocus = true;
         break;

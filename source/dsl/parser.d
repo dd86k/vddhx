@@ -337,9 +337,6 @@ private struct Parser
             else
                 s.top ~= statement();
         }
-
-        if (s.name && s.detect.length == 0)
-            fail(cur, "no detect pattern, nothing would pick this structure");
         return s;
     }
 
@@ -1238,7 +1235,7 @@ unittest
     assert(s.structs["Ihdr"].body[1].type.kind == TypeKind.enum_);
 
     enum string H = "structure \"T\" : le; detect `x:00`;\n";
-    assertThrown!ScriptError(dsl_compile(`structure "T" : le;`));                  // no detect
+    assert(dsl_compile(`structure "T" : le;`).detect.length == 0);                // picked by hand
     assertThrown!ScriptError(dsl_compile("structure \"T\"; detect `x:00`;"));       // no order
     assertThrown!ScriptError(dsl_compile(H ~ "u32 x; u8 y == z;"));                // unknown name
     assertThrown!ScriptError(dsl_compile(H ~ "Nope x;"));                          // unknown type
