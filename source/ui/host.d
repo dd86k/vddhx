@@ -72,6 +72,13 @@ string host_paste()
     return window.clipboard();
 }
 
+/// Open `url` with the system's handler, a folder in the file manager. False
+/// if the system refused it.
+bool host_open_url(string url)
+{
+    return window.openUrl(url);
+}
+
 /// Native Open or Save dialog, async: `picked` gets the path, not called on
 /// cancel.
 void host_pick(PickFn picked, bool save, const(PickFilter)[] filters = null)

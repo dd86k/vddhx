@@ -4,6 +4,7 @@ module ui.script;
 
 import core.time : Duration, MonoTime, seconds;
 import std.algorithm.comparison : min;
+import std.array : replace;
 import std.ascii : isAlphaNum;
 import std.file : exists, mkdirRecurse, readText, timeLastModified, write;
 import std.format : format;
@@ -34,7 +35,7 @@ import structure;
 import ui;
 import ui.complete : complete_roles;
 import ui.highlight : script_highlight;
-import ui.host : host_ask;
+import ui.host : host_ask, host_open_url;
 import ui.shell : shell_dirty;
 
 /// Bring `d`'s script tab to front, opened beside the focused pane if none.
@@ -218,6 +219,7 @@ package Node script_page(View* v, Signal!uint stamp, out Node focus)
         menu("Script")(
             save,
             menuItem(command("Revert to Saved", &revert, enabled: &revertable)),
+            menuItem(command("Show Script Folder", () { ui_script_folder(); script_focus(v); })),
             menuSeparator(),
             menuItem(command("Go to Problem", &show, enabled: &located))),
         menu("Edit")(
@@ -250,6 +252,72 @@ void script_focus(View* v)
 {
     v.hex.takeFocus = true; // see shell_page_focus
     shell_dirty();
+}
+
+/// Show the structure folder in the file manager, creating it if missing.
+public void ui_script_folder()
+{
+    string dir = dsl_dir();
+    if (dir is null)
+    {
+        ui_status("no config folder for structure scripts");
+        return;
+    }
+    try
+        mkdirRecurse(dir);
+    catch (Exception x)
+    {
+        ui_status("couldn't create %s: %s", script_home(dir), x.msg);
+        return;
+    }
+    string url = script_folder_url(dir);
+    version (Screenshots)
+    {
+        if (uiUrlAuto)
+        {
+            uiUrls ~= url;
+            return;
+        }
+    }
+    if (host_open_url(url) == false)
+        ui_status("couldn't open %s", script_home(dir));
+}
+
+/// `file:` URL of the absolute path `dir`, bytes outside letters, digits and
+/// `-._~/:` percent-encoded.
+string script_folder_url(string dir)
+{
+    version (Windows)
+    {
+        string url = "file:///";
+        dir = dir.replace(`\`, "/");
+    }
+    else
+        string url = "file://";
+    foreach (char c; dir)
+    {
+        if (isAlphaNum(c) || "-._~/:".indexOf(c) >= 0)
+            url ~= c;
+        else
+            url ~= format("%%%02X", cast(ubyte) c);
+    }
+    return url;
+}
+
+unittest
+{
+    version (Posix)
+        assert(script_folder_url("/home/a b/#1") == "file:///home/a%20b/%231");
+    version (Windows)
+        assert(script_folder_url(`C:\Users\a b`) == "file:///C:/Users/a%20b");
+}
+
+version (Screenshots)
+{
+    /// Set by the headless driver: record URLs in uiUrls instead of opening them.
+    public __gshared bool uiUrlAuto;
+    /// URLs recorded while uiUrlAuto is set.
+    public __gshared string[] uiUrls;
 }
 
 /// Save the script of `v`, to a new file in the structure folder the first

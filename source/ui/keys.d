@@ -1152,6 +1152,23 @@ void keys_script(ref const(Files) f)
     host.click(Role.menuItem, "Script");
     host.click(Role.menuItem, "Revert to Saved");
     expect(ui_script_unsaved(v) == false, "Script > Revert to Saved puts back the file");
+
+    uiUrlAuto = true;
+    scope (exit)
+    {
+        uiUrlAuto = false;
+        uiUrls = null;
+    }
+    string folder = "file://" ~ dirName(saved);
+    version (Windows)
+        folder = null; // drive letter and slashes differ, script_folder_url's unittest covers it
+    host.click(Role.menuItem, "Script");
+    host.click(Role.menuItem, "Show Script Folder");
+    expect(uiUrls.length == 1 && (folder is null || uiUrls[0] == folder),
+        "Script > Show Script Folder opens the structure folder");
+    run("Show Structure Script Folder");
+    expect(uiUrls.length == 2 && uiUrls[1] == uiUrls[0], "so does the command");
+    script_focus(v);
     frame();
     type("x");
     expect(ui_script_unsaved(v), "the editor keeps the keyboard after a pane menu");

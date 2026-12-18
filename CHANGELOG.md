@@ -52,6 +52,8 @@ line up, with gaps where one has bytes the other lacks.
   show on the file as you type, colored, with errors underlined and under the
   editor. Typing `@` lists the field roles with their colors. Ctrl+S saves to
   the structure folder.
+- **Structure**: Show Script Folder opens the structure folder in the file
+  manager, from the script tab's Script menu or the command palette.
 - **Tools**: Set Structure picks a script by hand. Scripts may skip `detect`,
   for firmware and other formats without a signature.
 

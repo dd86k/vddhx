@@ -67,7 +67,8 @@ cp assets/structures/*.vds ~/.config/vddhx/structures/
   over, with a `detect` of the file's first bytes commented out. Every edit
   that compiles is shown on the file at once, whether or not `detect` matches it.
   Ctrl+S saves the script to the folder above, naming a new script after its
-  format. Closing the tab without saving puts back what the saved scripts give.
+  format. Script > Show Script Folder opens that folder in your file
+  manager. Closing the tab without saving puts back what the saved scripts give.
 - **Reloading:** other files read the scripts again when they are opened. The
   script tab applies its script again when a file it imports changes.
 - **Errors:** a script that doesn't compile is skipped. Its error shows in the
