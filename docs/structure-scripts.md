@@ -382,6 +382,8 @@ if (compression == Compression.bitfields)
   ("info / compression (rgb)"), or show `7?` for a number no member has. With
   aliases, the first declared wins. The inspector's row for the field shows it
   too, `0 (rgb)`.
+- Other number fields show their value in the tooltip and breadcrumb, read like
+  the inspector does in the field's byte order ("IHDR / width (16)").
 
 ## Imports and libraries
 

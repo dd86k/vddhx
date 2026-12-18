@@ -22,6 +22,8 @@ line up, with gaps where one has bytes the other lacks.
 
 ### Added
 
+- **Structure**: The tooltip and breadcrumb show a number field's value, as
+  the inspector reads it ("IHDR / width (16)").
 - **File**: Open Project, Save Project and Save Project As. A `.vddhxproj`
   keeps the open files, their tabs, carets, bookmarks, comparisons and the
   pane layout. Opening one replaces the workspace.

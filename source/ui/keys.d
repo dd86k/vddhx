@@ -1071,7 +1071,7 @@ void keys_crumbs(ref const(Files) f)
     press('o', CTRL);
     goto_("0x10");
     string trail = shell_crumbs(&focusedView());
-    expect(trail == "PNG / IHDR / width", "the trail names the field: " ~ trail);
+    expect(trail == "PNG / IHDR / width (16)", "the trail names the field: " ~ trail);
     expect(host.find(Role.button, "PNG") is null, "the format has nothing beside it");
 
     host.click(Role.button, "IHDR");
@@ -1221,6 +1221,11 @@ void keys_script(ref const(Files) f)
     expect(named == "137 (a)", "so does the inspector: " ~ named);
     press(Key.escape);
     press('1' + cast(uint) scriptPane, CTRL);
+
+    // Other number fields show their value as the inspector reads it.
+    press('a', CTRL);
+    type("structure \"N\" : le; detect `x:89`; u8 k; u8[$] rest;\n");
+    expect(fieldTip(d, 0) == "k (137)", "the tooltip shows the number: " ~ fieldTip(d, 0));
 
     // An import beside the saved script, applied again when it changes.
     string lib = buildPath(dirName(saved), "lib.vds");

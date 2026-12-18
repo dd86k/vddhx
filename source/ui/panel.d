@@ -7,6 +7,7 @@ import std.format : sformat;
 import bookmarks;
 import ddhx.editor : IDocumentEditor;
 import ddhx.editor.base : EditChange;
+import ddhx.inspector : InspectorType, byteSize, formatInspector;
 import ddlogger;
 import hexview;
 import preferences : Minimap, prefs;
@@ -127,13 +128,22 @@ const(char)[] structureLabel(Document* doc, long at, char[] buf)
     return buf[0 .. n];
 }
 
-/// What the field covering byte `at` means, such as its enum member, or null.
+/// What the field covering byte `at` means: its enum member, else its number as
+/// the inspector reads it, or null if not a number field.
 string fieldMeaning(Document* doc, long at)
 {
     StructureSpan span;
     if (structure_at(doc.structure, at, span) == false)
         return null;
-    return span.value;
+    if (span.value !is null || span.type == StructureType.none || doc.editor is null)
+        return span.value;
+    InspectorType type = structure_inspector_type(span.type);
+    ubyte[8] raw = void;
+    ubyte[] bytes = doc.editor.view(span.at, raw[0 .. byteSize(type)]);
+    if (bytes.length < byteSize(type))
+        return null;
+    char[64] buf = void;
+    return formatInspector(buf, type, bytes, ui_endian_at(doc, span.at)).idup;
 }
 
 /// Tooltip for byte `at`: its structure trail, then what its value means
