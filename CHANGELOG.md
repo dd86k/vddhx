@@ -32,9 +32,10 @@ line up, with gaps where one has bytes the other lacks.
   insertion. Edits, undo and redo keep it lined up. File > Align by Content
   (`toggle-diff-align`) switches a comparison to offsets, `diff-align offset`
   makes that the default. Disks and devices compare by offset.
-- **View**: Entropy Minimap (`toggle-entropy`, `minimap entropy`) shades
-  the minimap by how random the bytes are, so padding, code and compressed or
-  encrypted data stand apart across the whole file.
+- **View**: Minimap submenu (Off, Byte Classes, Entropy). Entropy
+  (`minimap-entropy`, `minimap entropy`) shades the minimap by how random the
+  bytes are, so padding, code and compressed or encrypted data stand apart
+  across the whole file. Toggle Minimap brings back the last mode.
 - **Settings**: Minimap width (`minimap-width`, 8 to 96 pixels).
 - **View**: Flip Record Byte Order (`toggle-endian-record`) flips the byte
   order of the whole structure record at the caret.

@@ -72,28 +72,7 @@ public Node shell_build(Host window)
 
     MenuItem[] menus;
     foreach (ref immutable MenuDef m; MENUS)
-    {
-        Node[] items;
-        foreach (ref immutable MenuRow r; m.rows)
-        {
-            if (r.id == MENU_RECENT)
-            {
-                MenuItem sub = menu(r.label)(shell_recent_items());
-                recentMenu = sub.sub;
-                items ~= sub;
-                continue;
-            }
-            if (r.id < 0)
-            {
-                items ~= menuSeparator();
-                continue;
-            }
-            MenuItem it = menuItem(shell_command(r));
-            menuRows ~= BarItem(r.id, it);
-            items ~= it;
-        }
-        menus ~= menu(m.title)(items);
-    }
+        menus ~= menu(m.title)(shell_menu_rows(m.rows));
 
     window.beforeFrame ~= () { shell_frame(); };
     window.onCloseRequest = () => ui_may_quit();
@@ -239,6 +218,32 @@ final class KeyRoot : Node
     {
         return route_key(e);
     }
+}
+
+/// Menu items for `rows`, submenus included.
+Node[] shell_menu_rows(immutable(MenuRow)[] rows)
+{
+    Node[] items;
+    foreach (ref immutable MenuRow r; rows)
+    {
+        if (r.id == MENU_RECENT)
+        {
+            MenuItem sub = menu(r.label)(shell_recent_items());
+            recentMenu = sub.sub;
+            items ~= sub;
+        }
+        else if (r.sub.length)
+            items ~= menu(r.label)(shell_menu_rows(r.sub));
+        else if (r.id < 0)
+            items ~= menuSeparator();
+        else
+        {
+            MenuItem it = menuItem(shell_command(r));
+            menuRows ~= BarItem(r.id, it);
+            items ~= it;
+        }
+    }
+    return items;
 }
 
 /// Menu command for `r`: runs through the bindings' dispatch, shows

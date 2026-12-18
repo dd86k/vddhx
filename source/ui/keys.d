@@ -25,7 +25,7 @@ import dentrite.geom : Point;
 import bindings;
 import ddlogger;
 import omnibar : OmniItem, OmniMode;
-import preferences : prefs;
+import preferences : Minimap, prefs;
 import ui;
 import ui.host : host_paste, host_size;
 import ui.settings : settings_capture;
@@ -53,6 +53,7 @@ int keys_run(Host h)
     keys_tabs();
     keys_panes();
     keys_zoom();
+    keys_minimap();
     keys_caret();
     keys_edit();
     keys_patterns();
@@ -283,6 +284,32 @@ void keys_zoom()
     expect(host_size() == base + 1, "Ctrl+- shrinks the text");
     press('0', CTRL);
     expect(host_size() == base, "Ctrl+0 restores the text size");
+}
+
+/// Minimap submenu: one mode checked, toggle-minimap brings back the last one.
+void keys_minimap()
+{
+    Minimap was = prefs.minimap;
+    bool off, classes, entropy;
+    void marks()
+    {
+        cast(void) ui_menu_toggle(CMD_MINIMAP_OFF, off);
+        cast(void) ui_menu_toggle(CMD_MINIMAP_CLASSES, classes);
+        cast(void) ui_menu_toggle(CMD_MINIMAP_ENTROPY, entropy);
+    }
+    run("Minimap: Entropy");
+    marks();
+    expect(prefs.minimap == Minimap.entropy && entropy && off == false && classes == false,
+        "Minimap: Entropy checks Entropy alone");
+    run("Toggle Minimap");
+    marks();
+    expect(prefs.minimap == Minimap.off && off && entropy == false, "Toggle Minimap hides it");
+    run("Toggle Minimap");
+    expect(prefs.minimap == Minimap.entropy, "Toggle Minimap brings entropy back");
+    run("Minimap: Byte Classes");
+    marks();
+    expect(classes && entropy == false, "Minimap: Byte Classes checks Byte Classes alone");
+    prefs.minimap = was;
 }
 
 /// Caret keys and Shift selections.

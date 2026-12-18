@@ -51,7 +51,7 @@ public enum
     CMD_SPLIT, CMD_SPLIT_DOWN, CMD_CLOSE_PANE, CMD_PANE_NEXT, CMD_PANE_PREV,
     CMD_TAB_MOVE, CMD_TAB_LEFT, CMD_TAB_RIGHT,
     CMD_ZOOM_IN, CMD_ZOOM_OUT, CMD_ZOOM_RESET,
-    CMD_MINIMAP, CMD_ENTROPY, CMD_CRUMBS, CMD_FIELD_TIPS, CMD_ENDIAN, CMD_ENDIAN_RECORD,
+    CMD_MINIMAP, CMD_MINIMAP_OFF, CMD_MINIMAP_CLASSES, CMD_MINIMAP_ENTROPY, CMD_CRUMBS, CMD_FIELD_TIPS, CMD_ENDIAN, CMD_ENDIAN_RECORD,
     CMD_COLUMNS, CMD_CHARSET, CMD_ADDRESS,
     CMD_HASH, CMD_SCRIPT,
     CMD_SETTINGS, CMD_KEYS, CMD_ABOUT, CMD_QUIT,
@@ -139,7 +139,9 @@ public immutable Entry[] COMMANDS = [
     Entry("Zoom Out",               "", CMD_ZOOM_OUT,      "font text size smaller decrease shrink"),
     Entry("Reset Zoom",             "", CMD_ZOOM_RESET,    "font text size default normal actual restore"),
     Entry("Toggle Minimap",         "", CMD_MINIMAP,       "ribbon overview scrollbar sidebar"),
-    Entry("Toggle Entropy Minimap", "", CMD_ENTROPY,       "ribbon overview randomness compressed encrypted "
+    Entry("Minimap: Off",           "", CMD_MINIMAP_OFF,   "ribbon overview scrollbar sidebar hide"),
+    Entry("Minimap: Byte Classes",  "", CMD_MINIMAP_CLASSES, "ribbon overview scrollbar sidebar show kinds"),
+    Entry("Minimap: Entropy",       "", CMD_MINIMAP_ENTROPY, "ribbon overview randomness compressed encrypted "
         ~ "packed padding shannon"),
     Entry("Toggle Breadcrumbs",     "", CMD_CRUMBS,        "crumbs path field structure format layout trail"),
     Entry("Toggle Field Tooltips",  "", CMD_FIELD_TIPS,    "hover pointer mouse field structure format tip popup"),
@@ -169,9 +171,10 @@ public enum int MENU_RECENT = -2;
 public struct MenuRow
 {
     string label;   /// Item text, with `...` when it asks for input first.
-    /// CMD_* code run through ui_run, -1 for a separator, MENU_RECENT for the
-    /// recent files submenu.
+    /// CMD_* code run through ui_run, -1 for a separator or submenu, MENU_RECENT
+    /// for the recent files submenu.
     int id = -1;
+    immutable(MenuRow)[] sub;   /// Submenu rows, if any.
 }
 
 /// Menu bar menu: title, `&` before its mnemonic, then its rows.
@@ -261,8 +264,11 @@ public immutable MenuDef[] MENUS = [
         MenuRow("Character Set...", CMD_CHARSET),
         MenuRow("Offset Format...", CMD_ADDRESS),
         MenuRow(),
-        MenuRow("Minimap", CMD_MINIMAP),
-        MenuRow("Entropy Minimap", CMD_ENTROPY),
+        MenuRow("Minimap", -1, [
+            MenuRow("Off", CMD_MINIMAP_OFF),
+            MenuRow("Byte Classes", CMD_MINIMAP_CLASSES),
+            MenuRow("Entropy", CMD_MINIMAP_ENTROPY),
+        ]),
         MenuRow("Breadcrumbs", CMD_CRUMBS),
         MenuRow("Field Tooltips", CMD_FIELD_TIPS),
         MenuRow(),
@@ -290,7 +296,9 @@ public bool ui_menu_toggle(int id, out bool on)
     case CMD_ENDIAN:    on = (ui_on_hex() ? ui_inspect_endian() : focusedDoc.endian) == Endian.bigEndian;
         return true;
     case CMD_MINIMAP:   on = prefs.minimap != Minimap.off;          return true;
-    case CMD_ENTROPY:   on = prefs.minimap == Minimap.entropy;      return true;
+    case CMD_MINIMAP_OFF: on = prefs.minimap == Minimap.off;        return true;
+    case CMD_MINIMAP_CLASSES: on = prefs.minimap == Minimap.on;     return true;
+    case CMD_MINIMAP_ENTROPY: on = prefs.minimap == Minimap.entropy; return true;
     case CMD_CRUMBS:    on = prefs.crumbs;                          return true;
     case CMD_FIELD_TIPS: on = prefs.fieldTips;                      return true;
     case CMD_DIFF_CARET: on = prefs.diffCaret;                      return true;
@@ -421,7 +429,9 @@ public void ui_omni_run(int id)
     case CMD_ZOOM_OUT:  ui_zoom(-1);           break;
     case CMD_ZOOM_RESET: ui_zoom(0);           break;
     case CMD_MINIMAP:   ui_toggle_minimap();   break;
-    case CMD_ENTROPY:   ui_toggle_entropy();   break;
+    case CMD_MINIMAP_OFF: ui_minimap(Minimap.off); break;
+    case CMD_MINIMAP_CLASSES: ui_minimap(Minimap.on); break;
+    case CMD_MINIMAP_ENTROPY: ui_minimap(Minimap.entropy); break;
     case CMD_CRUMBS:    ui_toggle_crumbs();    break;
     case CMD_FIELD_TIPS: ui_toggle_field_tips(); break;
     case CMD_ENDIAN:    ui_endian_toggle();    break;

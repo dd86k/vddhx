@@ -18,16 +18,25 @@ import ui.host;
 
 package:
 
+/// Set the minimap to `mode`.
+public void ui_minimap(Minimap mode)
+{
+    prefs.minimap = mode;
+    cast(void) prefs_save();
+}
+/// Minimap mode that toggle-minimap brings back.
+private Minimap minimapShown = Minimap.on;
+
 /// Toggle window chrome. Saved immediately like all settings.
 public void ui_toggle_minimap()
 {
-    prefs.minimap = prefs.minimap == Minimap.off ? Minimap.on : Minimap.off;
-    cast(void) prefs_save();
-}
-/// Toggle entropy shading, showing the minimap if hidden.
-public void ui_toggle_entropy()
-{
-    prefs.minimap = prefs.minimap == Minimap.entropy ? Minimap.on : Minimap.entropy;
+    if (prefs.minimap == Minimap.off)
+        prefs.minimap = minimapShown;
+    else
+    {
+        minimapShown = prefs.minimap;
+        prefs.minimap = Minimap.off;
+    }
     cast(void) prefs_save();
 }
 /// Ditto.
