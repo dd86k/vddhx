@@ -762,7 +762,7 @@ final class HexGrid : Node
     }
 
     /// Minimap ribbon: the whole document by row, each block the dominant
-    /// class of its segment, with washes and the view marker.
+    /// class or the entropy of its segment, with washes and the view marker.
     private void paintMinimap()
     {
         HexView* v = view;

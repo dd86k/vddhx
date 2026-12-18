@@ -9,7 +9,7 @@ import ddhx.editor : IDocumentEditor;
 import ddhx.editor.base : EditChange;
 import ddlogger;
 import hexview;
-import preferences : prefs;
+import preferences : Minimap, prefs;
 import structure;
 import dsl.load : dsl_detect, dsl_detect_bundled;
 import theme : Scheme, theme_bg, theme_edge, theme_fg, theme_hex, theme_role,
@@ -507,7 +507,8 @@ void wireView(View* v)
 /// locks, sizes.
 public void ui_view_prepare(View* v)
 {
-    v.hex.minimap = prefs.minimap;
+    v.hex.minimap = prefs.minimap != Minimap.off;
+    v.hex.mapMode = prefs.minimap == Minimap.entropy ? HexMapMode.entropy : HexMapMode.classes;
     v.hex.colors = theme_hex();
     // A comparison recolors the colored side without touching its bytes.
     v.hex.colorStamp = theme_stamp() + (v.diff ? v.diff.stamp * 0x10000 : 0);

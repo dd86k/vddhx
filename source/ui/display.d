@@ -10,7 +10,7 @@ import ddhx.charset : Charset, charsets;
 import ddlogger;
 import hexview;
 import omnibar;
-import preferences : prefs, prefs_save, prefs_theme_name, FONT_SIZE_MAX,
+import preferences : Minimap, prefs, prefs_save, prefs_theme_name, FONT_SIZE_MAX,
     FONT_SIZE_MIN;
 import theme : theme_use;
 import ui;
@@ -21,7 +21,13 @@ package:
 /// Toggle window chrome. Saved immediately like all settings.
 public void ui_toggle_minimap()
 {
-    prefs.minimap = prefs.minimap == false;
+    prefs.minimap = prefs.minimap == Minimap.off ? Minimap.on : Minimap.off;
+    cast(void) prefs_save();
+}
+/// Toggle entropy shading, showing the minimap if hidden.
+public void ui_toggle_entropy()
+{
+    prefs.minimap = prefs.minimap == Minimap.entropy ? Minimap.on : Minimap.entropy;
     cast(void) prefs_save();
 }
 /// Ditto.

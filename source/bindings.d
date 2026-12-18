@@ -172,6 +172,7 @@ immutable Command[] BINDABLE = [
     Command("zoom-out",         CMD_ZOOM_OUT,       "ctrl+-",               true),
     Command("zoom-reset",       CMD_ZOOM_RESET,     "ctrl+0",               true),
     Command("toggle-minimap",   CMD_MINIMAP,        ""),
+    Command("toggle-entropy",   CMD_ENTROPY,        ""),
     Command("toggle-breadcrumbs", CMD_CRUMBS,       ""),
     Command("toggle-field-tooltips", CMD_FIELD_TIPS, ""),
     Command("toggle-endian",    CMD_ENDIAN,         ""),

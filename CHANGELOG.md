@@ -32,6 +32,9 @@ line up, with gaps where one has bytes the other lacks.
   insertion. Edits, undo and redo keep it lined up. File > Align by Content
   (`toggle-diff-align`) switches a comparison to offsets, `diff-align offset`
   makes that the default. Disks and devices compare by offset.
+- **View**: Entropy Minimap (`toggle-entropy`, `minimap entropy`) shades
+  the minimap by how random the bytes are, so padding, code and compressed or
+  encrypted data stand apart across the whole file.
 - **View**: Flip Record Byte Order (`toggle-endian-record`) flips the byte
   order of the whole structure record at the caret.
 - **Tools**: Hash... adds SHA-3, SHAKE128, SHAKE256, BLAKE2b, BLAKE2s and

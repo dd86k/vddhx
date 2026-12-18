@@ -42,7 +42,7 @@ struct Prefs
     Endian endian = Endian.littleEndian;    /// Change endianness default.
     WriteMode writemode;    /// Change write mode default.
     HexBase address;        /// Offset base default.
-    bool minimap = true;    /// Show minimap.
+    Minimap minimap = Minimap.on; /// Minimap shading, or a plain scrollbar.
     bool crumbs = true;     /// Show breadcrumbs.
     bool fieldTips = true;  /// Name the structure field under the pointer.
     bool recent = true;     /// Remember opened files, see recent.d.
@@ -60,6 +60,14 @@ struct Prefs
 
 /// Ditto.
 __gshared Prefs prefs;
+
+/// Minimap setting, named as in the file.
+enum Minimap
+{
+    off,        /// Plain scrollbar.
+    on,         /// Byte classes.
+    entropy,    /// Entropy.
+}
 
 /// All keys, in the order a new file lists them.
 immutable string[] PREFS_KEYS = [
@@ -197,7 +205,14 @@ bool prefs_set(ref Prefs p, string key, string value)
         case "octal", "oct":       p.address = HexBase.oct; return true;
         default:                   return false;
         }
-    case "minimap":     return prefs_bool(value, p.minimap);
+    case "minimap":
+        switch (value)
+        {
+        case "off":     p.minimap = Minimap.off;     return true;
+        case "on":      p.minimap = Minimap.on;      return true;
+        case "entropy": p.minimap = Minimap.entropy; return true;
+        default:        return false;
+        }
     case "breadcrumbs": return prefs_bool(value, p.crumbs);
     case "field-tooltips": return prefs_bool(value, p.fieldTips);
     case "recent-files": return prefs_bool(value, p.recent);
@@ -252,7 +267,7 @@ string prefs_get(ref const(Prefs) p, string key)
     case "endian":      return p.endian == Endian.bigEndian ? "big" : "little";
     case "writemode":   return to!string(p.writemode);
     case "address":     return to!string(p.address);
-    case "minimap":     return p.minimap ? "on" : "off";
+    case "minimap":     return to!string(p.minimap);
     case "breadcrumbs": return p.crumbs ? "on" : "off";
     case "field-tooltips": return p.fieldTips ? "on" : "off";
     case "recent-files": return p.recent ? "on" : "off";
@@ -472,7 +487,7 @@ unittest
 
     // Only the effective line changes. Untouched defaults add nothing.
     p.columns = 0;
-    p.minimap = false;
+    p.minimap = Minimap.off;
     p.fieldTips = false;
     prefs_merge(text, p);
     assert(text == [
@@ -524,6 +539,8 @@ unittest
     assert(p.address == HexBase.dec);
     assert(prefs_set(p, "address", "binary") == false);
     assert(prefs_set(p, "minimap", "true") == false);
+    assert(prefs_set(p, "minimap", "entropy") && p.minimap == Minimap.entropy);
+    assert(prefs_get(p, "minimap") == "entropy");
     assert(prefs_set(p, "recent-files", "off") && p.recent == false);
     assert(prefs_get(p, "recent-files") == "off");
     assert(prefs_set(p, "fontsize", "18"));

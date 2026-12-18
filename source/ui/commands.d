@@ -8,7 +8,7 @@ import std.system : Endian;
 import disks : DISKS_LISTED;
 import elevate : Elevated, elevate_poll;
 import omnibar;
-import preferences : prefs;
+import preferences : Minimap, prefs;
 import ui;
 import ui.host;
 import ui.shell : shell_move_tab, shell_shift_tab;
@@ -51,7 +51,8 @@ public enum
     CMD_SPLIT, CMD_SPLIT_DOWN, CMD_CLOSE_PANE, CMD_PANE_NEXT, CMD_PANE_PREV,
     CMD_TAB_MOVE, CMD_TAB_LEFT, CMD_TAB_RIGHT,
     CMD_ZOOM_IN, CMD_ZOOM_OUT, CMD_ZOOM_RESET,
-    CMD_MINIMAP, CMD_CRUMBS, CMD_FIELD_TIPS, CMD_ENDIAN, CMD_ENDIAN_RECORD, CMD_COLUMNS, CMD_CHARSET, CMD_ADDRESS,
+    CMD_MINIMAP, CMD_ENTROPY, CMD_CRUMBS, CMD_FIELD_TIPS, CMD_ENDIAN, CMD_ENDIAN_RECORD,
+    CMD_COLUMNS, CMD_CHARSET, CMD_ADDRESS,
     CMD_HASH, CMD_SCRIPT,
     CMD_SETTINGS, CMD_KEYS, CMD_ABOUT, CMD_QUIT,
     // Key bindings only.
@@ -138,6 +139,8 @@ public immutable Entry[] COMMANDS = [
     Entry("Zoom Out",               "", CMD_ZOOM_OUT,      "font text size smaller decrease shrink"),
     Entry("Reset Zoom",             "", CMD_ZOOM_RESET,    "font text size default normal actual restore"),
     Entry("Toggle Minimap",         "", CMD_MINIMAP,       "ribbon overview scrollbar sidebar"),
+    Entry("Toggle Entropy Minimap", "", CMD_ENTROPY,       "ribbon overview randomness compressed encrypted "
+        ~ "packed padding shannon"),
     Entry("Toggle Breadcrumbs",     "", CMD_CRUMBS,        "crumbs path field structure format layout trail"),
     Entry("Toggle Field Tooltips",  "", CMD_FIELD_TIPS,    "hover pointer mouse field structure format tip popup"),
     Entry("Toggle Byte Order",      "", CMD_ENDIAN,        "endian endianness little big le be swap order inspector "
@@ -259,6 +262,7 @@ public immutable MenuDef[] MENUS = [
         MenuRow("Offset Format...", CMD_ADDRESS),
         MenuRow(),
         MenuRow("Minimap", CMD_MINIMAP),
+        MenuRow("Entropy Minimap", CMD_ENTROPY),
         MenuRow("Breadcrumbs", CMD_CRUMBS),
         MenuRow("Field Tooltips", CMD_FIELD_TIPS),
         MenuRow(),
@@ -285,7 +289,8 @@ public bool ui_menu_toggle(int id, out bool on)
     case CMD_READONLY:  on = focusedDoc.restricted;                 return true;
     case CMD_ENDIAN:    on = (ui_on_hex() ? ui_inspect_endian() : focusedDoc.endian) == Endian.bigEndian;
         return true;
-    case CMD_MINIMAP:   on = prefs.minimap;                         return true;
+    case CMD_MINIMAP:   on = prefs.minimap != Minimap.off;          return true;
+    case CMD_ENTROPY:   on = prefs.minimap == Minimap.entropy;      return true;
     case CMD_CRUMBS:    on = prefs.crumbs;                          return true;
     case CMD_FIELD_TIPS: on = prefs.fieldTips;                      return true;
     case CMD_DIFF_CARET: on = prefs.diffCaret;                      return true;
@@ -416,6 +421,7 @@ public void ui_omni_run(int id)
     case CMD_ZOOM_OUT:  ui_zoom(-1);           break;
     case CMD_ZOOM_RESET: ui_zoom(0);           break;
     case CMD_MINIMAP:   ui_toggle_minimap();   break;
+    case CMD_ENTROPY:   ui_toggle_entropy();   break;
     case CMD_CRUMBS:    ui_toggle_crumbs();    break;
     case CMD_FIELD_TIPS: ui_toggle_field_tips(); break;
     case CMD_ENDIAN:    ui_endian_toggle();    break;

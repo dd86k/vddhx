@@ -108,6 +108,8 @@ enum Scheme
     header,         /// Lane headers.
     scrollbar,      /// Scrollbar thumb and track, minimap backdrop.
     minimap_view,   /// Minimap view marker: outline and wash.
+    minimap_entropy,     /// Entropy minimap: high (fg) and low (bg) ends.
+    minimap_entropy_mid, /// Ditto, middle of the ramp.
 
     structure_magic,        /// Structure field roles, see StructureRole.
     structure_length,       /// Ditto.
@@ -191,6 +193,9 @@ immutable SchemeInfo[] SCHEMES = [
     SchemeInfo("header",       "Column header", HexColors.init.header),
     SchemeInfo("scrollbar",    "Scrollbar",    HexColors.init.thumb, HexColors.init.track),
     SchemeInfo("minimap-view", "Minimap view", HexColors.init.view, HexColors.init.viewWash),
+    // Navy, magenta, gold: three hues so code and compressed data differ.
+    SchemeInfo("minimap-entropy", "Minimap entropy", HexColors.init.entropyHigh, HexColors.init.entropyLow),
+    SchemeInfo("minimap-entropy-mid", "Minimap entropy (mid)", HexColors.init.entropyMid),
 
     SchemeInfo("structure-magic",     "Magic field",     Color(240, 205, 115, 255)), // gold
     SchemeInfo("structure-length",    "Length field",    Color(120, 195, 235, 255)), // sky blue
@@ -275,6 +280,9 @@ HexColors theme_hex()
     c.track     = theme_bg(Scheme.scrollbar);
     c.view      = theme_fg(Scheme.minimap_view);
     c.viewWash  = theme_bg(Scheme.minimap_view);
+    c.entropyLow  = theme_bg(Scheme.minimap_entropy);
+    c.entropyMid  = theme_fg(Scheme.minimap_entropy_mid);
+    c.entropyHigh = theme_fg(Scheme.minimap_entropy);
     c.canvas    = theme_bg(Scheme.ui_canvas);
     return c;
 }
@@ -601,6 +609,9 @@ immutable ThemeEntry[] LIGHT = [
     ThemeEntry(Scheme.header,       rgb(130, 130, 140)),
     ThemeEntry(Scheme.scrollbar,    rgb(160, 170, 190), rgb(235, 235, 240)),
     ThemeEntry(Scheme.minimap_view, rgb( 60, 100, 170), rgb(120, 150, 210)),
+    // Pale low end, dark saturated high end: the busy data stands out on white.
+    ThemeEntry(Scheme.minimap_entropy,     rgb(190,  70,   0), rgb(225, 228, 240)),
+    ThemeEntry(Scheme.minimap_entropy_mid, rgb(165,  90, 175)),
 
     ThemeEntry(Scheme.structure_magic,      rgb(170, 120,   0)),
     ThemeEntry(Scheme.structure_length,     rgb( 20, 120, 170)),

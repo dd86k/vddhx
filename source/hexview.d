@@ -34,6 +34,13 @@ enum HexMove
 /// Number base of the offset column and lane headers.
 enum HexBase { hex, dec, oct }
 
+/// Minimap shading.
+enum HexMapMode
+{
+    classes,    /// Dominant byte class of each segment.
+    entropy,    /// Shannon entropy of each segment, on a three color ramp.
+}
+
 /// Digit radix of `base`.
 uint hex_radix(HexBase base)
 {
@@ -130,8 +137,8 @@ enum
     MINIMAP_WIDTH = 16,         /// pixels
     MINIMAP_BLOCK = 3,          /// pixels per cell
     MINIMAP_PROBE = 256,        /// bytes sampled per cell
+    MINIMAP_ENTROPY_PROBE = 1024, /// ditto, entropy shading: fewer bytes undercount
     MINIMAP_SAMPLES = 4,        /// evenly spaced reads per cell, sharing the probe budget
-    MINIMAP_SLOT = MINIMAP_PROBE / MINIMAP_SAMPLES, /// bytes per sample
     MINIMAP_VIEW_MIN = 14,      /// min viewport marker height
     MINIMAP_VIEW_OUT = 2,       /// marker overhang per side
     MINIMAP_VIEW_ALPHA = 70,    /// marker wash opacity
@@ -163,6 +170,9 @@ struct HexColors
     Color view   = Color(190, 215, 255, 255);  /// Minimap view marker.
     Color viewWash = Color(150, 185, 235, 255); /// Ditto, wash, drawn translucent.
     Color gap    = Color( 90,  90, 100, 255);  /// Gap cell glyphs, see HexCells.
+    Color entropyLow  = Color( 30,  25,  70, 255); /// Entropy minimap, 0 bits per byte.
+    Color entropyMid  = Color(175,  55, 120, 255); /// Ditto, halfway along the ramp.
+    Color entropyHigh = Color(255, 210,  90, 255); /// Ditto, 8 bits per byte.
 }
 
 /// Max row width, drawn or auto-fitted.
@@ -187,6 +197,8 @@ struct HexView
     HexBase offsetBase;
     /// Minimap ribbon. False shows a plain scrollbar instead. Read per frame.
     bool minimap = true;
+    /// Minimap shading. Read per frame.
+    HexMapMode mapMode;
 
     /// Caret, the moving end of the selection.
     size_t cursor;
@@ -323,14 +335,15 @@ struct HexView
     uint windowRev;      // *revision at fill
     void* windowUser;    // readUser at fill
 
-    // Minimap cell colors (dominant class per segment). Rebuilt on size, cell
-    // count or colorStamp change, and with readFn on any edit. With readFn, a
+    // Minimap cell colors, per mapMode. Rebuilt on size, cell count, colorStamp
+    // or mapMode change, and with readFn on any edit. With readFn, a
     // HexMapReader reads the samples and cells recolor as they come in, over the
     // old colors.
     Color[] mapCells;
     size_t mapForSize;   // size at build, without readFn
     int mapForCells;     // cell count at build, without readFn
     uint mapForStamp;    // colorStamp at build
+    HexMapMode mapForMode; // mapMode at build, without readFn
     ubyte[] mapProbe;    // sampling scratch, without readFn
     HexMapReader mapReader; // sample reader, with readFn
     int mapCoarse;       // cells colored from their first sample
@@ -1540,16 +1553,19 @@ void hex_build_minimap(ref HexView v, int cells)
 {
     size_t total = hex_total(v);
     if (v.mapForSize == total && v.mapForCells == cells && v.mapForStamp == v.colorStamp &&
-        v.mapCells.length == cast(size_t) cells)
+        v.mapForMode == v.mapMode && v.mapCells.length == cast(size_t) cells)
         return;
 
     v.mapCells.length = cells;
     v.mapForSize  = total;
     v.mapForCells = cells;
     v.mapForStamp = v.colorStamp;
+    v.mapForMode  = v.mapMode;
 
-    if (v.mapProbe.length < MINIMAP_PROBE)
-        v.mapProbe.length = MINIMAP_PROBE;
+    int probe = hex_map_probe(v.mapMode);
+    if (v.mapProbe.length < probe)
+        v.mapProbe.length = probe;
+    ubyte[] cell = v.mapProbe[0 .. probe];
 
     ushort[MINIMAP_SAMPLES] got;
     for (int c; c < cells; ++c)
@@ -1557,47 +1573,180 @@ void hex_build_minimap(ref HexView v, int cells)
         for (int k; k < MINIMAP_SAMPLES; ++k)
         {
             long pos;
-            ubyte[] slot = hex_map_slot(v.mapProbe, c, k, cells, cast(long) total, pos);
+            ubyte[] slot = hex_map_slot(cell, c, k, cells, cast(long) total, v.mapMode, pos);
             got[k] = slot.length ? cast(ushort) hex_probe(v, pos, slot).length : 0;
         }
-        v.mapCells[c] = hex_map_vote(v, v.mapProbe, got, MINIMAP_SAMPLES, c, cells, cast(long) total);
+        v.mapCells[c] = hex_map_color(v, cell, got, MINIMAP_SAMPLES, c, cells, cast(long) total, v.mapMode);
     }
 }
 
-/// Slot in `cell` (one cell's MINIMAP_PROBE bytes) for sample `k` of minimap
-/// cell `c` of `cells` over `total` bytes, empty if the cell has no such
-/// sample. Its document offset goes to `pos`.
-inout(ubyte)[] hex_map_slot(inout(ubyte)[] cell, int c, int k, int cells, long total, out long pos)
+/// Bytes sampled per minimap cell in `mode`.
+int hex_map_probe(HexMapMode mode)
 {
+    return mode == HexMapMode.entropy ? MINIMAP_ENTROPY_PROBE : MINIMAP_PROBE;
+}
+
+/// Slot in `cell` (one cell's probe bytes for `mode`) for sample `k` of
+/// minimap cell `c` of `cells` over `total` bytes, empty if the cell has no
+/// such sample. Its document offset goes to `pos`.
+inout(ubyte)[] hex_map_slot(inout(ubyte)[] cell, int c, int k, int cells, long total, HexMapMode mode,
+    out long pos)
+{
+    int probe = hex_map_probe(mode);
     long start = c * total / cells;
     long end   = (c + 1) * total / cells;
     // More cells than bytes: empty spans use the byte at `start`, else uncolored
     // cells stripe the ribbon.
     long span = end > start ? end - start : 1;
-    if (span <= MINIMAP_PROBE) // whole span as the first sample
+    if (span <= probe) // whole span as the first sample
     {
+        // A few bytes always count low, so entropy reads a full probe around
+        // the span instead.
+        if (mode == HexMapMode.entropy)
+        {
+            span  = total < probe ? total : probe;
+            start = clamp((start + end) / 2 - span / 2, 0, total - span);
+        }
         pos = start;
         return k == 0 ? cell[0 .. cast(size_t) span] : cell[0 .. 0];
     }
 
     // Spread over the segment, first read at its head.
+    int slot = probe / MINIMAP_SAMPLES;
     pos = start + k * span / MINIMAP_SAMPLES;
-    return cell[k * MINIMAP_SLOT .. (k + 1) * MINIMAP_SLOT];
+    return cell[k * slot .. (k + 1) * slot];
 }
 
-/// Color of minimap cell `c` from its first `samples` samples in `cell`, `got`
-/// holding the bytes read per sample.
-Color hex_map_vote(ref const(HexView) v, const(ubyte)[] cell, const(ushort)[] got,
-    int samples, int c, int cells, long total)
+unittest
 {
+    ubyte[MINIMAP_ENTROPY_PROBE] cell;
+    long pos;
+
+    // Big segments: four slots spread over each.
+    assert(hex_map_slot(cell[], 1, 2, 4, 40_000, HexMapMode.classes, pos).length == MINIMAP_PROBE / 4);
+    assert(pos == 15_000);
+    assert(hex_map_slot(cell[], 1, 2, 4, 40_000, HexMapMode.entropy, pos).length == MINIMAP_ENTROPY_PROBE / 4);
+    assert(pos == 15_000);
+
+    // Small segments: classes keep the span, entropy widens around it, clamped
+    // to the document.
+    assert(hex_map_slot(cell[], 5, 0, 10, 100, HexMapMode.classes, pos).length == 10);
+    assert(pos == 50);
+    assert(hex_map_slot(cell[], 5, 0, 10, 100, HexMapMode.entropy, pos).length == 100);
+    assert(pos == 0);
+    assert(hex_map_slot(cell[], 9, 0, 10, 4000, HexMapMode.entropy, pos).length == MINIMAP_ENTROPY_PROBE);
+    assert(pos == 4000 - MINIMAP_ENTROPY_PROBE);
+    assert(hex_map_slot(cell[], 5, 0, 10, 4000, HexMapMode.entropy, pos).length == MINIMAP_ENTROPY_PROBE);
+    assert(pos == 2200 - MINIMAP_ENTROPY_PROBE / 2);
+    assert(hex_map_slot(cell[], 5, 1, 10, 4000, HexMapMode.entropy, pos).length == 0);
+}
+
+/// Color of minimap cell `c` in `mode` from its first `samples` samples in
+/// `cell`, `got` holding the bytes read per sample.
+Color hex_map_color(ref const(HexView) v, const(ubyte)[] cell, const(ushort)[] got,
+    int samples, int c, int cells, long total, HexMapMode mode)
+{
+    if (mode == HexMapMode.entropy)
+    {
+        uint[256] counts;
+        for (int k; k < samples; ++k)
+        {
+            long pos;
+            const(ubyte)[] slot = hex_map_slot(cell, c, k, cells, total, mode, pos);
+            foreach (ubyte b; slot[0 .. got[k]])
+                ++counts[b];
+        }
+        double bits = hex_entropy(counts);
+        return bits < 0 ? Color(0, 0, 0, 0) : hex_entropy_color(v.colors, bits);
+    }
+
     HexVotes votes;
     for (int k; k < samples; ++k)
     {
         long pos;
-        const(ubyte)[] slot = hex_map_slot(cell, c, k, cells, total, pos);
+        const(ubyte)[] slot = hex_map_slot(cell, c, k, cells, total, mode, pos);
         votes.add(v, slot[0 .. got[k]], pos);
     }
     return votes.best();
+}
+
+/// Shannon entropy in bits per byte of a byte histogram, Miller-Madow
+/// corrected so small samples don't read low, or -1 if empty.
+double hex_entropy(ref const(uint[256]) counts)
+{
+    import std.math : log2;
+
+    ulong n;
+    int seen;
+    foreach (uint k; counts)
+    {
+        n += k;
+        if (k)
+            ++seen;
+    }
+    if (n == 0)
+        return -1;
+
+    double bits = 0;
+    foreach (uint k; counts)
+    {
+        if (k == 0)
+            continue;
+        double p = cast(double) k / n;
+        bits -= p * log2(p);
+    }
+    // 1 / (2 ln 2) bits per extra symbol.
+    bits += (seen - 1) / (2 * n * 0.6931471805599453);
+    return bits > 8 ? 8 : bits;
+}
+
+unittest
+{
+    uint[256] counts;
+    assert(hex_entropy(counts) == -1);
+
+    counts[0] = 1000; // padding
+    assert(hex_entropy(counts) == 0);
+
+    counts[] = 4; // every byte as often
+    assert(hex_entropy(counts) == 8);
+
+    counts[] = 0;
+    counts[0 .. 64] = 4; // 64 symbols, 6 bits, nudged up by the correction
+    double bits = hex_entropy(counts);
+    assert(bits > 6 && bits < 6.2);
+}
+
+/// Ramp color of `bits` (0 to 8) of entropy per byte: low, mid, high stops.
+/// Cubed first, so code (about 6 bits) and compressed data (near 8) differ.
+Color hex_entropy_color(ref const(HexColors) colors, double bits)
+{
+    double t = clamp(bits / 8, 0.0, 1.0);
+    t = t * t * t;
+    return t < 0.5 ?
+        hex_mix(colors.entropyLow, colors.entropyMid, t * 2) :
+        hex_mix(colors.entropyMid, colors.entropyHigh, t * 2 - 1);
+}
+
+/// Color `t` (0 to 1) of the way from `a` to `b`, opaque.
+Color hex_mix(Color a, Color b, double t)
+{
+    ubyte at(ubyte x, ubyte y)
+    {
+        return cast(ubyte)(x + (y - x) * t + 0.5);
+    }
+    return Color(at(a.r, b.r), at(a.g, b.g), at(a.b, b.b), 255);
+}
+
+unittest
+{
+    HexColors colors;
+    assert(hex_coleq(hex_entropy_color(colors, 0), colors.entropyLow));
+    assert(hex_coleq(hex_entropy_color(colors, 8), colors.entropyHigh));
+    assert(hex_coleq(hex_entropy_color(colors, 8 * 0.5 ^^ (1.0 / 3)), colors.entropyMid));
+
+    Color mid = hex_mix(Color(0, 100, 200, 255), Color(200, 100, 0, 255), 0.5);
+    assert(hex_coleq(mid, Color(100, 100, 100, 255)));
 }
 
 /// Reads minimap samples on its own thread so the ribbon fills without the UI
@@ -1611,7 +1760,8 @@ final class HexMapReader
     long total;         /// Document size at start.
     uint rev;           /// Owner's edit counter at start.
     int cells;          /// Cell count at start.
-    ubyte[] samples;    /// MINIMAP_PROBE bytes per cell.
+    HexMapMode mode;    /// Shading at start, sets the probe size.
+    ubyte[] samples;    /// Probe bytes per cell, see hex_map_probe.
     ushort[] got;       /// Bytes read per sample, MINIMAP_SAMPLES per cell.
     shared int coarse;  /// Cells with their first sample in.
     shared int fine;    /// Cells with all samples in.
@@ -1678,9 +1828,10 @@ final class HexMapReader
     /// Read sample `k` of cell `c` into its slot.
     private void read(int c, int k)
     {
-        ubyte[] cell = samples[c * MINIMAP_PROBE .. (c + 1) * MINIMAP_PROBE];
+        int probe = hex_map_probe(mode);
+        ubyte[] cell = samples[c * probe .. (c + 1) * probe];
         long pos;
-        ubyte[] slot = hex_map_slot(cell, c, k, cells, total, pos);
+        ubyte[] slot = hex_map_slot(cell, c, k, cells, total, mode, pos);
         got[c * MINIMAP_SAMPLES + k] = slot.length ? cast(ushort) readFn(pos, slot, readUser).length : 0;
     }
 }
@@ -1696,10 +1847,10 @@ enum MINIMAP_WAKE = 16.msecs;
 /// Running minimap readers, for hex_map_release. UI thread only.
 HexMapReader[] mapReaders;
 
-/// Start a minimap reader for `cells` cells over `total` bytes, reusing the
-/// buffers of `old` (stopped) when they fit.
+/// Start a minimap reader for `cells` cells over `total` bytes in `mode`,
+/// reusing the buffers of `old` (stopped) when they fit.
 HexMapReader hex_map_start(HexReadFn fn, void* user, long total, uint rev, int cells,
-    HexMapReader old)
+    HexMapMode mode, HexMapReader old)
 {
     hex_map_prune();
 
@@ -1709,15 +1860,17 @@ HexMapReader hex_map_start(HexReadFn fn, void* user, long total, uint rev, int c
     r.total    = total;
     r.rev      = rev;
     r.cells    = cells;
+    r.mode     = mode;
     size_t n = cast(size_t) cells;
-    if (old && old.got.length == n * MINIMAP_SAMPLES)
+    size_t probe = hex_map_probe(mode);
+    if (old && old.got.length == n * MINIMAP_SAMPLES && old.samples.length == n * probe)
     {
         r.samples = old.samples;
         r.got     = old.got;
     }
     else
     {
-        r.samples = new ubyte[](n * MINIMAP_PROBE);
+        r.samples = new ubyte[](n * probe);
         r.got     = new ushort[](n * MINIMAP_SAMPLES);
     }
 
@@ -1752,13 +1905,16 @@ bool hex_map_update(ref HexView v, int cells)
     HexMapReader r = v.mapReader;
     // Any edit restarts it: samples read before it may be stale.
     if (r is null || r.total != total || r.rev != rev || r.cells != cells ||
-        r.readFn != v.readFn || r.readUser != v.readUser || (atomicLoad(r.halted) && atomicLoad(r.fine) < cells))
+        r.mode != v.mapMode || r.readFn != v.readFn || r.readUser != v.readUser ||
+        (atomicLoad(r.halted) && atomicLoad(r.fine) < cells))
     {
         if (r)
             r.halt();
         if (v.mapCells.length != cast(size_t) cells)
             v.mapCells.length = cells; // old colors stay until replaced
-        r = v.mapReader = hex_map_start(v.readFn, v.readUser, total, rev, cells, r);
+        if (r && r.mode != v.mapMode)
+            v.mapCells[] = Color(0, 0, 0, 0); // except across shadings
+        r = v.mapReader = hex_map_start(v.readFn, v.readUser, total, rev, cells, v.mapMode, r);
         v.mapCoarse   = 0;
         v.mapFine     = 0;
         v.mapForStamp = v.colorStamp;
@@ -1774,18 +1930,19 @@ bool hex_map_update(ref HexView v, int cells)
     }
 
     // Fine first: coarse can only be ahead of it.
+    int probe  = hex_map_probe(r.mode);
     int fine   = atomicLoad(r.fine);
     int coarse = atomicLoad(r.coarse);
     for (int c = v.mapCoarse > fine ? v.mapCoarse : fine; c < coarse; ++c)
-        v.mapCells[c] = hex_map_vote(v, r.samples[c * MINIMAP_PROBE .. (c + 1) * MINIMAP_PROBE],
-            r.got[c * MINIMAP_SAMPLES .. (c + 1) * MINIMAP_SAMPLES], 1, c, cells, total);
+        v.mapCells[c] = hex_map_color(v, r.samples[c * probe .. (c + 1) * probe],
+            r.got[c * MINIMAP_SAMPLES .. (c + 1) * MINIMAP_SAMPLES], 1, c, cells, total, r.mode);
     if (coarse > v.mapCoarse)
         v.mapCoarse = coarse;
     for (; v.mapFine < fine; ++v.mapFine)
     {
         int c = v.mapFine;
-        v.mapCells[c] = hex_map_vote(v, r.samples[c * MINIMAP_PROBE .. (c + 1) * MINIMAP_PROBE],
-            r.got[c * MINIMAP_SAMPLES .. (c + 1) * MINIMAP_SAMPLES], MINIMAP_SAMPLES, c, cells, total);
+        v.mapCells[c] = hex_map_color(v, r.samples[c * probe .. (c + 1) * probe],
+            r.got[c * MINIMAP_SAMPLES .. (c + 1) * MINIMAP_SAMPLES], MINIMAP_SAMPLES, c, cells, total, r.mode);
     }
 
     return v.mapFine >= cells || atomicLoad(r.failed);
@@ -1820,6 +1977,29 @@ unittest
     v.data = data;
     hex_build_minimap(v, 1);
     assert(hex_coleq(v.mapCells[0], hex_dominant(v, data[256 .. 257], 256)));
+}
+
+unittest
+{
+    // Padding, then noise: entropy shading tells them apart, class shading
+    // repaints when switched.
+    ubyte[] data = new ubyte[](64 * 1024);
+    uint x = 1;
+    foreach (ref ubyte b; data[$ / 2 .. $])
+    {
+        x = x * 1_103_515_245 + 12_345;
+        b = cast(ubyte)(x >> 16);
+    }
+
+    HexView v;
+    v.data = data;
+    hex_build_minimap(v, 4);
+    Color zeros = v.mapCells[0];
+    v.mapMode = HexMapMode.entropy;
+    hex_build_minimap(v, 4);
+    assert(hex_coleq(v.mapCells[0], zeros) == false);
+    assert(hex_coleq(v.mapCells[0], v.colors.entropyLow));
+    assert(hex_coleq(v.mapCells[3], v.colors.entropyHigh) || v.mapCells[3].r > 240);
 }
 
 unittest

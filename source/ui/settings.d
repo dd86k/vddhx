@@ -262,6 +262,7 @@ Node settings_defaults()
 /// Appearance page: theme, text size, fonts, panel options.
 Node settings_appearance()
 {
+    static immutable string[] MINIMAPS = ["Off", "Byte classes", "Entropy"];
     string[] themes = theme_list().dup;
     string[] all = "auto" ~ themes;
 
@@ -294,7 +295,8 @@ Node settings_appearance()
         settings_font("Hex font", true),
         note(host_builtin() ? "Saved, but ignored: started with --builtin-font." :
             "A font file or name, empty for the default."),
-        field("", checkbox(bound(() => prefs.minimap, (bool b) { prefs.minimap = b; save(); }), "Minimap")),
+        field("Minimap", choice(MINIMAPS, () => cast(int) prefs.minimap,
+            (int i) { prefs.minimap = cast(Minimap) i; save(); })),
         field("", checkbox(bound(() => prefs.crumbs, (bool b) { prefs.crumbs = b; save(); }),
             "Breadcrumbs")),
         field("", checkbox(bound(() => prefs.fieldTips, (bool b) { prefs.fieldTips = b; save(); }),
