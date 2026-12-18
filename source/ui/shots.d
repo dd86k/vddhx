@@ -658,6 +658,13 @@ void shots_all()
     key(Key.escape);
     park();
     key(Key.end, Mod.ctrl);
+    text("@");
+    text("c");
+    shot("script-roles");
+    light("script-roles-light");
+    key(Key.escape);
+    key(Key.backspace);
+    key(Key.backspace);
     text("u32 oops == nope;");
     shot("script-error");
     light("script-error-light");

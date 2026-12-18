@@ -33,6 +33,7 @@ import ddlogger;
 import omnibar : omni_prompt, omni_select;
 import structure;
 import ui;
+import ui.complete : complete_roles;
 import ui.highlight : script_highlight;
 import ui.host : host_ask;
 import ui.shell : shell_dirty;
@@ -237,7 +238,7 @@ package Node script_page(View* v, Signal!uint stamp, out Node focus)
 
     return column(cross: CrossAlign.stretch)(
         bar,
-        expanded(area),
+        expanded(complete_roles(area, e.text)),
         panel("status")(row()(
             at,
             label(&problem, "error"),
@@ -756,6 +757,13 @@ version (Screenshots)
         uint line, col;
         ScriptEdit e = edits.get(v, null);
         return e ? script_problem(e, line, col) : null;
+    }
+
+    /// Line of the caret in the editor of `v`. For the key checks.
+    package string script_caret_line(const(View)* v)
+    {
+        ScriptEdit e = edits.get(v, null);
+        return e && e.area ? e.text.line(e.area.caret.line) : null;
     }
 
     /// Text the editor of `v` underlines, by severity, as "error:text". For

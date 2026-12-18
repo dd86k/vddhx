@@ -77,6 +77,9 @@ cp assets/structures/*.vds ~/.config/vddhx/structures/
   column. In the script tab, both show under the editor, and Show puts the
   caret on them. The editor underlines compile errors in red and errors while
   running in yellow, with the message on hover.
+- **Roles:** typing `@` in the script tab lists the field roles with their
+  colors. Typing narrows the list, Up and Down pick, Enter or Tab puts the
+  role in, Escape closes it, and Ctrl+Space opens it again on a role.
 
 The shipped scripts, in `assets/structures`, cover PNG, JPEG, GIF, RIFF (WAV,
 AVI, WebP), BMP and ZIP. They are built into vddhx, so copying them is only

@@ -30,7 +30,8 @@ import ui;
 import ui.host : host_paste, host_size;
 import ui.settings : settings_capture;
 import ui.shell : shell_close, shell_crumbs, shell_id;
-import ui.script : script_poll_now, script_shown_marks, script_shown_problem;
+import ui.complete : complete_shown;
+import ui.script : script_caret_line, script_poll_now, script_shown_marks, script_shown_problem;
 import dsl.run : ScriptStructure;
 import structure : StructureSpan, structure_at, structure_impl, structure_name;
 
@@ -1159,6 +1160,32 @@ void keys_script(ref const(Files) f)
     press('a', CTRL);
     type("structure \"Other\" : le; detect `x:89`; u8[$] all;\n");
     expect(structure_name(d.structure) == "Other", "a renamed script shows as typed");
+
+    // `@` in code lists the field roles, typing filters, keys pick.
+    expect(complete_shown() is null, "no role list before `@`");
+    type("@");
+    expect(complete_shown().length == 11, "`@` lists every role");
+    type("c");
+    expect(complete_shown() == [ "count", "checksum" ], "typing filters the roles");
+    press(Key.down);
+    press(Key.enter);
+    expect(script_caret_line(v) == "@checksum", "Down then Enter puts the role in: " ~ script_caret_line(v));
+    expect(complete_shown() is null, "and closes the list");
+    type(" u8 sum;\n");
+    type("@");
+    type("ti");
+    press(Key.tab);
+    expect(script_caret_line(v) == "@timestamp", "Tab puts it in too: " ~ script_caret_line(v));
+    type("\n");
+    type("@");
+    press(Key.escape);
+    expect(complete_shown() is null && script_caret_line(v) == "@", "Escape closes the list alone");
+    press(Key.space, CTRL);
+    expect(complete_shown().length == 11, "Ctrl+Space opens it again");
+    type("x");
+    expect(complete_shown() is null, "no role starts with the name, no list");
+    type("\n// @");
+    expect(complete_shown() is null, "no list in a comment");
 
     // An enum field names its member in the tooltip, breadcrumb, and inspector.
     size_t scriptPane = ui_probe().pane;

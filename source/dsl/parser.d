@@ -182,24 +182,51 @@ private StructureType scalarType(string name)
     }
 }
 
+/// Field role a script names after `@`, with what it is for.
+struct DslRole
+{
+    string name;        /// name after `@`
+    StructureRole role; /// role it gives the field
+    string about;       /// what the role is for, as in the guide
+}
+
+/// Every field role, in guide order.
+immutable DslRole[] DSL_ROLES = [
+    DslRole("magic",     StructureRole.magic,     "signatures and type tags"),
+    DslRole("length",    StructureRole.length,    "sizes in bytes"),
+    DslRole("offset",    StructureRole.offset,    "positions in the file"),
+    DslRole("count",     StructureRole.count,     "numbers of items"),
+    DslRole("flags",     StructureRole.flags,     "bit fields, modes, enum values"),
+    DslRole("scalar",    StructureRole.scalar,    "plain numbers"),
+    DslRole("text",      StructureRole.text,      "text"),
+    DslRole("timestamp", StructureRole.timestamp, "dates and times"),
+    DslRole("checksum",  StructureRole.checksum,  "CRCs and hashes"),
+    DslRole("reserved",  StructureRole.reserved,  "padding and unused bytes"),
+    DslRole("data",      StructureRole.data,      "payload bytes"),
+];
+
 /// Role named `name`, or none (not a field role).
 private StructureRole roleNamed(string name)
 {
-    switch (name)
+    foreach (ref immutable DslRole r; DSL_ROLES)
     {
-    case "magic":     return StructureRole.magic;
-    case "length":    return StructureRole.length;
-    case "offset":    return StructureRole.offset;
-    case "count":     return StructureRole.count;
-    case "flags":     return StructureRole.flags;
-    case "scalar":    return StructureRole.scalar;
-    case "text":      return StructureRole.text;
-    case "timestamp": return StructureRole.timestamp;
-    case "checksum":  return StructureRole.checksum;
-    case "reserved":  return StructureRole.reserved;
-    case "data":      return StructureRole.data;
-    default:          return StructureRole.none;
+        if (r.name == name)
+            return r.role;
     }
+    return StructureRole.none;
+}
+
+unittest
+{
+    // Every field role, once each.
+    foreach (StructureRole role; StructureRole.magic .. cast(StructureRole)(StructureRole.max + 1))
+    {
+        size_t n;
+        foreach (ref immutable DslRole r; DSL_ROLES)
+            n += r.role == role;
+        assert(n == 1);
+    }
+    assert(DSL_ROLES.length == StructureRole.max - StructureRole.magic + 1);
 }
 
 /// Recursive descent over a token array.

@@ -6,7 +6,7 @@ license "MIT"
 
 dependency "ddlogger" version="==1.0.0"
 dependency "ddhx" repository="git+https://github.com/dd86k/ddhx.git" version="32a7d5180fb8701234081c71926a08c7c244b037"
-dependency "dentrite" repository="git+https://github.com/dd86k/dentrite.git" version="436bc2d8564220c35b2c1d76f13d48bd0608e9bc"
+dependency "dentrite" repository="git+https://github.com/dd86k/dentrite.git" version="60b69b7143ca4904c94c23e6f7738d744ec02a78"
 dependency "sha3-d" version="==1.3.0"
 dependency "blake2-d" version="==1.0.0"
 dependency "blake3dd" version="==1.1.0"
