@@ -894,13 +894,18 @@ unittest
     assert(hex_layout(0, 16, 1).offsetDigits == 8);
 }
 
+/// Digits for every supported base, lowercase.
+/// NOTE: Keep a static array. Indexing the std.ascii slice in hex_format
+/// made frames 15% slower.
+immutable char[16] HEX_DIGITS = lowerHexDigits;
+
 /// `digits` chars of `value` in `base` into buf, most significant first.
 void hex_format(char* buf, ulong value, int digits, HexBase base = HexBase.hex)
 {
     uint radix = hex_radix(base);
     for (int i = digits - 1; i >= 0; --i)
     {
-        buf[i] = lowerHexDigits[value % radix];
+        buf[i] = HEX_DIGITS[value % radix];
         value /= radix;
     }
 }

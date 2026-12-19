@@ -3,7 +3,7 @@
 module ui.projects;
 
 import std.algorithm.comparison : min;
-import std.file : getSize, readText, rename, write;
+import std.file : getSize, readText;
 import std.path : absolutePath, baseName, dirName, extension;
 
 import bookmarks : bookmark_add_all, bookmark_truncate;
@@ -11,6 +11,7 @@ import ddlogger;
 import hexview : hex_set_top_offset, hex_top_offset;
 import preferences : prefs, WriteMode;
 import project;
+import savefile : savefile_write;
 import ui;
 import ui.host : PickFilter;
 import ui.shell : shell_layout, shell_restore;
@@ -149,12 +150,7 @@ void ui_project_write(string path)
         p.focus = *id;
 
     try
-    {
-        // Via a temp file to avoid partial writes.
-        string tmp = path ~ ".tmp";
-        write(tmp, project_format(p));
-        rename(tmp, path);
-    }
+        savefile_write(path, project_format(p));
     catch (Exception e)
     {
         logError("project: cannot write %s: %s", path, e.msg);

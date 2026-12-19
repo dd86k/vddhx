@@ -10,7 +10,7 @@ import std.algorithm.searching : any, canFind;
 import std.array : array, replace, join;
 import std.ascii : isWhite;
 import std.conv : to;
-import std.file : readText, mkdirRecurse, rename, write;
+import std.file : readText, mkdirRecurse;
 import std.path : dirName, buildPath;
 import std.string : lineSplitter, strip;
 import std.system : Endian;
@@ -18,6 +18,7 @@ import std.system : Endian;
 import bindings : Binding, bind_apply, bind_defaults, bind_edited, bind_lines, bind_parse_binding;
 import ddhx.charset : Charset, ASCII, findCharset;
 import ddlogger;
+import savefile : savefile_write;
 import hexview : HEX_COLUMNS_MAX, HexBase, MINIMAP_WIDTH, MINIMAP_WIDTH_MAX, MINIMAP_WIDTH_MIN;
 import os.path : findConfig, getSystemFolder, getUserConfigFolder;
 import statusline : STATUS_FORMAT, STATUS_SELECTION;
@@ -136,10 +137,7 @@ bool prefs_save()
     try
     {
         mkdirRecurse(dirName(savePath));
-        // Write via temp file to avoid partial writes.
-        string tmp = savePath ~ ".tmp";
-        write(tmp, prefs_text(lines));
-        rename(tmp, savePath);
+        savefile_write(savePath, prefs_text(lines));
     }
     catch (Exception e)
     {

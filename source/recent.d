@@ -8,11 +8,12 @@ module recent;
 
 import std.algorithm.searching : any, startsWith;
 import std.array : join;
-import std.file : exists, mkdirRecurse, readText, rename, write;
+import std.file : exists, mkdirRecurse, readText;
 import std.path : absolutePath, buildNormalizedPath, buildPath, dirName, filenameCmp;
 import std.string : lineSplitter;
 
 import ddlogger;
+import savefile : savefile_write;
 import os.path : getHomeFolder, getUserConfigFolder;
 import preferences : prefs;
 
@@ -105,10 +106,7 @@ void recent_update(scope void delegate(ref string[]) change)
     try
     {
         mkdirRecurse(dirName(filePath));
-        // Write via temp file to avoid partial writes.
-        string tmp = filePath ~ ".tmp";
-        write(tmp, list.length ? join(list, "\n") ~ "\n" : "");
-        rename(tmp, filePath);
+        savefile_write(filePath, list.length ? join(list, "\n") ~ "\n" : "");
     }
     catch (Exception e)
         logWarning("%s: %s", filePath, e.msg);
@@ -183,7 +181,7 @@ unittest
 
 unittest
 {
-    import std.file : deleteme, remove;
+    import std.file : deleteme, remove, write;
 
     string path = deleteme ~ ".recent";
     scope (exit)

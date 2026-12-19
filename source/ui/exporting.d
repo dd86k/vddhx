@@ -1,11 +1,12 @@
 /// Export Selection: the selected bytes to a file, as ddhx's `export-range`.
 module ui.exporting;
 
-import std.file : exists, isFile, remove, rename;
+import std.file : exists, isFile, remove;
 import std.path : baseName;
 import std.stdio : File;
 
 import ddlogger;
+import savefile : SAVEFILE_SUFFIX, savefile_stream;
 import search;
 import ui;
 
@@ -78,31 +79,14 @@ void ui_export(string path)
 /// if canceled.
 long export_range(string path, long at, long length, ref SearchContext ctx)
 {
-    string tmp = path ~ ".vddhx-tmp"; // same directory: atomic rename
-    scope(failure)
-    {
-        try { if (exists(tmp)) remove(tmp); }
-        catch (Exception) {} // best effort, the original error goes up
-    }
-
     long written;
-    bool done;
-    {
-        File fout = File(tmp, "wb");
-        scope(exit) fout.close();
-        done = search_read(at, at + length, (const(ubyte)[] bytes) {
+    bool done = savefile_stream(path, (ref File fout) {
+        return search_read(at, at + length, (const(ubyte)[] bytes) {
             fout.rawWrite(bytes);
             written += cast(long) bytes.length;
         }, ctx);
-        fout.flush();
-    }
-    if (done == false)
-    {
-        remove(tmp);
-        return -1;
-    }
-    rename(tmp, path);
-    return written;
+    });
+    return done ? written : -1;
 }
 
 private:
@@ -140,5 +124,5 @@ unittest
     ctx.cancel = &stop;
     assert(export_range(path, 0, 5, *ctx) == -1);
     assert(cast(const(ubyte)[]) read(path) == cast(const(ubyte)[]) "cx");
-    assert(exists(path ~ ".vddhx-tmp") == false);
+    assert(exists(path ~ SAVEFILE_SUFFIX) == false);
 }

@@ -8,7 +8,6 @@ module hexgrid;
 
 import core.time : MonoTime, msecs;
 import std.algorithm.comparison : clamp, max, min;
-import std.ascii : lowerHexDigits;
 import std.format : format;
 import std.math : PI, abs, ceil, cos, isFinite, round, sin;
 
@@ -36,7 +35,7 @@ private string[] hex_pairs(uint radix, uint n)
 {
     string[] r;
     foreach (uint i; 0 .. n)
-        r ~= [lowerHexDigits[i / radix], lowerHexDigits[i % radix]];
+        r ~= [HEX_DIGITS[i / radix], HEX_DIGITS[i % radix]];
     return r;
 }
 

@@ -11,13 +11,13 @@ import std.algorithm.sorting : sort;
 import std.array : array, split, join;
 import std.ascii : isAlphaNum, isHexDigit;
 import std.conv : to;
-import std.file : readText, exists, SpanMode, dirEntries, isDir, mkdirRecurse,
-    rename, write;
+import std.file : readText, exists, SpanMode, dirEntries, isDir, mkdirRecurse;
 import std.format : format;
 import std.path : baseName, stripExtension, buildPath, dirName;
 import std.string : lineSplitter, strip, indexOf;
 
 import ddlogger;
+import savefile : savefile_write;
 import hexview : Color, HexColors;
 import os.path : getUserConfigFolder;
 import structure;
@@ -1154,9 +1154,7 @@ bool theme_write(string path, const(string)[] text)
     try
     {
         mkdirRecurse(dirName(path));
-        string tmp = path ~ ".tmp";
-        write(tmp, join(text, "\n") ~ "\n");
-        rename(tmp, path);
+        savefile_write(path, join(text, "\n") ~ "\n");
     }
     catch (Exception e)
     {

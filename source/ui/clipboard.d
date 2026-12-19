@@ -3,7 +3,6 @@ module ui.clipboard;
 
 import std.algorithm.comparison : min;
 import std.array : Appender, appender;
-import std.ascii : lowerHexDigits;
 import std.string : toStringz;
 
 import address : address_digit;
@@ -104,8 +103,8 @@ bool copySelection(bool asText)
             size_t at = done + i;
             if (at)
                 text.put(at % cols == 0 ? '\n' : ' '); // rows like the panel
-            text.put(lowerHexDigits[b >> 4]);
-            text.put(lowerHexDigits[b & 0x0f]);
+            text.put(HEX_DIGITS[b >> 4]);
+            text.put(HEX_DIGITS[b & 0x0f]);
         }
         done += chunk.length;
     }

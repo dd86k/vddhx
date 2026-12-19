@@ -4,7 +4,7 @@ module ui.files;
 import core.atomic : atomicStore;
 import std.algorithm.comparison : min;
 import std.algorithm.searching : canFind;
-import std.file : rename, exists, remove, isFile;
+import std.file : exists, isFile;
 import std.format : format;
 import std.path : baseName, absolutePath, buildNormalizedPath;
 import std.stdio : File;
@@ -22,6 +22,7 @@ import hexview;
 import omnibar;
 import recent : recent_add, recent_clear;
 import preferences : prefs, WriteMode;
+import savefile : savefile_stream;
 import structure;
 import ui;
 import ui.host;
@@ -301,12 +302,9 @@ bool saveTo(ref Document d, string path)
 
     IDocumentEditor editor = d.editor;
     long docsize = editor.size();
-    string tmp = path ~ ".vddhx-tmp"; // same directory: atomic rename
     try
     {
-        {
-            File fout = File(tmp, "wb");
-            scope(exit) fout.close();
+        savefile_stream(path, (ref File fout) {
             ubyte[64 * 1024] buffer = void;
             long pos;
             while (pos < docsize)
@@ -317,14 +315,11 @@ bool saveTo(ref Document d, string path)
                 fout.rawWrite(chunk);
                 pos += chunk.length;
             }
-            fout.flush();
-        }
-        rename(tmp, path);
+            return true;
+        });
     }
     catch (Exception e)
     {
-        try { if (exists(tmp)) remove(tmp); }
-        catch (Exception) {} // best effort. Report the original error
         logError("save failed: %s", e.msg);
         return false;
     }
