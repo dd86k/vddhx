@@ -13,7 +13,7 @@ module diff;
 
 import core.atomic : atomicLoad;
 import core.bitop : bsf;
-import std.algorithm.comparison : min;
+import std.algorithm.comparison : max, min;
 import std.algorithm.mutation : reverse;
 import std.algorithm.sorting : sort;
 
@@ -76,7 +76,7 @@ bool diff_align(ref DiffContext ctx, out Hunk[] hunks)
     ctx.total = sizeLeft + sizeRight;
     ctx.done  = 0;
 
-    uint average = chunk_average(sizeLeft > sizeRight ? sizeLeft : sizeRight);
+    uint average = chunk_average(max(sizeLeft, sizeRight));
     Chunk[] chunksLeft, chunksRight;
     if (chunk_cut(ctx, ctx.left, sizeLeft, average, chunksLeft) == false)
         return false;
@@ -273,7 +273,7 @@ bool diff_seek(ref DiffContext ctx, const(Hunk)[] hunks, long cell, bool backwar
     {
         const(Hunk)* h = &hunks[i];
         long k = backward ? min(cell, h.cell + h.length - 1) - h.cell
-                          : (cell > h.cell ? cell : h.cell) - h.cell;
+                          : max(cell, h.cell) - h.cell;
         if (h.kind == HunkKind.insert || h.kind == HunkKind.remove)
         {
             if (want)
@@ -338,7 +338,7 @@ void diff_shift(ref Hunk[] hunks, bool right, long at, long delta)
         }
         else if (delta < 0 && length > 0 && at < pos + length && end > pos)
         {
-            long from = at > pos ? at : pos;
+            long from = max(at, pos);
             long to = end < pos + length ? end : pos + length;
             hunk_add(result, h.kind, from - pos);
             if (h.kind != lone) // the other side's bytes stay

@@ -29,7 +29,8 @@
 module search;
 
 import core.atomic : atomicLoad;
-import std.algorithm.comparison : min;
+import std.algorithm.comparison : max, min;
+import std.string : strip;
 import std.system : Endian;
 
 import ddhx.editor.base : IDocumentEditor;
@@ -104,7 +105,7 @@ enum size_t SEARCH_WINDOW = 64 * 1024;
 bool search_parse(const(char)[] text, out Needle needle,
     Endian endian = Endian.littleEndian)
 {
-    text = search_strip(text);
+    text = strip(text, " \t");
     if (text.length == 0)
         return false;
 
@@ -363,14 +364,14 @@ long search_diff(long from, long size, long peerSize, bool backward,
     if (ctx.editor is null || peer is null || from < 0)
         return -1;
 
-    long common = size < peerSize ? size : peerSize;
-    long limit  = size < peerSize ? peerSize : size;
+    long common = min(size, peerSize);
+    long limit  = max(size, peerSize);
     size_t cap = min(ctx.window.length, ctx.peerWindow.length);
     ctx.done = 0;
 
     if (backward)
     {
-        long end = from < limit ? from : limit; // one past the highest candidate
+        long end = min(from, limit); // one past the highest candidate
         if (end <= 0)
             return -1;
 
@@ -477,7 +478,7 @@ void search_advance(ref SearchContext ctx, long bytes)
 {
     ctx.done += bytes;
     if (ctx.progress && ctx.total > 0)
-        ctx.progress(cast(int)((ctx.done < ctx.total ? ctx.done : ctx.total) * 100 / ctx.total));
+        ctx.progress(cast(int)(min(ctx.done, ctx.total) * 100 / ctx.total));
 }
 
 /// Whether the pattern has something besides wildcards. Wildcards alone match
@@ -538,18 +539,6 @@ void delegate(long, long) search_meter(SearchContext* ctx, long start, bool back
         if (search_halted(*ctx) || (backward ? at <= limit : at >= limit))
             throw new SearchHalt;
     };
-}
-
-/// `text` without leading and trailing blanks.
-const(char)[] search_strip(const(char)[] text)
-{
-    size_t start;
-    size_t end = text.length;
-    while (start < end && (text[start] == ' ' || text[start] == '\t'))
-        ++start;
-    while (end > start && (text[end - 1] == ' ' || text[end - 1] == '\t'))
-        --end;
-    return text[start .. end];
 }
 
 unittest

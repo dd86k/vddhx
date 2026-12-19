@@ -485,7 +485,7 @@ final class ScriptStructure : IStructure
     /// `limit` cut to the document.
     long lim(long limit)
     {
-        return limit < b.size ? limit : b.size;
+        return min(limit, b.size);
     }
 
     /// Order in force.
@@ -580,7 +580,7 @@ final class ScriptStructure : IStructure
     {
         long n = count(e, env);
         long end = n > long.max - b.at ? long.max : b.at + n;
-        return end < env.limit ? end : env.limit;
+        return min(end, env.limit);
     }
 
     /// Run a field that isn't an array of structs or scalars.
@@ -1115,7 +1115,7 @@ final class ScriptStructure : IStructure
             return vint(b.at);
         case ExprKind.dollar:
             long left = lim(env.limit) - b.at;
-            return vint(left > 0 ? left : 0);
+            return vint(max(left, 0));
         case ExprKind.last:
             if (env.last is null)
                 throw new Halt("no element yet", true, e.line, e.col);

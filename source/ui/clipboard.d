@@ -1,9 +1,12 @@
 /// Copy, cut, paste, and undo.
 module ui.clipboard;
 
+import std.algorithm.comparison : min;
 import std.array : Appender, appender;
+import std.ascii : lowerHexDigits;
 import std.string : toStringz;
 
+import address : address_digit;
 import bookmarks;
 import ddhx.editor : IDocumentEditor;
 import ddlogger;
@@ -73,7 +76,6 @@ bool copySelection(bool asText)
         return false;
     }
 
-    static immutable string digits = "0123456789abcdef";
     int cols = focusedView.hex.columns > 0 ? focusedView.hex.columns : 16;
     Appender!(char[]) text = appender!(char[]);
     text.reserve(len * 3 + 1); // terminator. Glyphs can be 3 bytes
@@ -83,8 +85,7 @@ bool copySelection(bool asText)
     size_t done;
     while (done < len)
     {
-        size_t want = len - done;
-        if (want > buffer.length) want = buffer.length;
+        size_t want = min(len - done, buffer.length);
         ubyte[] chunk = focusedDoc.editor.view(cast(long)(low + done), buffer[0 .. want]);
         if (chunk.length == 0)
             break; // avoid spinning
@@ -103,8 +104,8 @@ bool copySelection(bool asText)
             size_t at = done + i;
             if (at)
                 text.put(at % cols == 0 ? '\n' : ' '); // rows like the panel
-            text.put(digits[b >> 4]);
-            text.put(digits[b & 0x0f]);
+            text.put(lowerHexDigits[b >> 4]);
+            text.put(lowerHexDigits[b & 0x0f]);
         }
         done += chunk.length;
     }
@@ -194,10 +195,9 @@ public void ui_paste()
 
     IDocumentEditor editor = doc.editor;
     size_t total = hex_total(view.hex);
-    size_t low   = view.hex.active ? hex_sel_low(view.hex) : 0;
-    size_t high  = view.hex.active ? hex_sel_high(view.hex) : 0;
-    if (low > total) low = total;   // stale caret after an outside change
-    if (high > total) high = total;
+    // Stale caret after an outside change.
+    size_t low   = view.hex.active ? min(hex_sel_low(view.hex), total) : 0;
+    size_t high  = view.hex.active ? min(hex_sel_high(view.hex), total) : 0;
     long pos = cast(long) low;
 
     // Remove the selection, then insert, as one undo step.
@@ -265,14 +265,14 @@ ubyte[] parseHexText(const(char)* text)
         }
 
         // Optional 0x, then digit pairs.
-        if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X') && hex_nibble(p[2]) >= 0)
+        if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X') && address_digit(p[2]) >= 0)
             p += 2;
 
         size_t pairs;
-        while (hex_nibble(*p) >= 0)
+        while (address_digit(*p) >= 0)
         {
-            int hi = hex_nibble(*p++);
-            int lo = hex_nibble(*p);
+            int hi = address_digit(*p++);
+            int lo = address_digit(*p);
             if (lo < 0)
                 return null; // lone digit
             ++p;

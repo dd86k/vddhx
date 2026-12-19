@@ -6,7 +6,7 @@
 /// Authors: dd86k <dd@dax.moe>
 module bindings;
 
-import std.algorithm.searching : startsWith;
+import std.algorithm.searching : canFind, countUntil, startsWith;
 import std.algorithm.sorting : sort;
 import std.array : split, join;
 import std.ascii : isAlphaNum, isPrintable, toUpper;
@@ -525,11 +525,7 @@ string[] bind_lines()
         {
             if (id != cmd.id)
                 continue;
-            bool isDefault;
-            foreach (Chord d; defs)
-                if (d == c)
-                    isDefault = true;
-            if (isDefault == false)
+            if (defs.canFind(c) == false)
                 names ~= bind_name(c);
         }
         sort(names);
@@ -599,10 +595,7 @@ ref int[Chord] active()
 /// Index of command `id` in BINDABLE, or -1.
 ptrdiff_t bind_index(int id)
 {
-    foreach (size_t i, ref immutable Command c; BINDABLE)
-        if (c.id == id)
-            return i;
-    return -1;
+    return BINDABLE.countUntil!(c => c.id == id);
 }
 
 /// Code of the command named `name`, or -1.
@@ -632,13 +625,10 @@ void bind_unset(Chord c)
 {
     foreach (ref immutable Command cmd; BINDABLE)
     {
-        foreach (Chord d; bind_default_chords(cmd))
+        if (bind_default_chords(cmd).canFind(c))
         {
-            if (d == c)
-            {
-                active()[c] = cmd.id;
-                return;
-            }
+            active()[c] = cmd.id;
+            return;
         }
     }
     active().remove(c);

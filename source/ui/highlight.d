@@ -124,18 +124,16 @@ private Token wordToken(string word, string previous, bool lead, string rest)
         return Token.type;
 
     // A field declaration: the type, then `[` or the field name.
-    size_t i;
-    while (i < rest.length && (rest[i] == ' ' || rest[i] == '\t'))
-        ++i;
-    if (i < rest.length && rest[i] == '[')
+    string field = rest.stripLeft(" \t");
+    if (field.startsWith("["))
         return Token.type;
-    size_t end = i;
-    while (end < rest.length && (isAlphaNum(rest[end]) || rest[end] == '_'))
+    size_t end;
+    while (end < field.length && (isAlphaNum(field[end]) || field[end] == '_'))
         ++end;
-    if (end == i || isDigit(rest[i]))
+    if (end == 0 || isDigit(field[0]))
         return Token.plain;
     // Not `x in [...]` or `x until (...)`.
-    string after = rest[i .. end];
+    string after = field[0 .. end];
     return KEYWORDS.canFind(after) || CONSTANTS.canFind(after) ? Token.plain : Token.type;
 }
 

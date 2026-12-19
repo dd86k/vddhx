@@ -2,7 +2,11 @@
 /// Authors: dd86k <dd@dax.moe>
 module dsl.lexer;
 
+import std.ascii : isAlpha, isAlphaNum, isDigit, isHexDigit;
+import std.conv : to;
 import std.format : format;
+
+import address : address_digit;
 
 /// Token kind.
 enum Tok : ubyte
@@ -169,7 +173,7 @@ Token[] dsl_lex(string src)
             t.kind = Tok.ident;
             t.text = src[from .. i];
         }
-        else if (c >= '0' && c <= '9')
+        else if (isDigit(c))
             i = lexNumber(src, i, t, &fail);
         else if (c == '"')
             i = lexString(src, i, t, &fail);
@@ -251,25 +255,13 @@ Token[] dsl_lex(string src)
 /// Whether `c` starts an identifier.
 private bool isIdentStart(char c)
 {
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+    return isAlpha(c) || c == '_';
 }
 
 /// Whether `c` continues an identifier.
 private bool isIdentChar(char c)
 {
-    return isIdentStart(c) || (c >= '0' && c <= '9');
-}
-
-/// Value of hex digit `c`, or -1.
-private int hexDigit(char c)
-{
-    if (c >= '0' && c <= '9')
-        return c - '0';
-    if (c >= 'a' && c <= 'f')
-        return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F')
-        return c - 'A' + 10;
-    return -1;
+    return isAlphaNum(c) || c == '_';
 }
 
 /// Lex a number at `i` into `t` (0x, 0b, decimal, `_` separators, decimal
@@ -297,7 +289,7 @@ private size_t lexNumber(string src, size_t i, ref Token t, void delegate(size_t
         char c = src[i];
         if (c == '_')
             continue;
-        int d = hexDigit(c);
+        int d = address_digit(c);
         if (d < 0 || d >= radix)
             break;
         ulong next = value * radix + d;
@@ -312,18 +304,14 @@ private size_t lexNumber(string src, size_t i, ref Token t, void delegate(size_t
         fail(from, "number too large");
 
     // Decimal fraction: 1.5, not 1..2 or 1.member
-    if (radix == 10 && i + 1 < src.length && src[i] == '.' && src[i + 1] >= '0' && src[i + 1] <= '9')
+    if (radix == 10 && i + 1 < src.length && src[i] == '.' && isDigit(src[i + 1]))
     {
-        import std.conv : to;
+        import std.array : replace;
         ++i;
-        while (i < src.length && ((src[i] >= '0' && src[i] <= '9') || src[i] == '_'))
+        while (i < src.length && (isDigit(src[i]) || src[i] == '_'))
             ++i;
-        string text;
-        foreach (char c; src[from .. i])
-            if (c != '_')
-                text ~= c;
         t.kind = Tok.floating;
-        t.real_ = text.to!double;
+        t.real_ = src[from .. i].replace("_", "").to!double;
         return i;
     }
 
@@ -350,9 +338,9 @@ private size_t lexEscape(string src, size_t i, ref string out_, void delegate(si
     case '"': out_ ~= '"'; break;
     case '\'': out_ ~= '\''; break;
     case 'x':
-        if (i + 3 >= src.length || hexDigit(src[i + 2]) < 0 || hexDigit(src[i + 3]) < 0)
+        if (i + 3 >= src.length || isHexDigit(src[i + 2]) == false || isHexDigit(src[i + 3]) == false)
             fail(i, "\\x needs two hex digits");
-        out_ ~= cast(char)(hexDigit(src[i + 2]) * 16 + hexDigit(src[i + 3]));
+        out_ ~= cast(char) src[i + 2 .. i + 4].to!ubyte(16);
         return i + 4;
     default:
         fail(i, format("unknown escape '\\%s'", e));

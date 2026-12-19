@@ -6,6 +6,7 @@ module ui.complete;
 import std.algorithm.comparison : max;
 import std.algorithm.searching : canFind, startsWith;
 import std.ascii : isAlphaNum, isDigit;
+import std.string : stripRight;
 
 import dentrite.access : AccessParts;
 import dentrite.containers : panel;
@@ -133,8 +134,7 @@ ptrdiff_t word_start(string line, size_t col, out Offer kind)
 /// bracket, a comma or an operator. Typing opens the built-ins only there.
 bool in_expression(string line, size_t a)
 {
-    while (a > 0 && (line[a - 1] == ' ' || line[a - 1] == '\t'))
-        --a;
+    a = line[0 .. a].stripRight(" \t").length;
     return a > 0 && "([,=!<>+-*/%&|^~?".canFind(line[a - 1]);
 }
 

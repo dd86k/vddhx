@@ -7,6 +7,7 @@
 /// save "2" first.
 module ui.settings;
 
+import std.algorithm.comparison : max;
 import std.algorithm.searching : countUntil;
 import std.array : array;
 import std.ascii : isAlphaNum;
@@ -733,7 +734,7 @@ final class KeyButton : Node
         ButtonStyle s = tree.style!ButtonStyle();
         Size add = measureButton(tree.text, s, "Add", Icon.none);
         Size cancel = measureButton(tree.text, s, "Cancel", Icon.none);
-        return c.constrain(Size(add.w > cancel.w ? add.w : cancel.w, add.h));
+        return c.constrain(Size(max(add.w, cancel.w), add.h));
     }
 
     /// Button look.

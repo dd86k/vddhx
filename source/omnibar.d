@@ -23,6 +23,9 @@
 /// Authors: dd86k <dd@dax.moe>
 module omnibar;
 
+import std.algorithm.comparison : clamp, max, min;
+import std.ascii : toLower;
+
 // Mode prefix characters.
 enum char OMNI_COMMAND = '>';   // @suppress(dscanner.style.undocumented_declaration)
 enum char OMNI_ADDRESS = ':';   // @suppress(dscanner.style.undocumented_declaration)
@@ -153,7 +156,7 @@ void omni_tag(ref Omnibar o, string tag)
 /// Indexes the caller's rows as given. Typing resets to the best match.
 void omni_select(ref Omnibar o, int index)
 {
-    o.selected = index > 0 ? index : 0;
+    o.selected = max(index, 0);
     o.scroll = 0;
 }
 
@@ -231,7 +234,7 @@ const(char)[] omni_text(ref const(Omnibar) o)
 /// best row. Cut to the buffer size.
 void omni_type(ref Omnibar o, const(char)[] s)
 {
-    size_t n = s.length < o.text.length ? s.length : o.text.length - 1;
+    size_t n = min(s.length, o.text.length - 1);
     o.text[0 .. n] = s[0 .. n];
     o.text[n] = 0;
     o.selected = 0;
@@ -279,7 +282,7 @@ void omni_move(ref Omnibar o, int count, int delta, bool wrap, int visible)
     if (wrap)
         at = ((at % count) + count) % count;
     else
-        at = at < 0 ? 0 : at >= count ? count - 1 : at;
+        at = clamp(at, 0, count - 1);
     o.selected = at;
     if (o.scroll > at)
         o.scroll = at;
@@ -290,14 +293,13 @@ void omni_move(ref Omnibar o, int count, int delta, bool wrap, int visible)
 /// Highlight row `index`, as for a click.
 void omni_pick(ref Omnibar o, int index)
 {
-    o.selected = index > 0 ? index : 0;
+    o.selected = max(index, 0);
 }
 
 /// First visible row, clamped for `count` rows with `visible` shown.
 int omni_scroll(ref Omnibar o, int count, int visible)
 {
-    int last = count > visible ? count - visible : 0;
-    o.scroll = o.scroll < 0 ? 0 : o.scroll > last ? last : o.scroll;
+    o.scroll = clamp(o.scroll, 0, max(count - visible, 0));
     return o.scroll;
 }
 
@@ -415,8 +417,8 @@ int omni_score(const(char)[] text, const(char)[] query)
     bool run; // previous query char matched the previous text char
     foreach (char q; query)
     {
-        char want = omni_lower(q);
-        while (at < text.length && omni_lower(text[at]) != want)
+        char want = toLower(q);
+        while (at < text.length && toLower(text[at]) != want)
         {
             ++at;
             run = false;
@@ -437,12 +439,6 @@ int omni_score(const(char)[] text, const(char)[] query)
 
 enum int RUN_BONUS  = 4; // adjacent to the previous match
 enum int WORD_BONUS = 6; // word start
-
-/// ASCII lowercase of `c`.
-char omni_lower(char c)
-{
-    return c >= 'A' && c <= 'Z' ? cast(char)(c + 32) : c;
-}
 
 /// Whether the character after `c` starts a word.
 bool omni_boundary(char c)

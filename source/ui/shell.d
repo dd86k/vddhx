@@ -6,7 +6,7 @@
 /// the dock moves the model through shell_adopt.
 module ui.shell;
 
-import std.algorithm.comparison : min;
+import std.algorithm.comparison : max, min;
 import std.algorithm.searching : countUntil;
 import std.array : replace;
 import std.format : format;
@@ -835,7 +835,7 @@ void shell_adopt()
         View* front = shell_view(st, st.active);
         p.views = vs;
         ptrdiff_t i = countUntil(vs, front ? front : old);
-        p.current = i >= 0 ? i : 0;
+        p.current = max(i, 0);
         next ~= p;
     }
     panes = next;

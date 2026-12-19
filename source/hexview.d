@@ -8,8 +8,9 @@ module hexview;
 import core.atomic : atomicLoad, atomicStore;
 import core.thread : Thread;
 import core.time : MonoTime, msecs;
-import std.algorithm.comparison : clamp, max;
-import std.math : exp2;
+import std.algorithm.comparison : clamp, max, min;
+import std.ascii : lowerHexDigits;
+import std.math : abs, exp2;
 
 public import dentrite.geom : Color;
 
@@ -606,35 +607,13 @@ ubyte hex_byte(ref const(HexView) v, size_t idx)
 /// Lowest selected index (== highest for a bare caret).
 size_t hex_sel_low(ref const(HexView) v)
 {
-    return v.cursor < v.anchor ? v.cursor : v.anchor;
+    return min(v.cursor, v.anchor);
 }
 
 /// Highest selected index (== lowest for a bare caret).
 size_t hex_sel_high(ref const(HexView) v)
 {
-    return v.cursor > v.anchor ? v.cursor : v.anchor;
-}
-
-/// Hex digit value 0-15, or -1. Public for callers parsing hex (paste).
-int hex_nibble(char c)
-{
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    return -1;
-}
-
-unittest
-{
-    assert(hex_nibble('0') == 0);
-    assert(hex_nibble('9') == 9);
-    assert(hex_nibble('a') == 10);
-    assert(hex_nibble('f') == 15);
-    assert(hex_nibble('A') == 10);
-    assert(hex_nibble('F') == 15);
-    assert(hex_nibble('g') == -1);
-    assert(hex_nibble('/') == -1);
-    assert(hex_nibble(' ') == -1);
+    return max(v.cursor, v.anchor);
 }
 
 /// Collapse the selection to `pos` and scroll to it. For outside changes
@@ -805,7 +784,7 @@ int hex_fit_digits(ulong maxOffset, int min, HexBase base = HexBase.hex)
     int digits = 1;
     for (ulong rest = maxOffset / radix; rest; rest /= radix)
         ++digits;
-    return digits > min ? digits : min;
+    return max(digits, min);
 }
 
 unittest
@@ -915,16 +894,13 @@ unittest
     assert(hex_layout(0, 16, 1).offsetDigits == 8);
 }
 
-/// Digits for every supported base, lowercase.
-immutable char[16] HEX_DIGITS = "0123456789abcdef";
-
 /// `digits` chars of `value` in `base` into buf, most significant first.
 void hex_format(char* buf, ulong value, int digits, HexBase base = HexBase.hex)
 {
     uint radix = hex_radix(base);
     for (int i = digits - 1; i >= 0; --i)
     {
-        buf[i] = HEX_DIGITS[value % radix];
+        buf[i] = lowerHexDigits[value % radix];
         value /= radix;
     }
 }
@@ -1036,7 +1012,7 @@ unittest
 /// Rows per second for a pointer `past` pixels beyond the grid, doubling every two rows.
 double hex_edge_rate(int past, int rowH)
 {
-    double rows = cast(double)(past < 0 ? -past : past) / rowH;
+    double rows = cast(double) abs(past) / rowH;
     return exp2(rows < 74 ? 3 + rows / 2 : 40.0);
 }
 
@@ -1431,10 +1407,8 @@ void hex_fill_window(ref HexView v, int bodyH, long topRow, int rowH, int cols)
     size_t total = hex_total(v);
     long rows  = (hex_cell_count(v) + cols - 1) / cols;
 
-    long firstRow = topRow;
-    long lastRow  = topRow + bodyH / rowH;
-    if (firstRow < 0) firstRow = 0;
-    if (lastRow >= rows) lastRow = rows - 1;
+    long firstRow = max(topRow, 0);
+    long lastRow  = min(topRow + bodyH / rowH, rows - 1);
     if (lastRow < firstRow)
     {
         v.windowLen = 0;
@@ -1608,7 +1582,7 @@ inout(ubyte)[] hex_map_slot(inout(ubyte)[] cell, int c, int k, int cells, long t
         // the span instead.
         if (mode == HexMapMode.entropy)
         {
-            span  = total < probe ? total : probe;
+            span  = min(total, probe);
             start = clamp((start + end) / 2 - span / 2, 0, total - span);
         }
         pos = start;
@@ -1701,7 +1675,7 @@ double hex_entropy(ref const(uint[256]) counts)
     }
     // 1 / (2 ln 2) bits per extra symbol.
     bits += (seen - 1) / (2 * n * 0.6931471805599453);
-    return bits > 8 ? 8 : bits;
+    return min(bits, 8);
 }
 
 unittest
@@ -1937,7 +1911,7 @@ bool hex_map_update(ref HexView v, int cells)
     int probe  = hex_map_probe(r.mode);
     int fine   = atomicLoad(r.fine);
     int coarse = atomicLoad(r.coarse);
-    for (int c = v.mapCoarse > fine ? v.mapCoarse : fine; c < coarse; ++c)
+    for (int c = max(v.mapCoarse, fine); c < coarse; ++c)
         v.mapCells[c] = hex_map_color(v, r.samples[c * probe .. (c + 1) * probe],
             r.got[c * MINIMAP_SAMPLES .. (c + 1) * MINIMAP_SAMPLES], 1, c, cells, total, r.mode);
     if (coarse > v.mapCoarse)
@@ -2016,9 +1990,7 @@ unittest
         Thread.sleep(1.msecs);
         if (pos >= src.length)
             return buf[0 .. 0];
-        size_t n = src.length - cast(size_t) pos;
-        if (n > buf.length)
-            n = buf.length;
+        size_t n = min(src.length - cast(size_t) pos, buf.length);
         buf[0 .. n] = src[cast(size_t) pos .. cast(size_t) pos + n];
         return buf[0 .. n];
     }
@@ -2081,8 +2053,7 @@ ubyte[] hex_probe(ref HexView v, long pos, ubyte[] buf)
     if (pos < 0 || cast(size_t) pos >= v.data.length)
         return buf[0 .. 0];
     size_t p = cast(size_t) pos;
-    size_t n = v.data.length - p;
-    if (n > buf.length) n = buf.length;
+    size_t n = min(v.data.length - p, buf.length);
     buf[0 .. n] = v.data[p .. p + n];
     return buf[0 .. n];
 }
@@ -2212,7 +2183,7 @@ Color hex_wash_edge(Color c, Color canvas)
 ubyte hex_lift(ubyte v, bool down)
 {
     int n = down ? v * 100 / WASH_EDGE_LIFT : v * WASH_EDGE_LIFT / 100;
-    return cast(ubyte)(n > 255 ? 255 : n);
+    return cast(ubyte) min(n, 255);
 }
 
 unittest

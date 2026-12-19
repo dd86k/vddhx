@@ -224,12 +224,25 @@ bool address_percent(const(char)[] text, out double per) pure nothrow @safe @nog
 }
 
 /// Hex digit value, or -1. Caller range-checks narrower bases.
-int address_digit(char c) pure nothrow @safe @nogc
+public int address_digit(char c) pure nothrow @safe @nogc
 {
     if (c >= '0' && c <= '9') return c - '0';
     if (c >= 'a' && c <= 'f') return c - 'a' + 10;
     if (c >= 'A' && c <= 'F') return c - 'A' + 10;
     return -1;
+}
+
+unittest
+{
+    assert(address_digit('0') == 0);
+    assert(address_digit('9') == 9);
+    assert(address_digit('a') == 10);
+    assert(address_digit('f') == 15);
+    assert(address_digit('A') == 10);
+    assert(address_digit('F') == 15);
+    assert(address_digit('g') == -1);
+    assert(address_digit('/') == -1);
+    assert(address_digit(' ') == -1);
 }
 
 /// Saturating add. The result gets clamped to the document afterwards.

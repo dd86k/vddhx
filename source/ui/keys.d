@@ -8,6 +8,7 @@ version (Screenshots):
 
 import core.thread : Thread;
 import core.time : msecs, seconds;
+import std.algorithm.comparison : min;
 import std.algorithm.searching : canFind, endsWith;
 import std.datetime.systime : Clock, SysTime;
 import std.file : exists, mkdirRecurse, read, readText, remove, rmdirRecurse, tempDir, setTimes, write;
@@ -153,7 +154,7 @@ enum ubyte ALT   = Mod.alt;   /// Alt held.
 size_t low()
 {
     Probe p = ui_probe();
-    return p.cursor < p.anchor ? p.cursor : p.anchor;
+    return min(p.cursor, p.anchor);
 }
 
 /// Run command `name` from the omnibar.

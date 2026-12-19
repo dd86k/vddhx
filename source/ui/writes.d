@@ -48,10 +48,8 @@ public void ui_write_prompt(bool insert, bool ranged)
         return;
 
     long total = cast(long) hex_total(v.hex);
-    long low   = v.hex.active ? cast(long) hex_sel_low(v.hex) : 0;
-    long high  = v.hex.active ? cast(long) hex_sel_high(v.hex) : 0;
-    if (low > total) low = total;
-    if (high >= total) high = total - 1; // exclude the append slot
+    long low   = min(v.hex.active ? cast(long) hex_sel_low(v.hex) : 0, total);
+    long high  = min(v.hex.active ? cast(long) hex_sel_high(v.hex) : 0, total - 1); // exclude the append slot
     writePrompt = WritePrompt(v, insert, ranged, high > low, low, high);
     writeParsed = false;
 
@@ -122,21 +120,8 @@ void ui_write_preview(out string label, out string detail)
 /// bookmark rows.
 const(char)[] ui_hex_head(const(ubyte)[] data, char[] buf)
 {
-    static immutable string digits = "0123456789abcdef";
     enum SHOWN = 8;
-    size_t n;
-    foreach (size_t i, ubyte b; data[0 .. data.length < SHOWN ? $ : SHOWN])
-    {
-        if (i) buf[n++] = ' ';
-        buf[n++] = digits[b >> 4];
-        buf[n++] = digits[b & 0x0f];
-    }
-    if (data.length > SHOWN)
-    {
-        buf[n .. n + 4] = " ...";
-        n += 4;
-    }
-    return buf[0 .. n];
+    return sformat(buf, "%(%02x %)%s", data[0 .. min($, SHOWN)], data.length > SHOWN ? " ..." : "");
 }
 
 /// Apply the write prompt's `typed` text. Selects what was written.
@@ -287,12 +272,8 @@ void ui_file_write(string path, bool insert)
     }
 
     long total = d.editor.size();
-    long at    = v.hex.active ? cast(long) hex_sel_low(v.hex) : 0;
-    long high  = v.hex.active ? cast(long) hex_sel_high(v.hex) : 0;
-    if (at > total)
-        at = total;
-    if (high >= total)
-        high = total - 1; // exclude the append slot
+    long at    = min(v.hex.active ? cast(long) hex_sel_low(v.hex) : 0, total);
+    long high  = min(v.hex.active ? cast(long) hex_sel_high(v.hex) : 0, total - 1); // exclude the append slot
     if (insert == false && high > at)
         src = new CappedDocument(src, high - at + 1);
     long len = src.size();

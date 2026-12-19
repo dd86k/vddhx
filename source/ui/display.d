@@ -1,6 +1,7 @@
 /// How bytes are shown: columns, charset, address base, fonts, theme, zoom.
 module ui.display;
 
+import std.algorithm.comparison : clamp;
 import std.conv : ConvException, to;
 import std.format : sformat, formattedWrite;
 import std.string : strip;
@@ -141,9 +142,7 @@ __gshared int zoom;
 /// the saved size (0). Also applies a changed saved size.
 public void ui_zoom(int step)
 {
-    int pt = step ? prefs.fontsize + zoom + step : prefs.fontsize;
-    if (pt < FONT_SIZE_MIN) pt = FONT_SIZE_MIN;
-    if (pt > FONT_SIZE_MAX) pt = FONT_SIZE_MAX;
+    int pt = clamp(step ? prefs.fontsize + zoom + step : prefs.fontsize, FONT_SIZE_MIN, FONT_SIZE_MAX);
     zoom = pt - prefs.fontsize;
     host_set_size(pt);
     if (step)

@@ -6,6 +6,7 @@
 module theme;
 
 import std.algorithm.comparison : clamp;
+import std.algorithm.searching : countUntil;
 import std.algorithm.sorting : sort;
 import std.array : array, split, join;
 import std.ascii : isAlphaNum, isHexDigit;
@@ -1017,10 +1018,7 @@ void theme_builtin(size_t i)
 /// Index of built-in theme `name` in THEMES, or -1.
 ptrdiff_t theme_find(string name)
 {
-    foreach (size_t i, ref immutable ThemeInfo t; THEMES)
-        if (t.name == name)
-            return i;
-    return -1;
+    return THEMES.countUntil!(t => t.name == name);
 }
 
 /// User theme folder, or null.
@@ -1171,10 +1169,7 @@ bool theme_write(string path, const(string)[] text)
 /// Index of scheme `name`, or -1.
 ptrdiff_t theme_index(string name)
 {
-    foreach (size_t i, ref immutable SchemeInfo info; SCHEMES)
-        if (info.name == name)
-            return i;
-    return -1;
+    return SCHEMES.countUntil!(info => info.name == name);
 }
 
 /// Parse ddhx's FG:BG into `c` for scheme `s`. A side empty or `default` is

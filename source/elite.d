@@ -3,6 +3,7 @@
 /// Authors: dd86k <dd@dax.moe>
 module elite;
 
+import std.algorithm.comparison : min;
 import std.math : sin, cos;
 
 import hexview : Color;
@@ -112,7 +113,7 @@ void elite_project(float yaw, float pitch, float x, float y, float w, float h,
 
     // Focal length from the panel's short side. Wingtips reach 1.03 units, so the
     // projection stays within 0.4 focal lengths of center: inside the panel.
-    const float focal = (w < h ? w : h) * 1.5f;
+    const float focal = min(w, h) * 1.5f;
     const float ox = x + w / 2.0f;
     const float oy = y + h / 2.0f;
 

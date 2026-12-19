@@ -1,6 +1,7 @@
 /// Hex panel hooks: byte reads, colors, edits, and the structure read-ahead.
 module ui.panel;
 
+import std.algorithm.comparison : min;
 import std.conv : text;
 import std.format : sformat;
 
@@ -508,7 +509,7 @@ long hexHistory(View* v, bool redo)
         return at;
 
     // Same-size part replaced in place, the rest added or removed past it
-    long common = change.removed < change.inserted ? change.removed : change.inserted;
+    long common = min(change.removed, change.inserted);
     ui_doc_shift(v.doc, change.position + common, change.inserted - change.removed);
     structureEdited(v.doc, change.position);
     return at;

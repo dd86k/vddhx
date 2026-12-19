@@ -4,6 +4,8 @@ module dsl.tests;
 
 version (unittest):
 
+import std.bitmanip : nativeToBigEndian, nativeToLittleEndian;
+
 import dsl.ast : Script, Stmt;
 import dsl.parser : dsl_compile;
 import dsl.run : dsl_matches, ScriptStructure;
@@ -24,19 +26,19 @@ StructureCache run(Script s, ubyte[] doc)
 /// Big-endian u32.
 private ubyte[] be32(uint v)
 {
-    return [ cast(ubyte)(v >> 24), cast(ubyte)(v >> 16), cast(ubyte)(v >> 8), cast(ubyte) v ];
+    return nativeToBigEndian(v).dup;
 }
 
 /// Little-endian u16.
 private ubyte[] le16(uint v)
 {
-    return [ cast(ubyte) v, cast(ubyte)(v >> 8) ];
+    return nativeToLittleEndian(cast(ushort) v).dup;
 }
 
 /// Little-endian u32.
 private ubyte[] le32(uint v)
 {
-    return [ cast(ubyte) v, cast(ubyte)(v >> 8), cast(ubyte)(v >> 16), cast(ubyte)(v >> 24) ];
+    return nativeToLittleEndian(v).dup;
 }
 
 /// PNG chunk of `type` holding `data`, CRC zeroed.

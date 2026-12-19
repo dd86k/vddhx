@@ -8,6 +8,7 @@ module hexgrid;
 
 import core.time : MonoTime, msecs;
 import std.algorithm.comparison : clamp, max, min;
+import std.ascii : lowerHexDigits;
 import std.format : format;
 import std.math : PI, abs, ceil, cos, isFinite, round, sin;
 
@@ -17,6 +18,7 @@ import dentrite.node;
 import dentrite.signals : Signal, effect;
 import dentrite.text : Features, FontKind, FontFile, ShapedRun, TextSystem;
 
+import address : address_digit;
 import hexview;
 
 /// Look of the grid, theme section `[hex]`. Colors come from HexView.colors.
@@ -34,7 +36,7 @@ private string[] hex_pairs(uint radix, uint n)
 {
     string[] r;
     foreach (uint i; 0 .. n)
-        r ~= [HEX_DIGITS[i / radix], HEX_DIGITS[i % radix]];
+        r ~= [lowerHexDigits[i / radix], lowerHexDigits[i % radix]];
     return r;
 }
 
@@ -1127,7 +1129,7 @@ final class HexGrid : Node
         bool used;
         foreach (char c; s)
         {
-            int nib = hex_nibble(c);
+            int nib = address_digit(c);
             if (nib < 0)
                 continue; // hex digits only, no text lane editing
             hex_edit_nibble(*v, nib, cols, visibleRows);

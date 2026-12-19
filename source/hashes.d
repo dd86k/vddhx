@@ -11,6 +11,8 @@ import std.digest.md : MD5Digest;
 import std.digest.ripemd : RIPEMD160Digest;
 import std.digest.sha : SHA1Digest, SHA224Digest, SHA256Digest, SHA384Digest, SHA512Digest,
     SHA512_224Digest, SHA512_256Digest;
+import std.algorithm.iteration : splitter;
+import std.algorithm.searching : countUntil;
 import std.uni : sicmp;
 
 import blake2d : BLAKE2b512Digest, BLAKE2s256Digest;
@@ -72,28 +74,17 @@ static assert(HASHES.length <= HashSet.sizeof * 8);
 /// Index in HASHES of the algorithm named `name`, any case, or -1.
 ptrdiff_t hash_find(const(char)[] name)
 {
-    foreach (size_t i, ref immutable Hash h; HASHES)
-        if (sicmp(h.name, name) == 0)
-            return i;
-    return -1;
+    return HASHES.countUntil!(h => sicmp(h.name, name) == 0);
 }
 
 /// Algorithms named in `text`, separated by spaces or commas, into `set`.
 /// Returns: null, or the first word that names none.
 const(char)[] hash_parse(const(char)[] text, out HashSet set)
 {
-    size_t i;
-    while (i < text.length)
+    foreach (const(char)[] word; text.splitter!(c => c == ' ' || c == ','))
     {
-        if (text[i] == ' ' || text[i] == ',')
-        {
-            ++i;
+        if (word.length == 0)
             continue;
-        }
-        size_t start = i;
-        while (i < text.length && text[i] != ' ' && text[i] != ',')
-            ++i;
-        const(char)[] word = text[start .. i];
         ptrdiff_t at = hash_find(word);
         if (at < 0)
             return word;

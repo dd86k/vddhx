@@ -1,6 +1,7 @@
 /// Workspace model: documents, views, panes, tabs, and the status message.
 module ui.view;
 
+import std.algorithm.comparison : min;
 import std.algorithm.searching : countUntil;
 import std.format : format, formattedWrite;
 import std.system : Endian;
@@ -213,10 +214,7 @@ Pane* ui_pane_nth(size_t n)
 /// Ditto, reversed: `p`'s index, or -1.
 ptrdiff_t ui_pane_index(const(Pane)* p)
 {
-    foreach (size_t i, Pane* q; panes)
-        if (q is p)
-            return i;
-    return -1;
+    return panes.countUntil(p);
 }
 
 /// Status message, replacing the readout until the next key or click (empty
@@ -236,7 +234,7 @@ public void ui_status(Args...)(string fmt, Args args)
         void put(scope const(char)[] s)
         {
             size_t room = statusText.length - statusLen;
-            size_t n = s.length < room ? s.length : room;
+            size_t n = min(s.length, room);
             statusText[statusLen .. statusLen + n] = s[0 .. n];
             statusLen += n;
         }
