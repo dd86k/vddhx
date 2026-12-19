@@ -158,9 +158,8 @@ private void merge(Script s, Script lib, ref const(ImportDecl) im)
 
 /// Names a field can't take.
 immutable string[] DSL_RESERVED = [
-    "be", "case", "default", "detect", "else", "enum", "false", "find", "here",
-    "if", "import", "in", "inline", "last", "le", "name", "order", "peek", "structure", "struct",
-    "switch", "true", "until", "within",
+    "be", "case", "default", "else", "enum", "false", "if", "in", "inline", "le",
+    "structure", "struct", "switch", "true", "until", "within",
 ];
 
 /// Number type named `name`, or none.
@@ -203,6 +202,23 @@ immutable DslRole[] DSL_ROLES = [
     DslRole("checksum",  StructureRole.checksum,  "CRCs and hashes"),
     DslRole("reserved",  StructureRole.reserved,  "padding and unused bytes"),
     DslRole("data",      StructureRole.data,      "payload bytes"),
+];
+
+/// Built-in a script calls, with what it gives.
+struct DslBuiltin
+{
+    string name;   /// name before the call
+    string shown;  /// call as listed ("peek!T")
+    string insert; /// text completion puts in, the caret after it
+    string about;  /// what it gives, as in the guide
+}
+
+/// Every built-in, in guide order.
+immutable DslBuiltin[] DSL_BUILTINS = [
+    DslBuiltin("here", "here()", "here()", "current offset in the file"),
+    DslBuiltin("peek", "peek!T", "peek!", "number at the cursor, not moving it"),
+    DslBuiltin("find", "find(PATTERN, ...)", "find(", "distance to the nearest match"),
+    DslBuiltin("last", "last()", "last()", "newest element, in until (...)"),
 ];
 
 /// Role named `name`, or none (not a field role).
@@ -861,9 +877,30 @@ private struct Parser
             Expr e = node(ExprKind.order, t);
             e.order = t.text == "le" ? StructureOrder.little : StructureOrder.big;
             return e;
+        default:
+            break;
+        }
+
+        // Built-ins read as calls, so a field may share their name.
+        if (at(Tok.lparen) || (t.text == "peek" && at(Tok.not) && atNotIn() == false))
+            return builtin(t);
+        Expr e = node(ExprKind.ident, t);
+        e.text = t.text;
+        return e;
+    }
+
+    /// Built-in call named by `t`, its name taken.
+    Expr builtin(Token t)
+    {
+        switch (t.text)
+        {
         case "here":
+            expect(Tok.lparen);
+            expect(Tok.rparen);
             return node(ExprKind.here, t);
         case "last":
+            expect(Tok.lparen);
+            expect(Tok.rparen);
             return node(ExprKind.last, t);
         case "peek":
             expect(Tok.not);
@@ -887,9 +924,7 @@ private struct Parser
             expect(Tok.rparen);
             return e;
         default:
-            Expr e = node(ExprKind.ident, t);
-            e.text = t.text;
-            return e;
+            fail(t, format("'%s' isn't a built-in, those are %-(%s %)", t.text, DSL_BUILTINS.map!(b => b.shown)));
         }
     }
 }
@@ -1014,7 +1049,7 @@ private void check(Script s, Stmt st, ref Stmt[][string] own, Stmt[][string] out
     }
 }
 
-/// Check names in `e`, folding `Enum.member` into integers. `last` is allowed
+/// Check names in `e`, folding `Enum.member` into integers. `last()` is allowed
 /// in the until condition of array `until` only.
 private void checkExpr(Script s, Expr e, ref Stmt[][string] own, Stmt[][string] outer, Stmt until)
 {
@@ -1030,6 +1065,9 @@ private void checkExpr(Script s, Expr e, ref Stmt[][string] own, Stmt[][string] 
             failAt(e.line, e.col, format("enum %s needs a member, like %s.name", e.text, e.text));
         if (s.imported && e.text in s.declared)
             failAt(e.line, e.col, format("'%s' is top-level, an imported struct can't read it", e.text));
+        foreach (ref immutable DslBuiltin b; DSL_BUILTINS)
+            if (e.text == b.name)
+                failAt(e.line, e.col, format("unknown name '%s', the built-in is %s", e.text, b.shown));
         failAt(e.line, e.col, format("unknown name '%s'", e.text));
     case ExprKind.member:
         if (e.a.kind == ExprKind.ident && (e.a.text in own) is null &&
@@ -1050,7 +1088,7 @@ private void checkExpr(Script s, Expr e, ref Stmt[][string] own, Stmt[][string] 
         return;
     case ExprKind.last:
         if (until is null)
-            failAt(e.line, e.col, "last is the newest element, only in until (...)");
+            failAt(e.line, e.col, "last() is the newest element, only in until (...)");
         return;
     case ExprKind.peek:
         if (e.type.kind == TypeKind.enum_)
@@ -1139,7 +1177,7 @@ private Static declStatic(Stmt[] decls)
 }
 
 /// Form of `e` with fields `own` and `outer`, `until` being the array whose
-/// condition holds `last`.
+/// condition holds `last()`.
 private Static staticOf(Expr e, ref Stmt[][string] own, Stmt[][string] outer, Stmt until)
 {
     final switch (e.kind)
@@ -1250,7 +1288,7 @@ unittest
             @checksum u32 crc;
         }
         struct Ihdr { u32 width; Color color in [Color.gray, Color.rgb]; }
-        Chunk[] chunks until (last.type == "IEND");
+        Chunk[] chunks until (last().type == "IEND");
         u8[$] trailing_data;
     `);
     assert(s.name == "PNG" && s.order == StructureOrder.big);
@@ -1266,9 +1304,16 @@ unittest
     assertThrown!ScriptError(dsl_compile("structure \"T\"; detect `x:00`;"));       // no order
     assertThrown!ScriptError(dsl_compile(H ~ "u32 x; u8 y == z;"));                // unknown name
     assertThrown!ScriptError(dsl_compile(H ~ "Nope x;"));                          // unknown type
-    assertThrown!ScriptError(dsl_compile(H ~ "u32 order;"));                       // reserved
-    assertThrown!ScriptError(dsl_compile(H ~ "u32 x until (last.x);"));           // until on scalar
-    assertThrown!ScriptError(dsl_compile(H ~ "u32 x == last;"));                   // last outside until
+    assertThrown!ScriptError(dsl_compile(H ~ "u32 within;"));                      // reserved
+    // Built-ins are calls and statement words lead, so fields may take their names.
+    Script free = dsl_compile(H ~ "u8 here; u8 last; u8 find; u8 peek; u8 name; u8 order; u8 detect; u8 import;\n" ~
+        "u8[here + last + find + order] a; if (peek !in [1]) u8 b; u8[here() + peek!u8] c;");
+    assert(free.top.length == 11 && free.top[8].count.a.a.a.kind == ExprKind.ident);
+    ScriptError bare = collectException!ScriptError(dsl_compile(H ~ "u8[here] x;"));
+    assert(bare && bare.msg == "unknown name 'here', the built-in is here()", bare.msg);
+    assertThrown!ScriptError(dsl_compile(H ~ "u8[size()] x;"));                    // not a built-in
+    assertThrown!ScriptError(dsl_compile(H ~ "u32 x until (last().x);"));         // until on scalar
+    assertThrown!ScriptError(dsl_compile(H ~ "u32 x == last();"));                 // last outside until
     assertThrown!ScriptError(dsl_compile(H ~ "u8[find(`x:00 *`)] x;"));            // '*'
     assertThrown!ScriptError(dsl_compile(H ~ "u8[find(`x:00`, `x:00 *`)] x;"));    // '*' in any
     assertThrown!ScriptError(dsl_compile(H ~ "u8[find(`x:00`,)] x;"));
@@ -1284,13 +1329,13 @@ unittest
 
     // Bytes compare with strings and patterns, numbers and one char with numbers.
     dsl_compile(H ~ "u8 a == 'A'; char b == 'B'; u8 n == b - '0'; char[2] c in [\"CD\", `x:00 ?`]; u8[2] d == c;");
-    dsl_compile(H ~ "struct S { char[4] t; } S[] s until (last.t == \"IEND\"); u8 n == s.length;");
+    dsl_compile(H ~ "struct S { char[4] t; } S[] s until (last().t == \"IEND\"); u8 n == s.length;");
     dsl_compile(H ~ "u8 k; if (k) char[1] v; else u8 v; u8 w == v;");     // differs by branch, checked later
     assertThrown!ScriptError(dsl_compile(H ~ "char a == \"A\";"));
     assertThrown!ScriptError(dsl_compile(H ~ "char[1] a == 'A';"));
     assertThrown!ScriptError(dsl_compile(H ~ "u8 a in [1, \"B\"];"));
     assertThrown!ScriptError(dsl_compile(H ~ "char[4] a; switch (a) { case 1: u8 b; }"));
-    assertThrown!ScriptError(dsl_compile(H ~ "struct S { char[4] t; } S[] s until (last.t == 1);"));
+    assertThrown!ScriptError(dsl_compile(H ~ "struct S { char[4] t; } S[] s until (last().t == 1);"));
     assertThrown!ScriptError(dsl_compile(H ~ "struct S { u8 t; } S s; u8 n == s;"));
     assertThrown!ScriptError(dsl_compile(H ~ "u32 a == `x:00 00 00 00`;"));
     assertThrown!ScriptError(dsl_compile(H ~ "u8 a; order = a == le ? le : be;"));

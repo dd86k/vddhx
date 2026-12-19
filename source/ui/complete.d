@@ -1,10 +1,11 @@
-/// Role list for the script editor: typing `@` in code lists the field roles
-/// with their colors, Up and Down pick, Enter or Tab puts the name in.
+/// Completion list for the script editor: `@` in code lists the field roles
+/// with their colors, an expression word lists the built-ins. Up and Down pick,
+/// Enter or Tab puts the name in.
 module ui.complete;
 
 import std.algorithm.comparison : max;
-import std.algorithm.searching : startsWith;
-import std.ascii : isAlphaNum;
+import std.algorithm.searching : canFind, startsWith;
+import std.ascii : isAlphaNum, isDigit;
 
 import dentrite.access : AccessParts;
 import dentrite.containers : panel;
@@ -20,10 +21,10 @@ import dentrite.widgets.button : ButtonStyle;
 import dentrite.widgets.label : TextStyle;
 import dentrite.widgets.textarea : TextArea, TextDocument, TextEdit, TextPos, TextRange;
 
-import dsl.parser : DSL_ROLES, DslRole;
+import dsl.parser : DSL_BUILTINS, DSL_ROLES, DslBuiltin, DslRole;
 import theme : Scheme, theme_bg, theme_fg, theme_role;
 
-/// Editor `area` over `text`, with the role list.
+/// Editor `area` over `text`, with the completion list.
 Node complete_roles(TextArea area, TextDocument text)
 {
     return new RoleComplete(area, text);
@@ -31,13 +32,13 @@ Node complete_roles(TextArea area, TextDocument text)
 
 version (Screenshots)
 {
-    /// Names in the open role list, or null if closed. For the key checks.
+    /// Names in the open completion list, or null if closed. For the key checks.
     package string[] complete_shown()
     {
         string[] o;
         if (openList !is null)
             foreach (size_t i; openList.shown)
-                o ~= DSL_ROLES[i].name;
+                o ~= row_name(openList.kind, i);
         return o;
     }
 }
@@ -49,10 +50,35 @@ enum float ROW_INSET = 8;  /// row left and right inset
 enum float GAP = 8;        /// between swatch, name and what it is for
 enum float ACCENT_W = 2;   /// picked row left edge
 
-/// Role list showing, or null.
+/// Completion list showing, or null.
 __gshared RoleComplete openList;
 
-/// True if `c` can be part of a role name.
+/// What a completion list offers.
+enum Offer : ubyte
+{
+    roles,    /// field roles after `@`
+    builtins, /// built-ins in an expression
+}
+
+/// Name of row `i` of a list offering `kind`.
+string row_name(Offer kind, size_t i)
+{
+    return kind == Offer.roles ? DSL_ROLES[i].name : DSL_BUILTINS[i].shown;
+}
+
+/// What row `i` of a list offering `kind` is for.
+string row_about(Offer kind, size_t i)
+{
+    return kind == Offer.roles ? DSL_ROLES[i].about : DSL_BUILTINS[i].about;
+}
+
+/// Rows in a list offering `kind`.
+size_t row_count(Offer kind)
+{
+    return kind == Offer.roles ? DSL_ROLES.length : DSL_BUILTINS.length;
+}
+
+/// True if `c` can be part of a role or built-in name.
 bool roleChar(char c)
 {
     return isAlphaNum(c) || c == '_';
@@ -70,28 +96,59 @@ size_t[] roles_matching(const(char)[] typed)
     return o;
 }
 
-/// Where `@` sits before `col` on `line`, its name typed up to `col`: start of
-/// the name, or -1 if `col` is not in a role name.
-ptrdiff_t role_start(string line, size_t col)
+/// Indexes into DSL_BUILTINS of the built-ins starting with `typed`.
+size_t[] builtins_matching(const(char)[] typed)
+{
+    size_t[] o;
+    foreach (size_t i, ref immutable DslBuiltin b; DSL_BUILTINS)
+    {
+        if (b.name.startsWith(typed))
+            o ~= i;
+    }
+    return o;
+}
+
+/// Start of the word typed up to `col` on `line`, and what it may complete
+/// to: a role after `@`, else a built-in unless it follows a `.` or starts
+/// with a digit. -1 if neither.
+ptrdiff_t word_start(string line, size_t col, out Offer kind)
 {
     if (col > line.length)
         return -1;
     size_t a = col;
     while (a > 0 && roleChar(line[a - 1]))
         --a;
-    return a > 0 && line[a - 1] == '@' ? a : -1;
+    if (a > 0 && line[a - 1] == '@')
+    {
+        kind = Offer.roles;
+        return a;
+    }
+    kind = Offer.builtins;
+    if ((a > 0 && line[a - 1] == '.') || (a < col && isDigit(line[a])))
+        return -1;
+    return a;
 }
 
-/// True if the byte at `col` is in an attribute span, which is how the script
-/// colors put `@` in code, not in a comment or string.
-bool in_code(const(TextSpan)[] spans, size_t col)
+/// True if the word at `a` on `line` sits where a value goes: after an opening
+/// bracket, a comma or an operator. Typing opens the built-ins only there.
+bool in_expression(string line, size_t a)
+{
+    while (a > 0 && (line[a - 1] == ' ' || line[a - 1] == '\t'))
+        --a;
+    return a > 0 && "([,=!<>+-*/%&|^~?".canFind(line[a - 1]);
+}
+
+/// True if the byte at `col` is code, not a comment or string. An `@` must be
+/// in an attribute span, as the script colors put it there only in code.
+bool in_code(const(TextSpan)[] spans, size_t col, Offer kind)
 {
     foreach (ref const TextSpan s; spans)
     {
         if (s.from <= col && col < s.to)
-            return s.token == Token.attribute;
+            return kind == Offer.roles ? s.token == Token.attribute :
+                s.token != Token.comment && s.token != Token.str;
     }
-    return false;
+    return kind == Offer.builtins;
 }
 
 /// Holds the editor and the role list next to its caret. Keys reach the list
@@ -102,10 +159,12 @@ final class RoleComplete : Node, Updatable
     private TextDocument text; /// script it edits
     private Popup pop;         /// list popup
     private RoleList list;     /// rows in the popup
-    private TextPos from;      /// start of the role name after `@`
-    private size_t[] shown;    /// DSL_ROLES indexes of the rows
+    private TextPos from;      /// start of the word being completed
+    private Offer kind;        /// what the rows are
+    private size_t[] shown;    /// DSL_ROLES or DSL_BUILTINS indexes of the rows
     private size_t pick;       /// picked row
-    private bool armed;        /// `@` just typed, open at the next caret check
+    private bool armed;        /// `@` or a word typed, open at the next caret check
+    private bool asked;        /// Ctrl+Space, open even outside an expression
     private bool opening;      /// open at the next layout, once the caret has a place
     private Rect at;           /// caret rectangle the popup was put next to
     private void delegate(ref const TextEdit) watch; /// edit listener
@@ -176,7 +235,7 @@ final class RoleComplete : Node, Updatable
     {
     }
 
-    /// List keys while open, Ctrl+Space to open it in a role name.
+    /// List keys while open, Ctrl+Space to open it at a word.
     override bool onKeyPreview(ref const KeyEvent e)
     {
         if (active() == false)
@@ -184,7 +243,9 @@ final class RoleComplete : Node, Updatable
             if (e.key != Key.space || e.mods != Mod.ctrl)
                 return false;
             armed = true;
+            asked = true;
             check(area.caret);
+            asked = false;
             return active();
         }
         if (e.mods & (Mod.ctrl | Mod.alt | Mod.gui))
@@ -211,10 +272,10 @@ final class RoleComplete : Node, Updatable
         }
     }
 
-    /// Arm on a typed `@`, follow the typing while open.
+    /// Arm on a typed `@` or name character, follow the typing while open.
     private void edited(ref const TextEdit e)
     {
-        if (e.inserted == "@")
+        if (e.inserted == "@" || (e.inserted.length == 1 && roleChar(e.inserted[0])))
             armed = true;
         check(e.end);
     }
@@ -226,19 +287,25 @@ final class RoleComplete : Node, Updatable
             return;
         armed = false;
         string l = p.line < text.lineCount ? text.line(p.line) : null;
-        ptrdiff_t a = role_start(l, p.col);
-        if (a < 0 || in_code(text.spans(p.line), a - 1) == false)
+        Offer offer;
+        ptrdiff_t a = word_start(l, p.col, offer);
+        if (a < 0 || in_code(text.spans(p.line), offer == Offer.roles ? a - 1 : a, offer) == false)
         {
             close();
             return;
         }
-        size_t[] matched = roles_matching(l[a .. p.col]);
+        // Built-ins open by typing only where a value goes, two letters in.
+        if (offer == Offer.builtins && asked == false && pop.isOpen == false && opening == false &&
+            (p.col - a < 2 || in_expression(l, a) == false))
+            return;
+        size_t[] matched = offer == Offer.roles ? roles_matching(l[a .. p.col]) :
+            builtins_matching(l[a .. p.col]);
         if (matched.length == 0)
         {
             close();
             return;
         }
-        size_t kept = pick < shown.length ? shown[pick] : 0;
+        size_t kept = pick < shown.length && offer == kind ? shown[pick] : 0;
         pick = 0;
         foreach (size_t i, size_t m; matched)
         {
@@ -246,6 +313,7 @@ final class RoleComplete : Node, Updatable
                 pick = i;
         }
         shown = matched;
+        kind = offer;
         from = TextPos(p.line, a);
         list.markNeedsLayout();
         if (pop.isOpen == false)
@@ -255,14 +323,17 @@ final class RoleComplete : Node, Updatable
         }
     }
 
-    /// Put row `i`'s name over the role name at the caret, caret after it.
+    /// Put row `i` over the word at the caret, caret after it. A built-in
+    /// already followed by its call keeps it.
     private void accept(size_t i)
     {
-        string name = DSL_ROLES[shown[i]].name;
         string l = text.line(from.line);
         size_t b = from.col;
         while (b < l.length && roleChar(l[b]))
             ++b;
+        string name = kind == Offer.roles ? DSL_ROLES[shown[i]].name : DSL_BUILTINS[shown[i]].insert;
+        if (kind == Offer.builtins && b < l.length && (l[b] == '(' || l[b] == '!'))
+            name = DSL_BUILTINS[shown[i]].name;
         close();
         TextPos end = text.replace(TextRange(from, TextPos(from.line, b)), name);
         area.select(end, end);
@@ -279,13 +350,14 @@ final class RoleComplete : Node, Updatable
     {
         armed = false;
         opening = false;
+        shown = null;
         pop.close();
         if (openList is this)
             openList = null;
     }
 }
 
-/// Rows of the role list: swatch, name, what it is for.
+/// Rows of the completion list: swatch for roles, name, what it is for.
 final class RoleList : Node, AccessParts
 {
     private RoleComplete owner; /// list state
@@ -306,20 +378,25 @@ final class RoleList : Node, AccessParts
         rowH = tree.text.lineHeight(FontKind.mono, size) + ROW_PAD * 2;
     }
 
-    /// Widest name and description over every role, so filtering keeps the
-    /// width.
+    /// Swatch width in front of each name, none for built-ins.
+    private float swatchW(float rowH)
+    {
+        return owner.kind == Offer.roles ? rowH - ROW_PAD * 2 + GAP : 0;
+    }
+
+    /// Widest name and description over every row the list may offer, so
+    /// filtering keeps the width.
     protected override Size performLayout(Constraints c)
     {
         float size, rowH;
         metrics(size, rowH);
         float names = 0, abouts = 0;
-        foreach (ref immutable DslRole r; DSL_ROLES)
+        foreach (size_t i; 0 .. row_count(owner.kind))
         {
-            names = max(names, tree.text.measure(FontKind.mono, size, r.name));
-            abouts = max(abouts, tree.text.measure(FontKind.ui, size, r.about));
+            names = max(names, tree.text.measure(FontKind.mono, size, row_name(owner.kind, i)));
+            abouts = max(abouts, tree.text.measure(FontKind.ui, size, row_about(owner.kind, i)));
         }
-        float swatch = rowH - ROW_PAD * 2;
-        float w = ROW_INSET + swatch + GAP + names + GAP * 2 + abouts + ROW_INSET;
+        float w = ROW_INSET + swatchW(rowH) + names + GAP * 2 + abouts + ROW_INSET;
         return c.constrain(Size(w, owner.shown.length * rowH));
     }
 
@@ -333,12 +410,12 @@ final class RoleList : Node, AccessParts
         float swatch = rowH - ROW_PAD * 2;
         float names = 0;
         foreach (size_t i; owner.shown)
-            names = max(names, tree.text.measure(FontKind.mono, size, DSL_ROLES[i].name));
+            names = max(names, tree.text.measure(FontKind.mono, size, row_name(owner.kind, i)));
         ButtonStyle bs = ctx.style!ButtonStyle();
         dl.rect(Rect(origin.x, origin.y, this.size.w, this.size.h), theme_bg(Scheme.ui_list));
         foreach (size_t k, size_t i; owner.shown)
         {
-            immutable DslRole r = DSL_ROLES[i];
+            string name = row_name(owner.kind, i);
             Rect row = Rect(origin.x, origin.y + k * rowH, this.size.w, rowH);
             if (k == owner.pick)
             {
@@ -348,12 +425,14 @@ final class RoleList : Node, AccessParts
             else if (k == hover)
                 dl.rect(row, theme_bg(Scheme.ui_list_hover));
             float x = row.x + ROW_INSET;
-            dl.rect(Rect(x + 1, row.y + ROW_PAD + 1, swatch - 2, swatch - 2), theme_role(r.role), 0, bs.text, 1);
-            x += swatch + GAP;
+            if (owner.kind == Offer.roles)
+                dl.rect(Rect(x + 1, row.y + ROW_PAD + 1, swatch - 2, swatch - 2), theme_role(DSL_ROLES[i].role),
+                    0, bs.text, 1);
+            x += swatchW(rowH);
             float baseline = row.y + ROW_PAD + ascent;
-            dl.text(tree.text.shape(FontKind.mono, size, r.name), Point(x, baseline), theme_fg(Scheme.ui_window));
+            dl.text(tree.text.shape(FontKind.mono, size, name), Point(x, baseline), theme_fg(Scheme.ui_window));
             x += names + GAP * 2;
-            dl.text(tree.text.shape(FontKind.ui, size, r.about), Point(x, baseline),
+            dl.text(tree.text.shape(FontKind.ui, size, row_about(owner.kind, i)), Point(x, baseline),
                 theme_fg(Scheme.ui_list_detail));
         }
     }
@@ -398,11 +477,11 @@ final class RoleList : Node, AccessParts
         }
     }
 
-    /// List box named Roles.
+    /// List box named for what it offers.
     override void describe(ref AccessInfo a)
     {
         a.role = Role.listBox;
-        a.label = "Roles";
+        a.label = owner.kind == Offer.roles ? "Roles" : "Built-ins";
     }
 
     /// Every row, an access part each.
@@ -416,10 +495,9 @@ final class RoleList : Node, AccessParts
     {
         float size, rowH;
         metrics(size, rowH);
-        immutable DslRole role = DSL_ROLES[owner.shown[i]];
         a.role = Role.listBoxOption;
-        a.label = role.name;
-        a.description = role.about;
+        a.label = row_name(owner.kind, owner.shown[i]);
+        a.description = row_about(owner.kind, owner.shown[i]);
         a.selected = tri(i == owner.pick);
         a.position = cast(uint) i + 1;
         a.setSize = cast(uint) owner.shown.length;
@@ -445,10 +523,15 @@ final class RoleList : Node, AccessParts
 
 unittest
 {
-    assert(role_start("@mag", 4) == 1);
-    assert(role_start("  @", 3) == 3);
-    assert(role_start("a@b c", 5) == -1);
-    assert(role_start("magic", 5) == -1);
+    Offer k;
+    assert(word_start("@mag", 4, k) == 1 && k == Offer.roles);
+    assert(word_start("  @", 3, k) == 3 && k == Offer.roles);
+    assert(word_start("a@b c", 5, k) == 4 && k == Offer.builtins);
+    assert(word_start("x.la", 4, k) == -1);
+    assert(word_start("u8[1", 4, k) == -1);
+    assert(in_expression("u8[he", 3) && in_expression("if (a + he", 8));
+    assert(in_expression("u8 he", 3) == false && in_expression("he", 0) == false);
+    assert(builtins_matching("") == [ 0, 1, 2, 3 ] && builtins_matching("he") == [ 0 ]);
     assert(roles_matching("").length == DSL_ROLES.length);
     assert(roles_matching("c").length == 2); // count, checksum
     assert(roles_matching("x").length == 0);

@@ -32,6 +32,6 @@ struct InfoHeader {
 
 FileHeader file;
 InfoHeader info within(peek!u32);
-if (file.pixels > here)
-    u8[file.pixels - here] palette;
+if (file.pixels > here())
+    u8[file.pixels - here()] palette;
 u8[$] pixels;

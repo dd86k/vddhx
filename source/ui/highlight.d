@@ -1,22 +1,30 @@
 /// Structure script coloring for the script tab's editor.
 module ui.highlight;
 
-import std.algorithm.searching : canFind;
+import std.algorithm.searching : canFind, startsWith;
 import std.ascii : isAlpha, isAlphaNum, isDigit;
+import std.string : stripLeft;
 
 import dentrite.textdoc : Token, TextSpan;
 
 /// Words colored as keywords.
 private immutable string[] KEYWORDS = [
-    "case", "default", "detect", "else", "enum", "if", "import", "in", "inline", "name", "order",
-    "struct", "structure", "switch", "until", "within",
+    "case", "default", "else", "enum", "if", "in", "inline", "struct", "structure", "switch",
+    "until", "within",
 ];
 
 /// Words colored as constants.
-private immutable string[] CONSTANTS = [ "be", "false", "here", "last", "le", "true" ];
+private immutable string[] CONSTANTS = [ "be", "false", "le", "true" ];
 
-/// Built-ins called like functions.
-private immutable string[] CALLS = [ "find", "peek" ];
+/// Built-ins, colored only when called since fields may share their names.
+private immutable string[] CALLS = [ "find", "here", "last", "peek" ];
+
+/// Words that start a statement, colored only there since fields may share
+/// their names.
+private immutable string[] LEADS = [ "detect", "import" ];
+
+/// Statements that assign, colored only before a lone `=`.
+private immutable string[] ASSIGNS = [ "name", "order" ];
 
 /// Built-in types.
 private immutable string[] TYPES = [
@@ -36,6 +44,7 @@ TextSpan[] script_highlight(string line, ref uint state)
     }
 
     string previous; // word before, for the name after struct or enum
+    bool lead = true; // at a statement's start
     while (i < line.length)
     {
         size_t from = i;
@@ -80,7 +89,7 @@ TextSpan[] script_highlight(string line, ref uint state)
             while (i < line.length && (isAlphaNum(line[i]) || line[i] == '_'))
                 ++i;
             string word = line[from .. i];
-            t = c == '@' ? Token.attribute : wordToken(word, previous, line[i .. $]);
+            t = c == '@' ? Token.attribute : wordToken(word, previous, lead, line[i .. $]);
             previous = word;
         }
         else
@@ -88,6 +97,7 @@ TextSpan[] script_highlight(string line, ref uint state)
             ++i;
             t = c == '$' ? Token.constant : Token.operator;
         }
+        lead = t == Token.operator && ";{}):".canFind(c);
         if (t == Token.operator && o.length && o[$ - 1].token == t && o[$ - 1].to == from)
             o[$ - 1].to = i; // `==` as one span
         else
@@ -96,15 +106,20 @@ TextSpan[] script_highlight(string line, ref uint state)
     return o;
 }
 
-/// Token of `word` after word `previous`, with `rest` of the line after it.
-private Token wordToken(string word, string previous, string rest)
+/// Token of `word` after word `previous`, `lead` if it starts a statement,
+/// with `rest` of the line after it.
+private Token wordToken(string word, string previous, bool lead, string rest)
 {
     if (KEYWORDS.canFind(word))
         return Token.keyword;
     if (CONSTANTS.canFind(word))
         return Token.constant;
-    if (CALLS.canFind(word))
+    string ahead = rest.stripLeft;
+    if (CALLS.canFind(word) && (ahead.startsWith("(") || (word == "peek" && ahead.startsWith("!"))))
         return Token.call;
+    if (lead && (LEADS.canFind(word) ||
+        (ASSIGNS.canFind(word) && ahead.startsWith("=") && ahead.startsWith("==") == false)))
+        return Token.keyword;
     if (TYPES.canFind(word) || previous == "struct" || previous == "enum")
         return Token.type;
 
@@ -186,14 +201,18 @@ unittest
     {
         assert(kinds("@magic u8[4] id == `x:89 utf8:PNG`; // sig", state) ==
             [ attribute, type, operator, number, operator, operator, str, operator, comment ]);
-        assert(kinds("Chunk[] chunks until (last.type == \"IE\\\"ND\");", state) ==
-            [ type, operator, keyword, operator, constant, operator, operator, str, operator ]);
+        assert(kinds("Chunk[] chunks until (last().type == \"IE\\\"ND\");", state) ==
+            [ type, operator, keyword, operator, call, operator, operator, str, operator ]);
         assert(kinds("struct Extra { u16 xlen; }", state) ==
             [ keyword, type, operator, type, operator, operator ]);
         assert(kinds("if (header.flg & 4) Extra extra;", state) ==
             [ keyword, operator, operator, operator, number, operator, type, operator ]);
         assert(kinds("u8[find(`x:00`)] name; peek!u32", state) ==
-            [ type, operator, call, operator, str, operator, keyword, operator, call, operator, type ]);
+            [ type, operator, call, operator, str, operator, operator, call, operator, type ]);
+        // Built-in and statement words used as fields stay plain.
+        assert(kinds("u8 here; name = here;", state) == [ type, operator, keyword, operator, operator ]);
+        assert(kinds("u8[here() + last] detect;", state) == [ type, operator, call, operator, operator, operator, operator ]);
+        assert(kinds("detect `x:00`;", state) == [ keyword, str, operator ]);
         assert(kinds("u8 a in [1, 2]; Kind k; Kind[2] ks;", state) ==
             [ type, keyword, operator, number, operator, number, operator, type, operator, type, operator,
             number, operator, operator ]);

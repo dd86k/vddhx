@@ -22,7 +22,7 @@ struct Chunk {
 }
 
 @magic u8[8] signature == `x:89 utf8:PNG x:0d 0a 1a 0a`;
-Chunk[] chunks until (last.type == "IEND");
+Chunk[] chunks until (last().type == "IEND");
 ```
 
 ## Contents
@@ -80,6 +80,10 @@ cp assets/structures/*.vds ~/.config/vddhx/structures/
 - **Roles:** typing `@` in the script tab lists the field roles with their
   colors. Typing narrows the list, Up and Down pick, Enter or Tab puts the
   role in, Escape closes it, and Ctrl+Space opens it again on a role.
+- **Built-ins:** two letters where a value goes (after `(`, `[`, `,` or an
+  operator) list the built-ins that start with them, `here()`, `peek!T`,
+  `find(...)` and `last()`, with what each gives. The same keys apply, and
+  Ctrl+Space opens the list on any word.
 
 The shipped scripts, in `assets/structures`, cover PNG, JPEG, GIF, RIFF (WAV,
 AVI, WebP), BMP and ZIP. They are built into vddhx, so copying them is only
@@ -112,7 +116,7 @@ struct Chunk {                              // (3)
 }
 
 @magic u8[8] signature == `x:89 utf8:PNG x:0d 0a 1a 0a`;  // (8)
-Chunk[] chunks until (last.type == "IEND");               // (9)
+Chunk[] chunks until (last().type == "IEND");               // (9)
 u8[$] trailing_data;                                      // (10)
 ```
 
@@ -129,7 +133,7 @@ u8[$] trailing_data;                                      // (10)
 7. `length` bytes, shown as a single field.
 8. The statements at the top level run in order. A check after the name stops
    the parse if the bytes don't match.
-9. Read chunks until the newest one, `last`, is `IEND`.
+9. Read chunks until the newest one, `last()`, is `IEND`.
 10. `$` is the number of bytes left. The `_` in a name shows as a space, so
     this field is labeled "trailing data".
 
@@ -152,10 +156,11 @@ right away, registers a span, and moves the cursor past them.
   `?` for any byte, and `u16:1..9` for a range. `*` isn't allowed because a
   pattern needs a fixed length. Numbers in a pattern are encoded in the byte
   order currently in force.
-- **Reserved words:** `be case default detect else enum false find here if
-  import in last le name order peek structure struct switch true until
-  within`. They
-  can't be used as field names.
+- **Reserved words:** `be case default else enum false if in inline le
+  structure struct switch true until within`. They can't be used as field
+  names. Built-ins are called (`here()`, `find(...)`) and `name`, `order`,
+  `detect` and `import` only mean something at the start of a statement, so
+  fields may take those names.
 
 ## Header
 
@@ -273,19 +278,19 @@ Comparisons follow D, without converting between bytes and numbers. A single
 |------|-------|
 | `T[n] x;` | `n` elements |
 | `T[] x within(n);` | elements until `n` bytes are used |
-| `T[] x until (cond);` | elements until `cond` is true after one, with `last` being the newest |
+| `T[] x until (cond);` | elements until `cond` is true after one, with `last()` being the newest |
 | `T[] x;` | elements until the enclosing region or the file ends |
 
 ```d
 u16[2] pair;
 Extra[] extra within(extra_length);
-Chunk[] chunks until (last.type == "IEND");
+Chunk[] chunks until (last().type == "IEND");
 Record[] records;
 ```
 
 - `n` is any expression, so it can use earlier fields: `u8[length] data;`
-  or `u8[file.pixels - here] palette;`.
-- `last` is allowed only in an `until` condition. After the array, `x.last`
+  or `u8[file.pixels - here()] palette;`.
+- `last()` is allowed only in an `until` condition. After the array, `x.last`
   is its newest element, `x.length` is its element count, and `x.sum` adds
   the elements of a number array.
 - An element that reads no bytes ends the array. Without this rule, a struct
@@ -527,17 +532,18 @@ As in C, `&` binds looser than `==`, so write `(flags & 8) == 8`, not
 
 | Name | Value |
 |------|-------|
-| `here` | current offset in the file |
+| `here()` | current offset in the file |
 | `$` | bytes left in the enclosing `within` region, or in the file |
 | `peek!T` | a number of type `T` read at the cursor without moving it, in the order in force. 0 past the end of the file |
 | `find(PATTERN, ...)` | distance to the nearest match of any of the patterns, or to the region's end if there is none. Each pattern is at most 8 bytes |
-| `last` | newest element, only in `until (...)` |
+| `last()` | newest element, only in `until (...)` |
 | `x.length` | element count of an array, or byte count of a `char`/`u8` field |
 | `x.last` | newest element of an array |
 | `x.sum` | sum of the bytes of a `char`/`u8` field, or of the elements of a number array |
 
 ```d
 InfoHeader info within(peek!u32);        // the header gives its own size
+u8[0x10c58 - here()] gap;               // up to a known offset
 u8[find(`x:50 4b 07 08`)] data;          // up to the next descriptor
 char[find(`x:00`)] text;                 // C string
 u8[find(`x:ff x8:01..cf`, `x:ff x8:d8..ff`)] scan;  // JPEG scan data
@@ -715,6 +721,6 @@ multiply    = unary { ( "*" | "/" | "%" ) unary }
 unary       = ( "!" | "-" | "~" ) unary | postfix
 postfix     = primary { "." IDENT }
 primary     = INTEGER | FLOAT | STRING | CHAR | PATTERN | "$" | "(" expr ")"
-            | "true" | "false" | "le" | "be" | "here" | "last"
+            | "true" | "false" | "le" | "be" | "here" "(" ")" | "last" "(" ")"
             | "peek" "!" IDENT | "find" "(" PATTERN { "," PATTERN } ")" | IDENT
 ```

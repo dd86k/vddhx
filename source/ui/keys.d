@@ -1204,6 +1204,25 @@ void keys_script(ref const(Files) f)
     type("\n// @");
     expect(complete_shown() is null, "no list in a comment");
 
+    // Two letters where a value goes list the built-ins.
+    type("\nu8[h");
+    expect(complete_shown() is null, "one letter lists nothing yet");
+    type("e");
+    expect(complete_shown() == [ "here()" ], "two do: " ~ format("%s", complete_shown()));
+    press(Key.enter);
+    expect(script_caret_line(v) == "u8[here()", "Enter puts the call in: " ~ script_caret_line(v));
+    type(" - p");
+    type("e");
+    press(Key.tab);
+    expect(script_caret_line(v) == "u8[here() - peek!", "peek waits for its type: " ~ script_caret_line(v));
+    type("u8] x;\nu8 he");
+    expect(complete_shown() is null, "a field name lists nothing");
+    press(Key.space, CTRL);
+    expect(complete_shown() == [ "here()" ], "unless asked with Ctrl+Space");
+    press(Key.escape);
+    type(";\nu8[x.la");
+    expect(complete_shown() is null, "nor a member after a dot");
+
     // An enum field names its member in the tooltip, breadcrumb, and inspector.
     size_t scriptPane = ui_probe().pane;
     press('a', CTRL);

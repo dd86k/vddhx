@@ -22,6 +22,9 @@ line up, with gaps where one has bytes the other lacks.
 
 ### Added
 
+- **Structure**: Built-ins are written as calls, `here()` and `last()`, so
+  fields may be named `here`, `last`, `find`, `peek`, `name`, `order`,
+  `detect` or `import`.
 - **Structure**: The tooltip and breadcrumb show a number field's value, as
   the inspector reads it ("IHDR / width (16)").
 - **File**: Open Project, Save Project and Save Project As. A `.vddhxproj`
@@ -52,8 +55,8 @@ line up, with gaps where one has bytes the other lacks.
   jump to one.
 - **Tools**: Edit Structure Script opens a script tab beside the file. Edits
   show on the file as you type, colored, with errors underlined and under the
-  editor. Typing `@` lists the field roles with their colors. Ctrl+S saves to
-  the structure folder.
+  editor. Typing `@` lists the field roles with their colors, and built-ins
+  are listed where a value goes. Ctrl+S saves to the structure folder.
 - **Structure**: Show Script Folder opens the structure folder in the file
   manager, from the script tab's Script menu or the command palette.
 - **Tools**: Set Structure picks a script by hand. Scripts may skip `detect`,
