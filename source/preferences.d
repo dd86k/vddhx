@@ -6,6 +6,7 @@
 /// Authors: dd86k <dd@dax.moe>
 module preferences;
 
+import std.algorithm.iteration : filter;
 import std.algorithm.searching : any, canFind;
 import std.array : array, replace, join;
 import std.ascii : isWhite;
@@ -387,7 +388,8 @@ void prefs_parse(ref Prefs p, const(string)[] text, string path)
 
 /// Write `p` into rc lines `text`: each key's last line (the effective one) is
 /// rewritten. Missing keys are added only when non-default, so an untouched
-/// file stays empty. Bindings edited in Settings replace their lines.
+/// file stays empty. A key cleared to its empty default loses all its lines.
+/// Bindings edited in Settings replace their lines.
 /// NOTE: Colors aren't written, Settings edits themes.
 void prefs_merge(ref string[] text, ref const(Prefs) p)
 {
@@ -398,20 +400,29 @@ void prefs_merge(ref string[] text, ref const(Prefs) p)
 
     foreach (string key; PREFS_KEYS)
     {
-        string line = prefs_get(p, key);
-        line = line.length ? key ~ " " ~ line : key;
+        string value = prefs_get(p, key);
+        string def = prefs_get(defaults, key);
+        if (value.length == 0 && def.length == 0)
+        {
+            text = text.filter!((string l) {
+                string v;
+                return prefs_line_key(l, v) != key;
+            }).array;
+            continue;
+        }
+        string line = value.length ? key ~ " " ~ value : key;
 
         ptrdiff_t at = -1;
         foreach (size_t i, string l; text)
         {
-            string value;
-            if (prefs_line_key(l, value) == key)
+            string v;
+            if (prefs_line_key(l, v) == key)
                 at = i;
         }
 
         if (at >= 0)
             text[at] = line;
-        else if (prefs_get(p, key) != prefs_get(defaults, key))
+        else if (value != def)
             text ~= line;
     }
 }
@@ -509,6 +520,15 @@ unittest
         "minimap off",
         "field-tooltips off",
     ]);
+}
+
+unittest
+{
+    // Clearing a font drops every line, else an earlier one comes back.
+    Prefs p;
+    string[] text = [ "monofont a.ttf", "font b.ttf", "monofont c.ttf" ];
+    prefs_merge(text, p);
+    assert(text.any!(l => l.canFind("font")) == false, text.join("|"));
 }
 
 unittest
