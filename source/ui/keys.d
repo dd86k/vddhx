@@ -31,7 +31,8 @@ import ui.host : host_paste, host_size;
 import ui.settings : settings_capture;
 import ui.shell : shell_close, shell_crumbs, shell_id;
 import ui.complete : complete_shown;
-import ui.script : script_caret_line, script_poll_now, script_shown_marks, script_shown_problem;
+import ui.script : script_caret_line, script_poll_now, script_shown_marks, script_shown_problem,
+    script_shown_selection;
 import dsl.run : ScriptStructure;
 import structure : StructureSpan, structure_at, structure_impl, structure_name;
 
@@ -1245,6 +1246,45 @@ void keys_script(ref const(Files) f)
     press('a', CTRL);
     type("structure \"N\" : le; detect `x:89`; u8 k; u8[$] rest;\n");
     expect(fieldTip(d, 0) == "k (137)", "the tooltip shows the number: " ~ fieldTip(d, 0));
+
+    // F12 jumps between a field's bytes and its declaration, both ways.
+    char[256] buf = void;
+    bool message;
+    press('a', CTRL);
+    type("structure \"J\" : le; detect `x:89`;\nstruct P { u8 a; u8 b; }\nu8 k;\nP[2] ps;\nu8[$] rest;\n");
+    press(Key.home, CTRL);
+    press(Key.f12);
+    expect(ui_status_line(buf, message) == "no field declared on line 1", format("a line without a field says so: %s",
+        ui_status_line(buf, message)));
+    press(Key.down);
+    press(Key.end);
+    View* hv;
+    foreach (View* w; ui.view.panes[bytesPane].views)
+        if (w.doc is d && w.kind == ViewKind.hex)
+            hv = w;
+    press(Key.f12);
+    expect(hv.hex.anchor == 2 && hv.hex.cursor == 2, format("the last field on the line selects its first bytes: %s",
+        hv.hex.cursor));
+    expect(ui_probe().kind == ViewKind.script, "the script keeps the keyboard");
+    press(Key.f12);
+    expect(hv.hex.cursor == 4, format("again, the next ones: %s", hv.hex.cursor));
+    press(Key.f12);
+    expect(hv.hex.cursor == 2 && ui_status_line(buf, message) == "b: back to the first", "then back around");
+    press(Key.down);
+    press(Key.down);
+    press(Key.f12);
+    expect(hv.hex.anchor == 1 && hv.hex.cursor == 2, "a struct array selects an element");
+    press('1' + cast(uint) bytesPane, CTRL);
+    goto_("3");
+    press(Key.f12);
+    expect(ui_probe().kind == ViewKind.script && script_shown_selection(v) == "a" &&
+        script_caret_line(v) == "struct P { u8 a; u8 b; }",
+        "from the bytes, the declaration of the field: " ~ script_shown_selection(v));
+    press('1' + cast(uint) bytesPane, CTRL);
+    goto_("5");
+    press(Key.f12);
+    expect(script_shown_selection(v) == "rest", "the innermost field: " ~ script_shown_selection(v));
+    press('1' + cast(uint) scriptPane, CTRL);
 
     // An import beside the saved script, applied again when it changes.
     string lib = buildPath(dirName(saved), "lib.vds");

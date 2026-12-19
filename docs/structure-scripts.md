@@ -74,6 +74,13 @@ cp assets/structures/*.vds ~/.config/vddhx/structures/
   Ctrl+S saves the script to the folder above, naming a new script after its
   format. Script > Open loads another script file into the tab, and Script >
   Show Script Folder opens that folder in your file manager. Closing the tab without saving puts back what the saved scripts give.
+- **Jumping:** F12 jumps between bytes and script. In the hex view it puts
+  the script tab's caret on the declaration of the field under the caret,
+  opening the tab if needed. In the script tab, also from the right-click menu
+  as Show in Hex View, it selects the bytes made by the field declared on the
+  caret line, and pressing it again moves on to the next ones, back to the
+  first after the last. A field declared in an imported file names its file
+  and line instead.
 - **Reloading:** other files read the scripts again when they are opened. The
   script tab applies its script again when a file it imports changes.
 - **Errors:** a script that doesn't compile is skipped. Its error shows in the

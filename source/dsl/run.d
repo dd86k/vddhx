@@ -123,6 +123,7 @@ private struct Rec
 {
     string name;
     string file; // of the struct
+    int origin;  // Stmt.id of the field holding it
     long length; // -1: measured on close
     bool opened;
     bool inline; // never opens
@@ -328,7 +329,7 @@ final class ScriptStructure : IStructure
         {
             if (b.at < b.size)
                 leaf(StructureRole.data, "trailing data", b.size - b.at, StructureType.none,
-                    StructureOrder.none, long.max);
+                    StructureOrder.none, long.max, -1);
             finished = true;
             return;
         }
@@ -436,7 +437,7 @@ final class ScriptStructure : IStructure
             frames.length = fi;
             if (st.within && b.at < lim(end))
                 leaf(StructureRole.data, "unparsed", lim(end) - b.at, StructureType.none,
-                    StructureOrder.none, end);
+                    StructureOrder.none, end, -1);
             return;
         }
 
@@ -589,7 +590,7 @@ final class ScriptStructure : IStructure
         if (st.type.kind == TypeKind.struct_)
         {
             long end = st.within ? region(st.within, env) : -1;
-            v = runStruct(st.type.structDef, st.display, end, env);
+            v = runStruct(st.type.structDef, st.display, end, env, st.id);
         }
         else if (isBytes(st) || st.type.kind == TypeKind.char_)
         {
@@ -608,7 +609,7 @@ final class ScriptStructure : IStructure
             else // one char is a code unit, a number
                 v = read(StructureType.u8, b.at, StructureOrder.none);
             (*env.vars)[st.name] = v;
-            leaf(role, st.display, n, StructureType.none, StructureOrder.none, env.limit);
+            leaf(role, st.display, n, StructureType.none, StructureOrder.none, env.limit, st.id);
         }
         else
             v = runScalar(st, st.display, env);
@@ -625,7 +626,7 @@ final class ScriptStructure : IStructure
         Value v = read(st.type.scalar, b.at, o);
         StructureRole role = st.role != StructureRole.none ? st.role : StructureRole.scalar;
         leaf(role, name, structure_type_size(st.type.scalar), st.type.scalar, o, env.limit,
-            meaning(st, v));
+            st.id, meaning(st, v));
         return v;
     }
 
@@ -643,7 +644,7 @@ final class ScriptStructure : IStructure
     Value runElement(Stmt st, long i, ref Env env)
     {
         if (st.type.kind == TypeKind.struct_)
-            return runStruct(st.type.structDef, st.display, -1, env);
+            return runStruct(st.type.structDef, st.display, -1, env, st.id);
         return runScalar(st, format("%s[%s]", st.display, i), env);
     }
 
@@ -693,12 +694,12 @@ final class ScriptStructure : IStructure
 
         if (st.within && b.at < lim(inner.limit))
             leaf(StructureRole.data, "unparsed", lim(inner.limit) - b.at, StructureType.none,
-                StructureOrder.none, inner.limit);
+                StructureOrder.none, inner.limit, -1);
     }
 
-    /// Run struct `d` as container `name`, or into the open one if inline,
-    /// limited to `end` if not -1.
-    Value runStruct(StructDef d, string name, long end, ref Env outer)
+    /// Run struct `d` as container `name` declared by field `origin`, or into
+    /// the open one if inline, limited to `end` if not -1.
+    Value runStruct(StructDef d, string name, long end, ref Env outer, int origin)
     {
         if (depth >= DEPTH_MAX)
         {
@@ -714,7 +715,7 @@ final class ScriptStructure : IStructure
         long start = b.at;
         Record rec = new Record;
         Env env = Env(&rec.fields, false, end >= 0 ? end : outer.limit, null);
-        recs ~= Rec(name, d.file, end >= 0 ? lim(end) - start : -1, false, d.inline, current());
+        recs ~= Rec(name, d.file, origin, end >= 0 ? lim(end) - start : -1, false, d.inline, current());
         scope (exit)
         {
             if (recs[$ - 1].opened)
@@ -737,7 +738,7 @@ final class ScriptStructure : IStructure
         }
         if (end >= 0 && b.at < lim(end))
             leaf(StructureRole.data, "unparsed", lim(end) - b.at, StructureType.none,
-                StructureOrder.none, end);
+                StructureOrder.none, end, -1);
 
         Value v;
         v.kind = Kind.record;
@@ -752,15 +753,17 @@ final class ScriptStructure : IStructure
             if (r.opened == false && r.inline == false)
             {
                 b.order = r.order;
+                b.origin = r.origin;
                 b.open(r.name, r.length > 0 ? r.length : -1);
                 r.opened = true;
             }
     }
 
-    /// Register `n` bytes at the cursor, cut at `limit` and the document end.
-    /// `value` names what a number means, or null. Throws Halt if cut.
+    /// Register `n` bytes at the cursor from field `origin` (-1 for none), cut
+    /// at `limit` and the document end. `value` names what a number means, or
+    /// null. Throws Halt if cut.
     void leaf(StructureRole role, string name, long n, StructureType type,
-        StructureOrder o, long limit, string value = null)
+        StructureOrder o, long limit, int origin, string value = null)
     {
         long room = lim(limit) - b.at;
         if (room < 0)
@@ -776,6 +779,7 @@ final class ScriptStructure : IStructure
         {
             flush();
             b.order = o;
+            b.origin = origin;
             if (type != StructureType.none)
                 b.scalar(role, name, type, value);
             else

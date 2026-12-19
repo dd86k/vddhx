@@ -164,6 +164,10 @@ final class Stmt
     StmtKind kind;
     /// Position, for errors.
     uint line, col;
+    /// File it's declared in, as the importing script wrote it, set for fields.
+    string file;
+    /// Index in Script.fields for a field, else -1. Spans carry it as origin.
+    int id = -1;
 
     /// Field role, none for the type's default.
     StructureRole role;
@@ -223,6 +227,8 @@ final class Script
     Stmt[] top;
     /// Field declarations at top level, by name, one per branch.
     Stmt[][string] declared;
+    /// Field statements of the script and its imports, by Stmt.id.
+    Stmt[] fields;
     /// import statements.
     ImportDecl[] imports;
     /// Whether another script imports this one: its structs can't read its

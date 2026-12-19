@@ -62,6 +62,9 @@ line up, with gaps where one has bytes the other lacks.
 - **Tools**: Set Structure picks a script by hand. Scripts may skip `detect`,
   for firmware and other formats without a signature.
 - **Tools**: Open Structure Script loads a script file on the current file.
+- **Structure**: F12 jumps between a field's bytes and its line in the
+  script, both ways. From the script, pressing it again steps through every
+  place the field shows up.
 - **Structure**: Files remember the structure picked for them, so the next
   open shows the same script. Set Structure > Automatic goes back to
   detection.

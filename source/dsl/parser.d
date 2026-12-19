@@ -10,6 +10,7 @@
 module dsl.parser;
 
 import std.algorithm.iteration : map;
+import std.algorithm.sorting : sort;
 import std.array : replace;
 import std.file : exists, readText;
 import std.format : format;
@@ -37,7 +38,47 @@ Script dsl_compile(string src, string file, string dir, ref string[] files)
     Linker l;
     scope (exit)
         files = l.files;
-    return compile(src, file, dir, l, false);
+    Script s = compile(src, file, dir, l, false);
+    number(s);
+    return s;
+}
+
+/// Give every field statement of `s` and its imports an id and its file.
+private void number(Script s)
+{
+    /// Number the fields in `stmts`, declared in `file`.
+    void walk(Stmt[] stmts, string file)
+    {
+        foreach (Stmt st; stmts)
+        {
+            if (st is null)
+                continue;
+            final switch (st.kind)
+            {
+            case StmtKind.field:
+                st.file = file;
+                st.id = cast(int) s.fields.length;
+                s.fields ~= st;
+                break;
+            case StmtKind.name, StmtKind.order:
+                break;
+            case StmtKind.if_:
+                walk([ st.then, st.else_ ], file);
+                break;
+            case StmtKind.switch_:
+                foreach (ref Case c; st.cases)
+                    walk(c.body, file);
+                break;
+            case StmtKind.block:
+                walk(st.body, file);
+                break;
+            }
+        }
+    }
+
+    walk(s.top, s.file);
+    foreach (string name; s.structs.keys.sort)
+        walk(s.structs[name].body, s.structs[name].file);
 }
 
 /// Imports of one compile.

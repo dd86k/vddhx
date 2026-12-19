@@ -4,7 +4,7 @@ module dsl.tests;
 
 version (unittest):
 
-import dsl.ast : Script;
+import dsl.ast : Script, Stmt;
 import dsl.parser : dsl_compile;
 import dsl.run : dsl_matches, ScriptStructure;
 import structure;
@@ -508,4 +508,32 @@ unittest
     assert(structure_at(c, 16, sp) && sp.name == "e" && sp.length == 2);
     assert(structure_at(c, 18, sp) && sp.name == "rest");
     structure_test_fuzz(() => new ScriptStructure(s), doc, 2000);
+}
+
+// Origins: spans name the field statement that made them, found again by it.
+unittest
+{
+    Script s = dsl_compile(`structure "O" : le;
+struct Pair { u8 a; u8 b; }
+u16 head;
+Pair[2] pairs;
+if (head == 1) { u8 one; } else { u8 other; }
+`, "o.vds");
+    assert(s.fields.length == 6, "head pairs one other a b");
+    Stmt a = s.fields[4];
+    assert(a.name == "a" && a.line == 2 && a.file == "o.vds" && a.id == 4);
+
+    ubyte[] doc = [ 1, 0, 10, 11, 12, 13, 14 ];
+    StructureCache c = run(s, doc);
+    StructureSpan span;
+    assert(structure_at(c, 0, span) && span.origin == 0);
+    assert(structure_level(c, 2, 0, span) && span.origin == 1 && span.name == "pairs");
+    assert(structure_at(c, 4, span) && s.fields[span.origin].name == "a");
+    assert(structure_at(c, 6, span) && s.fields[span.origin].name == "one");
+
+    bool whole;
+    assert(structure_find_origin(c, 4, 0, span, whole) && span.at == 2);
+    assert(structure_find_origin(c, 4, 3, span, whole) && span.at == 4);
+    assert(structure_find_origin(c, 4, 5, span, whole) == false && whole);
+    assert(structure_find_origin(c, 3, 0, span, whole) == false && whole, "other never ran");
 }

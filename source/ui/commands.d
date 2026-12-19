@@ -53,7 +53,7 @@ public enum
     CMD_ZOOM_IN, CMD_ZOOM_OUT, CMD_ZOOM_RESET,
     CMD_MINIMAP, CMD_MINIMAP_OFF, CMD_MINIMAP_CLASSES, CMD_MINIMAP_ENTROPY, CMD_CRUMBS, CMD_FIELD_TIPS, CMD_ENDIAN, CMD_ENDIAN_RECORD,
     CMD_COLUMNS, CMD_CHARSET, CMD_ADDRESS,
-    CMD_HASH, CMD_STRUCTURE_SET, CMD_SCRIPT, CMD_SCRIPT_LOAD, CMD_SCRIPT_FOLDER,
+    CMD_HASH, CMD_STRUCTURE_SET, CMD_SCRIPT, CMD_SCRIPT_LOAD, CMD_SCRIPT_FOLDER, CMD_STRUCTURE_JUMP,
     CMD_SETTINGS, CMD_KEYS, CMD_ABOUT, CMD_QUIT,
     // Key bindings only.
     CMD_LEFT, CMD_RIGHT, CMD_UP, CMD_DOWN, CMD_HOME, CMD_END, CMD_TOP, CMD_BOTTOM,
@@ -164,6 +164,8 @@ public immutable Entry[] COMMANDS = [
         ~ "custom firmware pick apply"),
     Entry("Show Structure Script Folder", "", CMD_SCRIPT_FOLDER, "structure format template dsl vds folder "
         ~ "directory open reveal explorer files config"),
+    Entry("Jump Between Bytes and Script", "", CMD_STRUCTURE_JUMP, "structure field member declaration "
+        ~ "definition show in hex view script go to source line"),
     Entry("Settings",               "", CMD_SETTINGS,      "preferences options configure defaults rc vddhxrc"),
     Entry("Keyboard Shortcuts...",  "", CMD_KEYS,          "keys chords bindings help cheat sheet"),
     Entry("About vddhx",            "", CMD_ABOUT,         "version credits license help"),
@@ -287,6 +289,7 @@ public immutable MenuDef[] MENUS = [
         MenuRow("Set Structure...", CMD_STRUCTURE_SET),
         MenuRow("Edit Structure Script", CMD_SCRIPT),
         MenuRow("Open Structure Script...", CMD_SCRIPT_LOAD),
+        MenuRow("Show Field in Script", CMD_STRUCTURE_JUMP),
     ]),
     MenuDef("&Help", [
         MenuRow("Keyboard Shortcuts...", CMD_KEYS),
@@ -487,6 +490,7 @@ public void ui_omni_run(int id)
     case CMD_STRUCTURE_SET: ui_structure_prompt();   return;
     case CMD_SCRIPT_FOLDER: ui_script_folder();      return;
     case CMD_SCRIPT_LOAD:   ui_script_load_dialog(); return;
+    case CMD_STRUCTURE_JUMP: ui_structure_jump();    return;
     case CMD_OPEN_DEVICE: ui_open_device_prompt();   return;
     case CMD_REPLACE:       ui_write_prompt(false, false); return;
     case CMD_INSERT:        ui_write_prompt(true, false);  return;

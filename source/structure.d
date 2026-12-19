@@ -244,6 +244,9 @@ struct StructureSpan
     bool joined;
     /// Meaning of a number field's value, such as its enum member, or null.
     string value;
+    /// Parser number of the declaration that made it, -1 if none. See
+    /// StructureBuilder.origin.
+    int origin = -1;
 }
 
 /// Read into `buf` from `at`. Returns the bytes read (short at end of document).
@@ -290,6 +293,9 @@ struct StructureBuilder
     /// them, so reparse resumes earlier. Parsers that can only resume at some
     /// offsets set it to the last one. structure_invalidate resets it.
     long joinFrom = long.max;
+    /// Parser number of the declaration the next spans come from, -1 for
+    /// none, so the UI can link a span to it.
+    int origin = -1;
 
     /// Read `buf.length` bytes from `from`, short at end of document. Counts
     /// toward the look-ahead check.
@@ -508,6 +514,7 @@ struct StructureBuilder
         assert(parent < 0 || length < 0 || (*spans)[parent].length < 0 ||
             at + length <= (*spans)[parent].at + (*spans)[parent].length, "span past its container");
         (*spans) ~= StructureSpan(at, length, role, name, depth, parent, shade, type, order);
+        (*spans)[$ - 1].origin = origin;
         (*spans)[$ - 1].joined = depth == 0 && at > joinFrom;
         return spans.length - 1; // @suppress(dscanner.suspicious.length_subtraction)
     }
@@ -691,6 +698,38 @@ const(StructureSpan)[] structure_spans(ref StructureCache c, size_t budget, out 
 
     whole = c.exhausted && c.spans.length <= budget;
     return c.spans.length > budget ? c.spans[0 .. budget] : c.spans;
+}
+
+/// Most spans structure_find_origin parses past the frontier looking for one.
+enum size_t STRUCTURE_FIND_PARSE = 1 << 18;
+
+/// First span from declaration `origin` ending past `from`, parsing up to
+/// STRUCTURE_FIND_PARSE more spans. Returns false if none, `whole` false if
+/// parsing stopped short of the end.
+bool structure_find_origin(ref StructureCache c, int origin, long from, out StructureSpan span, out bool whole)
+{
+    size_t budget = c.spans.length + STRUCTURE_FIND_PARSE;
+    for (size_t i;; ++i)
+    {
+        while (i >= c.spans.length)
+        {
+            if (c.spans.length >= budget || structure_step(c) == false)
+            {
+                whole = c.exhausted;
+                return false;
+            }
+        }
+        const(StructureSpan)* s = &c.spans[i];
+        if (s.origin != origin || (s.length >= 0 && s.at + s.length <= from))
+            continue;
+        // A container still open has no length yet.
+        while (c.spans[i].length < 0 && structure_step(c))
+        {
+        }
+        span = c.spans[i];
+        whole = true;
+        return span.length > 0;
+    }
 }
 
 /// Most spans structure_siblings parses past the frontier looking for more.

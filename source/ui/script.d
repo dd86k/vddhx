@@ -3,7 +3,7 @@
 module ui.script;
 
 import core.time : Duration, MonoTime, seconds;
-import std.algorithm.comparison : min;
+import std.algorithm.comparison : max, min;
 import std.array : replace;
 import std.ascii : isAlphaNum;
 import std.file : exists, mkdirRecurse, readText, timeLastModified, write;
@@ -13,17 +13,17 @@ import std.path : baseName, buildPath, dirName;
 import std.string : indexOf;
 import std.utf : count;
 
-import dentrite.command : command;
+import dentrite.command : Command, command;
 import dentrite.containers : CrossAlign, column, expanded, panel, row;
 import dentrite.node : KeyEvent, Mod, Node;
 import dentrite.signals : Signal, effect;
 import dentrite.textdoc : Severity, TextMark, TextRange, TextSelection;
 import dentrite.widgets.label : label;
 import dentrite.widgets.link : Link, link;
-import dentrite.widgets.menu : MenuBar, MenuItem, menu, menuBar, menuItem, menuSeparator;
+import dentrite.widgets.menu : contextMenu, MenuBar, MenuItem, menu, menuBar, menuItem, menuSeparator;
 import dentrite.widgets.textarea : TextArea, TextDocument, TextEdit, TextPos, textArea;
 
-import dsl.ast : Script;
+import dsl.ast : Script, Stmt;
 import dsl.lexer : ScriptError;
 import dsl.load : dsl_choices, dsl_dir, dsl_example, dsl_new_path, dsl_pick_of, DSL_EXT, DSL_PICK_NONE;
 import dsl.parser : dsl_compile;
@@ -106,6 +106,8 @@ package Node script_page(View* v, Signal!uint stamp, out Node focus)
         area.select(TextPos(0, STUB_NAME), TextPos(0, STUB_NAME + SCRIPT_UNTITLED.length));
         e.untitled = false;
     }
+    if (e.jumping)
+        script_jump(e);
 
     /// Where Save puts the script.
     string where()
@@ -216,6 +218,11 @@ package Node script_page(View* v, Signal!uint stamp, out Node focus)
     // window menu bar and the editor already own them. Labels only.
     MenuItem save = menuItem(command("Save", () { cast(void) ui_script_save(v); shell_dirty(); },
         keysLabel: bind_keys(CMD_SAVE)));
+    // In the Script menu and the context menu.
+    Command jump = command("Show in Hex View", () { ui_structure_jump(); },
+        keysLabel: bind_keys(CMD_STRUCTURE_JUMP));
+    MenuItem jumpBar = menuItem(jump);
+    MenuItem jumpContext = menuItem(jump);
     effect(() {
         save.setTooltip(where());
         string k = bind_keys(CMD_SAVE);
@@ -223,6 +230,13 @@ package Node script_page(View* v, Signal!uint stamp, out Node focus)
         {
             save.command.keysLabel = k;
             save.markNeedsLayout();
+        }
+        k = bind_keys(CMD_STRUCTURE_JUMP);
+        if (k != jump.keysLabel)
+        {
+            jump.keysLabel = k;
+            jumpBar.markNeedsLayout();
+            jumpContext.markNeedsLayout();
         }
     });
     MenuBar bar = menuBar(
@@ -250,7 +264,15 @@ package Node script_page(View* v, Signal!uint stamp, out Node focus)
 
     return column(cross: CrossAlign.stretch)(
         bar,
-        expanded(complete_roles(area, e.text)),
+        expanded(contextMenu(
+            jumpContext,
+            menuSeparator(),
+            menuItem(command("Cut", press('x'), enabled: &selected, keysLabel: "Ctrl+X")),
+            menuItem(command("Copy", press('c'), enabled: &selected, keysLabel: "Ctrl+C")),
+            menuItem(command("Paste", press('v'), keysLabel: "Ctrl+V")),
+            menuSeparator(),
+            menuItem(command("Select All", press('a'), keysLabel: "Ctrl+A")))(
+            complete_roles(area, e.text))),
         panel("status")(row()(
             at,
             label(&problem, "error"),
@@ -263,6 +285,190 @@ void script_focus(View* v)
 {
     v.hex.takeFocus = true; // see shell_page_focus
     shell_dirty();
+}
+
+/// Jump between bytes and script: from a hex view to the declaration of the
+/// field under the caret, from a script tab to the next bytes the field on the
+/// caret line made.
+public void ui_structure_jump()
+{
+    View* v = focused.views[focused.current];
+    if (v.kind == ViewKind.script)
+        script_show_bytes(v);
+    else if (v.kind == ViewKind.hex && v.doc.editor)
+        script_show_declaration(v);
+}
+
+/// Put the script tab caret on the declaration of the field under the caret
+/// of hex view `hv`, opening the tab if needed.
+void script_show_declaration(View* hv)
+{
+    Document* d = hv.doc;
+    ScriptStructure s = cast(ScriptStructure) structure_impl(d.structure);
+    if (s is null)
+    {
+        string name = structure_name(d.structure);
+        if (name.length)
+            ui_status("%s is built in, it has no script", name);
+        else
+            ui_status("no structure on this file");
+        return;
+    }
+
+    long at = cast(long) hv.hex.cursor;
+    StructureSpan span;
+    bool found;
+    for (int up; found == false && structure_ancestor(d.structure, at, up, span); ++up)
+        found = span.origin >= 0;
+    if (found == false)
+    {
+        ui_status("no field here");
+        return;
+    }
+    Stmt st = s.source().fields[span.origin];
+    if (st.file != s.source().file)
+    {
+        ui_status("%s is declared in %s, line %u", st.name, st.file, st.line);
+        return;
+    }
+
+    View* open = script_tab_of(d);
+    if (open && (edits[open].live !is s || edits[open].text.text() != edits[open].applied))
+    {
+        ui_status("the script tab has other edits, the file shows %s", s.name());
+        return;
+    }
+    View* v = ui_script_open(d);
+    if (v is null)
+        return;
+    ScriptEdit e = edits[v];
+    e.jump = script_name_range(e, st);
+    e.jumping = true;
+    if (e.area)
+        script_jump(e);
+    script_focus(v);
+}
+
+/// Select in the hex view the next bytes made by the field declared on the
+/// caret line of script tab `v`, back to the first after the last.
+void script_show_bytes(View* v)
+{
+    ScriptEdit e = edits[v];
+    Document* d = v.doc;
+    if (e.error)
+    {
+        ui_status("fix the script's problem first");
+        return;
+    }
+    if (e.live is null || structure_impl(d.structure) !is e.live)
+    {
+        ui_status("the file shows %s, not this script", structure_name(d.structure));
+        return;
+    }
+    Script s = e.live.source();
+    TextPos caret = e.area.selection.caret;
+    Stmt st;
+    foreach (Stmt f; s.fields)
+    {
+        if (f.file != s.file || f.line != caret.line + 1)
+            continue;
+        if (st is null || f.col <= caret.col + 1)
+            st = f;
+    }
+    if (st is null)
+    {
+        ui_status("no field declared on line %u", caret.line + 1);
+        return;
+    }
+    View* hv = script_hex_of(d);
+    if (hv is null)
+    {
+        ui_status("no hex view of this file");
+        return;
+    }
+
+    // Past the selection when it is one already, so repeats step through them.
+    long lo = cast(long) min(hv.hex.cursor, hv.hex.anchor);
+    long hi = cast(long) max(hv.hex.cursor, hv.hex.anchor);
+    StructureSpan span;
+    bool whole;
+    bool found = structure_find_origin(d.structure, st.id, lo, span, whole);
+    if (found && span.at == lo && span.at + span.length - 1 == hi)
+        found = structure_find_origin(d.structure, st.id, hi + 1, span, whole);
+    if (found == false && whole == false)
+    {
+        ui_status("%s: none in the next %s fields", st.name, STRUCTURE_FIND_PARSE);
+        return;
+    }
+    if (found == false)
+    {
+        found = structure_find_origin(d.structure, st.id, 0, span, whole);
+        if (found == false)
+        {
+            ui_status("%s isn't in this file", st.name);
+            return;
+        }
+        if (span.at <= lo)
+            ui_status("%s: back to the first", st.name);
+    }
+    ui_select_range(*hv, cast(size_t) span.at, cast(size_t) span.length);
+    redrawWanted = true;
+    script_focus(v);
+}
+
+/// Script tab of `d`, or null.
+View* script_tab_of(const(Document)* d)
+{
+    foreach (Pane* p; panes)
+        foreach (View* v; p.views)
+            if (v.doc is d && v.kind == ViewKind.script)
+                return v;
+    return null;
+}
+
+/// Hex view of `d`, brought to front in its pane, or null. Prefers one shown.
+View* script_hex_of(Document* d)
+{
+    foreach (Pane* p; panes)
+        if (p.views.length && p.views[p.current].doc is d && p.views[p.current].kind == ViewKind.hex)
+            return p.views[p.current];
+    foreach (Pane* p; panes)
+    {
+        foreach (size_t i, View* v; p.views)
+        {
+            if (v.doc is d && v.kind == ViewKind.hex)
+            {
+                ui_select_tab_in(p, i);
+                return v;
+            }
+        }
+    }
+    return null;
+}
+
+/// Name of field `st` in the editor of `e`, or its place if not found there.
+TextRange script_name_range(ScriptEdit e, Stmt st)
+{
+    TextPos at = TextPos(st.line ? st.line - 1 : 0, st.col ? st.col - 1 : 0);
+    if (at.line >= e.text.lineCount)
+        return TextRange(at, at);
+    string l = e.text.line(at.line);
+    for (ptrdiff_t i = min(at.col, l.length); (i = l.indexOf(st.name, i)) >= 0; i += st.name.length)
+    {
+        size_t end = i + st.name.length;
+        bool before = i == 0 || (isAlphaNum(l[i - 1]) == false && l[i - 1] != '_');
+        bool after = end == l.length || (isAlphaNum(l[end]) == false && l[end] != '_');
+        if (before && after)
+            return TextRange(TextPos(at.line, i), TextPos(at.line, end));
+    }
+    return TextRange(at, at);
+}
+
+/// Select the pending jump of `e` in its editor.
+void script_jump(ScriptEdit e)
+{
+    e.area.select(e.jump.start, e.jump.end);
+    e.jumping = false;
 }
 
 /// Show the structure folder in the file manager, creating it if missing.
@@ -601,6 +807,8 @@ final class ScriptEdit
     string importStamp;     /// their times at the last compile
     string appliedStamp;    /// their times when the bound structure compiled
     bool untitled;          /// stub named SCRIPT_UNTITLED, its name not selected yet
+    TextRange jump;         /// selection to make once the editor is built
+    bool jumping;           /// ditto, waiting
 }
 
 /// Script tab state by view.
@@ -930,6 +1138,20 @@ version (Screenshots)
         uint line, col;
         ScriptEdit e = edits.get(v, null);
         return e ? script_problem(e, line, col) : null;
+    }
+
+    /// Text selected in the editor of `v` on one line, or null. For the key
+    /// checks.
+    package string script_shown_selection(const(View)* v)
+    {
+        ScriptEdit e = edits.get(v, null);
+        if (e is null || e.area is null)
+            return null;
+        TextSelection s = e.area.selection;
+        TextPos a = s.anchor, b = s.caret;
+        if (a.line != b.line || a.col == b.col)
+            return null;
+        return e.text.line(a.line)[min(a.col, b.col) .. max(a.col, b.col)];
     }
 
     /// Line of the caret in the editor of `v`. For the key checks.
