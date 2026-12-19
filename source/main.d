@@ -212,6 +212,8 @@ int main(string[] args)
     // Elevated helper (elevate.d): one open, no window.
     if (args.length > 1 && args[1] == ELEVATE_ARG)
         return elevate_helper(args[2 .. $]);
+    scope (exit)
+        hex_map_halt_all(); // daemon readers must not outlive the runtime
 
     string shotPath, shotsDir;
     string size = "800x640";

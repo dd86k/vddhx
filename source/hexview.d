@@ -429,6 +429,14 @@ void hex_map_release(const(void)* readUser)
     hex_map_prune();
 }
 
+/// Stop every minimap reader, waiting out reads in flight. Call before exit.
+void hex_map_halt_all()
+{
+    foreach (HexMapReader r; mapReaders)
+        r.halt();
+    mapReaders.length = 0;
+}
+
 /// Whether a minimap reader is still reading.
 bool hex_map_reading()
 {
