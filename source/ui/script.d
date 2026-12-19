@@ -25,17 +25,18 @@ import dentrite.widgets.textarea : TextArea, TextDocument, TextEdit, TextPos, te
 
 import dsl.ast : Script;
 import dsl.lexer : ScriptError;
-import dsl.load : dsl_choices, dsl_dir, dsl_example, dsl_new_path, DSL_EXT;
+import dsl.load : dsl_choices, dsl_dir, dsl_example, dsl_new_path, dsl_pick_of, DSL_EXT, DSL_PICK_NONE;
 import dsl.parser : dsl_compile;
 import dsl.run : dsl_matches, ScriptStructure;
 import bindings : bind_keys;
 import ddlogger;
 import omnibar : omni_prompt, omni_select;
+import picks : pick_forget, pick_of, pick_set;
 import structure;
 import ui;
 import ui.complete : complete_roles;
 import ui.highlight : script_highlight;
-import ui.host : host_ask, host_open_url;
+import ui.host : host_ask, host_open_url, PickFilter;
 import ui.shell : shell_dirty;
 
 /// Bring `d`'s script tab to front, opened beside the focused pane if none.
@@ -56,12 +57,20 @@ public View* ui_script_open(Document* d)
     }
     if (focusedView.kind == ViewKind.settings || d.editor is null)
         return null;
+    string path;
+    string text = script_source(d, path);
+    return script_tab_new(d, path, text);
+}
 
+/// Open a script tab on `d` over `text`, from file `path` or null, beside the
+/// focused pane.
+View* script_tab_new(Document* d, string path, string text)
+{
     View* v = newView(d);
     v.kind = ViewKind.script;
     ScriptEdit e = new ScriptEdit;
     e.view = v;
-    string text = script_source(d, e.path);
+    e.path = path;
     e.saved = e.path ? text : null;
     e.base = text;
     e.text = new TextDocument(text);
@@ -137,7 +146,8 @@ package Node script_page(View* v, Signal!uint stamp, out Node focus)
         if (script_problem(e, line, col) !is null || e.live is null)
             return null;
         if (e.live.source().detect.length == 0)
-            return format("Showing %s. It has no detect pattern, Tools > Set Structure picks it.", e.live.name());
+            return format("Showing %s. It has no detect pattern, saving remembers it for this file.",
+                e.live.name());
         if (e.matches == false)
             return format("Showing %s. Its detect patterns don't match this file.", e.live.name());
         return format("Showing %s.", e.live.name());
@@ -218,6 +228,7 @@ package Node script_page(View* v, Signal!uint stamp, out Node focus)
     MenuBar bar = menuBar(
         menu("Script")(
             save,
+            menuItem(command("Open...", () { ui_script_load_dialog(); })),
             menuItem(command("Revert to Saved", &revert, enabled: &revertable)),
             menuItem(command("Show Script Folder", () { ui_script_folder(); script_focus(v); })),
             menuSeparator(),
@@ -320,6 +331,78 @@ version (Screenshots)
     public __gshared string[] uiUrls;
 }
 
+/// Open dialog in the structure folder for a script to load on the focused
+/// document, into its script tab if it has one.
+public void ui_script_load_dialog()
+{
+    if (focusedView.kind != ViewKind.hex && focusedView.kind != ViewKind.script)
+        return;
+    if (focusedDoc.editor is null)
+        return;
+    scriptFor = &focusedDoc();
+    pendingPick = Pick.scriptOpen;
+    string dir = dsl_dir();
+    ui_file_dialog(&ui_on_file_picked, false, [ PickFilter("Structure scripts", DSL_EXT[1 .. $]) ],
+        dir && exists(dir) ? dir : null);
+}
+
+/// Load script file `path` on the dialog's document: into its script tab,
+/// asking first about unsaved edits there, else into a new one.
+void ui_script_load(string path)
+{
+    Document* d = scriptFor;
+    scriptFor = null;
+    bool open;
+    foreach (Document* o; docs)
+        open = open || o is d;
+    if (open == false || d.editor is null)
+    {
+        ui_status("the document is gone");
+        return;
+    }
+    string text;
+    try
+        text = readText(path);
+    catch (Exception x)
+    {
+        ui_status("couldn't open %s: %s", baseName(path), x.msg);
+        return;
+    }
+
+    foreach (View* v; ui_script_views())
+    {
+        if (v.doc !is d)
+            continue;
+        ui_script_confirm(v, "Open Structure Script", () {
+            ScriptEdit e = edits.get(v, null);
+            if (e is null)
+                return;
+            e.path = path;
+            e.saved = e.base = text;
+            e.text.load(text); // applies it
+            if (e.area)
+                e.area.select(TextPos(0, 0), TextPos(0, 0));
+            script_loaded(v, e);
+        });
+        return;
+    }
+    View* v = script_tab_new(d, path, text);
+    script_loaded(v, edits[v]);
+}
+
+/// Remember the script loaded in `v` for its file once it shows there.
+void script_loaded(View* v, ScriptEdit e)
+{
+    cast(void) ui_script_open(v.doc); // to front
+    if (e.live is null || e.error !is null)
+    {
+        ui_status("opened %s, it has a problem", baseName(e.path));
+        return;
+    }
+    pick_set(v.doc.path, e.path);
+    ui_status("structure %s from %s", e.live.name(), baseName(e.path));
+}
+
 /// Save the script of `v`, to a new file in the structure folder the first
 /// time. False if it failed.
 public bool ui_script_save(View* v)
@@ -352,6 +435,11 @@ public bool ui_script_save(View* v)
     }
     e.path = path;
     e.saved = e.base = text;
+    if (e.live !is null && e.error is null)
+    {
+        e.live.source().path = path;
+        pick_set(v.doc.path, path);
+    }
     logInfo("saved structure script %s", path);
     ui_status("saved %s", baseName(path));
     return true;
@@ -544,9 +632,7 @@ string script_source(Document* d, out string path)
 {
     if (ScriptStructure s = cast(ScriptStructure) structure_impl(d.structure))
     {
-        string dir = dsl_dir();
-        string file = s.source().file;
-        string at = dir && file.length ? buildPath(dir, file) : null;
+        string at = s.source().path;
         if (at && exists(at)) // shipped scripts have no file
         {
             try
@@ -573,6 +659,14 @@ struct StructurePrompt
     Script[] choices;
     size_t user; /// leading choices from the user folder
 }
+
+/// Structure prompt row ids: automatic, none, then STRUCT_ROW_FIRST + i for
+/// choices[i].
+enum int STRUCT_ROW_AUTO = 0;
+/// Ditto.
+enum int STRUCT_ROW_NONE = 1;
+/// Ditto.
+enum int STRUCT_ROW_FIRST = 2;
 /// Ditto.
 __gshared StructurePrompt structPrompt;
 
@@ -592,35 +686,43 @@ public void ui_structure_prompt()
     structPrompt.choices = choices;
     promptKind = PromptKind.structure;
     omni_prompt(omni, "structure name");
-    omni_select(omni, ui_structure_current());
+    int current = ui_structure_current();
+    omni_select(omni, current >= 0 ? current : STRUCT_ROW_AUTO);
 }
 
-/// Row of the structure bound to the prompt's document, 0 for none.
+/// Row of the structure bound to the prompt's document, STRUCT_ROW_NONE for
+/// none, -1 if its script isn't listed.
 int ui_structure_current()
 {
     ScriptStructure s = cast(ScriptStructure) structure_impl(structPrompt.doc.structure);
     if (s is null)
-        return 0;
+        return STRUCT_ROW_NONE;
+    string pick = dsl_pick_of(s.source());
     foreach (size_t i, Script c; structPrompt.choices)
-        if (c.name == s.source().name && c.file == s.source().file)
-            return cast(int) i + 1;
-    return 0;
+        if (pick !is null && dsl_pick_of(c) == pick)
+            return STRUCT_ROW_FIRST + cast(int) i;
+    return -1;
 }
 
-/// Structure prompt rows: none, then each script with where it comes from.
+/// Structure prompt rows: automatic, none, then each script with where it
+/// comes from.
 package void ui_structure_rows(scope void delegate(string, string, int, bool, bool, string) put)
 {
     int current = ui_structure_current();
-    put("None", current == 0 ? "current" : "no overlay", 0, false, false, null);
-    string dir = dsl_dir();
+    bool picked = pick_of(structPrompt.doc.path) !is null;
+    put("Automatic", picked ? "detect from the first bytes" : "detect from the first bytes  -  current",
+        STRUCT_ROW_AUTO, false, false, "detect");
+    put("None", current == STRUCT_ROW_NONE ? "no overlay  -  current" : "no overlay", STRUCT_ROW_NONE,
+        false, false, null);
     foreach (size_t i, Script c; structPrompt.choices)
     {
-        string from = i < structPrompt.user ? script_home(buildPath(dir, c.file)) : "shipped";
+        string from = i < structPrompt.user ? script_home(c.path) : "shipped";
         if (c.detect.length == 0)
             from ~= ", by hand";
-        if (current == i + 1)
+        int id = STRUCT_ROW_FIRST + cast(int) i;
+        if (current == id)
             from ~= "  -  current";
-        put(ui_row_text(c.name), ui_row_text(from), cast(int) i + 1, false, false, "vds");
+        put(ui_row_text(c.name), ui_row_text(from), id, false, false, "vds");
     }
 }
 
@@ -630,17 +732,31 @@ package void ui_structure_commit(int id)
     Document* d = structPrompt.doc;
     Script[] choices = structPrompt.choices;
     structPrompt = StructurePrompt.init;
-    if (id < 0 || id > choices.length || d is null || d.editor is null)
+    if (id < 0 || id >= STRUCT_ROW_FIRST + choices.length || d is null || d.editor is null)
         return;
-    if (id == 0)
+    if (id == STRUCT_ROW_AUTO)
+    {
+        pick_forget(d.path);
+        d.structure = StructureCache.init;
+        d.structureLen = 0;
+        detectStructure(d);
+        string name = structure_name(d.structure);
+        if (name.length)
+            ui_status("structure %s, detected", name);
+        else
+            ui_status("no structure detected");
+    }
+    else if (id == STRUCT_ROW_NONE)
     {
         d.structure = StructureCache.init;
+        pick_set(d.path, DSL_PICK_NONE);
         ui_status("no structure");
     }
     else
     {
-        Script s = choices[id - 1];
+        Script s = choices[id - STRUCT_ROW_FIRST];
         d.structure = structure_bind(new ScriptStructure(s), documentReader(d), d.editor.size());
+        pick_set(d.path, dsl_pick_of(s));
         logInfo("structure %s picked by hand", s.name);
         ui_status("structure %s", s.name);
     }
@@ -702,6 +818,7 @@ void script_apply(View* v, ScriptEdit e)
     try
     {
         s = dsl_compile(text, file, dir, e.imports);
+        s.path = e.path;
         if (s.name is null)
             throw new ScriptError("a library, add a header to show it: structure \"Name\" : le;", 1, 1);
     }

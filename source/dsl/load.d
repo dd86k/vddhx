@@ -2,11 +2,12 @@
 /// Authors: dd86k <dd@dax.moe>
 module dsl.load;
 
+import std.algorithm.searching : startsWith;
 import std.algorithm.sorting : sort;
 import std.ascii : isAlphaNum, toLower;
 import std.file : dirEntries, exists, isDir, readText, SpanMode;
 import std.format : format;
-import std.path : baseName, buildPath;
+import std.path : baseName, buildPath, dirName;
 
 import os.path : getUserConfigFolder;
 
@@ -129,6 +130,7 @@ Script[] dsl_load(string dir, ref string[] errors)
         try
         {
             Script s = dsl_compile(readText(path), name, dir);
+            s.path = path;
             if (s.name)
                 scripts ~= s;
         }
@@ -240,4 +242,70 @@ unittest
     assert(names == "A/a.vds B/b.vds C/c.vds Firmware/d.vds PNG/png.vds "
         ~ "JPEG/jpeg.vds GIF/gif.vds ZIP/zip.vds RIFF/riff.vds BMP/bmp.vds ", names);
     assert(user == 5);
+}
+
+/// Pick that means no structure, see dsl_picked.
+enum string DSL_PICK_NONE = "none";
+/// Prefix of a pick naming a shipped script, its format name after it.
+enum string DSL_PICK_SHIPPED = "shipped:";
+
+/// Pick naming `s`: its file, else DSL_PICK_SHIPPED and its name for a
+/// shipped one, null for an unsaved script.
+string dsl_pick_of(Script s)
+{
+    if (s.path.length)
+        return s.path;
+    foreach (ref immutable string[2] e; DSL_EXAMPLES)
+        if (e[0] == s.file)
+            return DSL_PICK_SHIPPED ~ s.name;
+    return null;
+}
+
+/// Script `pick` names, compiled, or null for DSL_PICK_NONE. Throws if its
+/// file is gone, holds a library or doesn't compile.
+Script dsl_picked(string pick)
+{
+    if (pick == DSL_PICK_NONE)
+        return null;
+    if (pick.startsWith(DSL_PICK_SHIPPED))
+    {
+        string name = pick[DSL_PICK_SHIPPED.length .. $];
+        foreach (Script s; dsl_bundled())
+            if (s.name == name)
+                return s;
+        throw new Exception(format("no shipped %s script", name));
+    }
+    string name = baseName(pick);
+    Script s;
+    try
+        s = dsl_compile(readText(pick), name, dirName(pick));
+    catch (ScriptError e)
+        throw new Exception(format("%s:%u:%u: %s", name, e.line, e.col, e.msg));
+    if (s.name is null)
+        throw new Exception(format("%s is a library, not a structure", name));
+    s.path = pick;
+    return s;
+}
+
+unittest
+{
+    import std.exception : assertThrown;
+    import std.file : mkdirRecurse, rmdirRecurse, tempDir, write;
+
+    string dir = buildPath(tempDir(), "vddhx-dsl-pick-test");
+    mkdirRecurse(dir);
+    scope (exit)
+        rmdirRecurse(dir);
+    string path = buildPath(dir, "rom.vds");
+    write(path, "structure \"Boot ROM\" : le; u8[$] all;");
+
+    Script s = dsl_picked(path);
+    assert(s.name == "Boot ROM" && s.path == path && dsl_pick_of(s) == path);
+    Script png = dsl_picked(DSL_PICK_SHIPPED ~ "PNG");
+    assert(png.name == "PNG" && dsl_pick_of(png) == "shipped:PNG");
+    assert(dsl_picked(DSL_PICK_NONE) is null);
+    assertThrown(dsl_picked(DSL_PICK_SHIPPED ~ "Nope"));
+    assertThrown(dsl_picked(buildPath(dir, "gone.vds")));
+    write(path, "struct L { u8 a; }");
+    assertThrown(dsl_picked(path)); // a library
 }

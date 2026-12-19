@@ -30,6 +30,7 @@ import hexview;
 import icon : icon_apply;
 import logging : logging_init, logging_sdl;
 import preferences : prefs_load;
+import picks : picks_load;
 import recent : recent_load;
 import bindings : bind_defaults;
 import theme : theme_defaults, theme_use;
@@ -298,6 +299,7 @@ int main(string[] args)
         return 0;
     }
     recent_load();
+    picks_load();
 
     Window win;
     try

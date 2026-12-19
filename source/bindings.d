@@ -185,6 +185,7 @@ immutable Command[] BINDABLE = [
     Command("hash",             CMD_HASH,           ""),
     Command("structure-set",    CMD_STRUCTURE_SET,  ""),
     Command("structure-edit",   CMD_SCRIPT,         ""),
+    Command("structure-open",   CMD_SCRIPT_LOAD,    ""),
     Command("structure-folder", CMD_SCRIPT_FOLDER,  ""),
     Command("settings",         CMD_SETTINGS,       ""),
     Command("shortcuts",        CMD_KEYS,           ""),

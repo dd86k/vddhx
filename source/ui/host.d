@@ -79,15 +79,15 @@ bool host_open_url(string url)
     return window.openUrl(url);
 }
 
-/// Native Open or Save dialog, async: `picked` gets the path, not called on
-/// cancel.
-void host_pick(PickFn picked, bool save, const(PickFilter)[] filters = null)
+/// Native Open or Save dialog starting in folder `start`, async: `picked`
+/// gets the path, not called on cancel.
+void host_pick(PickFn picked, bool save, const(PickFilter)[] filters = null, string start = null)
 {
     FileFilter[] f;
     foreach (ref const(PickFilter) p; filters)
         f ~= FileFilter(p.name, p.pattern);
     window.fileDialog(save ? FileDialogKind.save : FileDialogKind.open,
-        (string[] paths) { if (paths.length) picked(paths[0]); }, f);
+        (string[] paths) { if (paths.length) picked(paths[0]); }, f, start);
 }
 
 /// Modal question with `buttons` in the window, Enter takes `enter`, Esc

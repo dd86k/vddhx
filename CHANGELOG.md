@@ -61,6 +61,10 @@ line up, with gaps where one has bytes the other lacks.
   manager, from the script tab's Script menu or the command palette.
 - **Tools**: Set Structure picks a script by hand. Scripts may skip `detect`,
   for firmware and other formats without a signature.
+- **Tools**: Open Structure Script loads a script file on the current file.
+- **Structure**: Files remember the structure picked for them, so the next
+  open shows the same script. Set Structure > Automatic goes back to
+  detection.
 
 ### Changed
 

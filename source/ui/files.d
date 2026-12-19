@@ -47,6 +47,7 @@ enum Pick
     exportRange, /// Write the selection of exportFrom.
     font,        /// Set as the UI font.
     monofont,    /// Set as the hex panel font.
+    scriptOpen,  /// Load as the structure script of scriptFor.
 }
 /// Ditto.
 __gshared Pick pendingPick;
@@ -57,6 +58,8 @@ __gshared View* compareFrom;
 __gshared Document* marksFrom;
 /// Ditto for Insert File and Replace with File.
 __gshared View* fileWriteTo;
+/// Ditto for Open Structure Script.
+__gshared Document* scriptFor;
 
 /// Ditto for Save As. The callback does no GC work. The write happens on the
 /// main thread.
@@ -84,9 +87,10 @@ void ui_on_file_picked(const(char)[] path) nothrow
     ui_wakeup();
 }
 
-/// Show a native Open (or Save if `save`) dialog, `picked` gets the path. All
-/// file dialogs go through here so scripted runs can answer them.
-void ui_file_dialog(PickFn picked, bool save, const(PickFilter)[] filters = null)
+/// Show a native Open (or Save if `save`) dialog in folder `start`, `picked`
+/// gets the path. All file dialogs go through here so scripted runs can answer
+/// them.
+void ui_file_dialog(PickFn picked, bool save, const(PickFilter)[] filters = null, string start = null)
 {
     version (Screenshots)
     {
@@ -96,7 +100,7 @@ void ui_file_dialog(PickFn picked, bool save, const(PickFilter)[] filters = null
             return;
         }
     }
-    host_pick(picked, save, filters);
+    host_pick(picked, save, filters, start);
 }
 
 /// Native Open dialog, async: ui_on_file_picked stores the path, the next frame

@@ -12,7 +12,10 @@ import ddlogger;
 import hexview;
 import preferences : Minimap, prefs;
 import structure;
-import dsl.load : dsl_detect, dsl_detect_bundled;
+import dsl.ast : Script;
+import dsl.load : dsl_detect, dsl_detect_bundled, dsl_picked;
+import dsl.run : ScriptStructure;
+import picks : pick_of;
 import theme : Scheme, theme_bg, theme_edge, theme_fg, theme_hex, theme_role,
     theme_stamp;
 import ui;
@@ -318,10 +321,11 @@ ubyte[] structureBuffered(Document* doc, long at, ubyte[] buf)
     return buf[0 .. n] = doc.structureBuf[from .. from + n];
 }
 
-/// Bind a structure if the header matches a known format. Once, on open.
+/// Bind the structure picked for `d`'s file, else one whose header matches a
+/// known format. Once, on open.
 void detectStructure(Document* d)
 {
-    if (d.editor is null)
+    if (d.editor is null || pickedStructure(d))
         return;
 
     ubyte[64] head = void;
@@ -344,6 +348,29 @@ void detectStructure(Document* d)
         logInfo("structure %s from a user script", impl.name());
     if (impl)
         d.structure = structure_bind(impl, documentReader(d), d.editor.size());
+}
+
+/// Bind the structure picked for `d`'s file. False if there is no pick or its
+/// script failed, so detection runs.
+bool pickedStructure(Document* d)
+{
+    string pick = pick_of(d.path);
+    if (pick is null)
+        return false;
+    Script s;
+    try
+        s = dsl_picked(pick);
+    catch (Exception e)
+    {
+        logWarning("structure picked for %s: %s", d.path, e.msg);
+        ui_status("Picked structure script %s", e.msg);
+        return false;
+    }
+    if (s is null) // picked none
+        return true;
+    d.structure = structure_bind(new ScriptStructure(s), documentReader(d), d.editor.size());
+    logInfo("structure %s picked for this file", s.name);
+    return true;
 }
 
 /// Invalidate spans after an edit at `pos` and update the size. Cheap per

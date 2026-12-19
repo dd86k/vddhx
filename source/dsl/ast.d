@@ -209,6 +209,8 @@ final class Script
     string name;
     /// File it came from, for messages.
     string file;
+    /// Full path of that file, null for shipped and unsaved scripts.
+    string path;
     /// Byte order of the whole file, none to follow the document.
     StructureOrder order;
     /// Patterns the opening bytes must match one of.

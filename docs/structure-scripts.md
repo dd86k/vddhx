@@ -59,7 +59,12 @@ cp assets/structures/*.vds ~/.config/vddhx/structures/
   the first whose `detect` pattern matches is used. Your scripts are tried
   before the shipped ones, so a script can replace one.
 - **Picking:** Tools > Set Structure lists every script, with or without
-  `detect`, and None. The pick lasts until the file is closed.
+  `detect`, None, and Automatic. Tools > Open Structure Script loads any
+  `.vds` file, starting in the folder above. The file remembers what was
+  picked for it, and saving a script from a tab on the file counts as a pick,
+  so the next open shows the same script without `detect`. Automatic forgets
+  the pick and detects again. Picks follow the file's path and are kept beside
+  the recent files, so `recent-files off` keeps none.
 - **Editing:** Tools > Edit Structure Script opens a script tab beside the
   file. The tab starts from the script the file was parsed with. If the file
   used a shipped script, it starts from a copy of that script, and
@@ -67,8 +72,8 @@ cp assets/structures/*.vds ~/.config/vddhx/structures/
   over, with a `detect` of the file's first bytes commented out. Every edit
   that compiles is shown on the file at once, whether or not `detect` matches it.
   Ctrl+S saves the script to the folder above, naming a new script after its
-  format. Script > Show Script Folder opens that folder in your file
-  manager. Closing the tab without saving puts back what the saved scripts give.
+  format. Script > Open loads another script file into the tab, and Script >
+  Show Script Folder opens that folder in your file manager. Closing the tab without saving puts back what the saved scripts give.
 - **Reloading:** other files read the scripts again when they are opened. The
   script tab applies its script again when a file it imports changes.
 - **Errors:** a script that doesn't compile is skipped. Its error shows in the

@@ -1294,10 +1294,42 @@ void keys_script(ref const(Files) f)
     type("boot rom");
     press(Key.enter);
     expect(structure_name(d.structure) == "Boot ROM", "a detect-less script is picked by name");
+    run("Reload");
+    expect(structure_name(d.structure) == "Boot ROM", "the file remembers its pick over detection");
     run("Set Structure");
     type("none");
     press(Key.enter);
     expect(structure_impl(d.structure) is null, "None drops the overlay");
+    run("Reload");
+    expect(structure_impl(d.structure) is null, "and is remembered too");
+    run("Set Structure");
+    type("automatic");
+    press(Key.enter);
+    expect(structure_name(d.structure) == "PNG", "Automatic forgets the pick and detects again");
+    run("Reload");
+    expect(structure_name(d.structure) == "PNG", "for good");
+
+    // Open Structure Script loads any script file on the file, and its pick sticks.
+    string rom = buildPath(dirName(saved), "firmware.vds");
+    uiPickAuto = rom;
+    run("Open Structure Script");
+    v = &focusedView();
+    expect(v.kind == ViewKind.script && ui_script_path(v) == rom, "the script opens in a tab: " ~ ui_script_path(v));
+    expect(structure_name(d.structure) == "Boot ROM", "and shows on the file");
+    uiPickAuto = buildPath(dirName(saved), "lib.vds");
+    host.click(Role.menuItem, "Script");
+    host.click(Role.menuItem, "Open...");
+    expect(ui_script_path(v) == uiPickAuto, "Script > Open... loads into the same tab: " ~ ui_script_path(v));
+    uiPickAuto = rom;
+    host.click(Role.menuItem, "Script");
+    host.click(Role.menuItem, "Open...");
+    uiPickAuto = null;
+    press('w', CTRL);
+    run("Reload");
+    expect(structure_name(d.structure) == "Boot ROM", "the loaded script is the file's pick");
+    run("Set Structure");
+    type("automatic");
+    press(Key.enter);
     press('w', CTRL);
 
     // A file whose extension says nothing starts from an untitled stub, its
