@@ -1513,6 +1513,41 @@ Color hex_map_wash(ref const(HexView) v, long index, int cells, long total)
     return wash.a ? hex_wash_edge(wash, v.colors.canvas) : wash;
 }
 
+/// Set `first` and `last` to the bytes under ribbon row `row` of `rows`, gaps
+/// skipped as the ribbon draws them. False if the row holds only gaps or is
+/// out of range.
+bool hex_map_span(ref const(HexView) v, long row, int rows, out long first, out long last)
+{
+    long count = hex_cell_count(v);
+    long total = cast(long) hex_total(v);
+    if (rows <= 0 || row < 0 || row >= rows || total == 0)
+        return false;
+    long start = row * count / rows;
+    long end   = max((row + 1) * count / rows, start + 1);
+    first = hex_snap(v, start, false);
+    if (first < 0 || first >= total || hex_cell_of(v, first) >= end)
+        return false;
+    last = clamp(hex_snap(v, end - 1, true), first, total - 1);
+    return true;
+}
+
+unittest
+{
+    HexView v;
+    v.data = new ubyte[](1000);
+    long first, last;
+    assert(hex_map_span(v, 0, 10, first, last) && first == 0 && last == 99);
+    assert(hex_map_span(v, 9, 10, first, last) && first == 900 && last == 999);
+    assert(hex_map_span(v, 10, 10, first, last) == false);
+
+    // More rows than bytes: rows share a byte.
+    v.data = new ubyte[](4);
+    assert(hex_map_span(v, 5, 10, first, last) && first == 2 && last == 2);
+
+    v.data = null;
+    assert(hex_map_span(v, 0, 10, first, last) == false);
+}
+
 unittest
 {
     enum int CELLS = 176;

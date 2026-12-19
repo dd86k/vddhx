@@ -1176,6 +1176,26 @@ void keys_script(ref const(Files) f)
     expect(ui_script_unsaved(v), "the editor keeps the keyboard after a pane menu");
     press('z', CTRL);
 
+    goto_("0x10");
+    View* bytes = ui_hex_of(d, false);
+    expect(bytes !is null && bytes.hex.cursor == 0x10, "Go to from the script moves the bytes");
+    expect(&focusedView() is v, "and the script keeps its tab");
+    type("x");
+    expect(ui_script_unsaved(v), "and the keyboard");
+    press('z', CTRL);
+    press('e', CTRL);
+    type(":0x20");
+    press(Key.enter);
+    expect(bytes.hex.cursor == 0x20 && &focusedView() is v, "so does `:` typed in the switcher");
+    size_t marks = d.marks.length;
+    press('b', CTRL);
+    expect(d.marks.length == marks + 1 && d.marks[$ - 1].at == 0x20 && &focusedView() is v,
+        "a byte command from the script acts on the bytes");
+    press('b', CTRL);
+    type("x");
+    expect(ui_script_unsaved(v), "the keyboard stays in the script");
+    press('z', CTRL);
+
     press('a', CTRL);
     type("structure \"Other\" : le; detect `x:89`; u8[$] all;\n");
     expect(structure_name(d.structure) == "Other", "a renamed script shows as typed");

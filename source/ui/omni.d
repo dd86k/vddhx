@@ -70,6 +70,23 @@ public bool ui_omni_active()
     return omni_shown(omni);
 }
 
+/// Whether the omnibar is open in a mode acting on the bytes (see
+/// ui_bytes_focus).
+bool ui_omni_bytes()
+{
+    if (omni_shown(omni) == false)
+        return false;
+    final switch (omni_mode(omni))
+    {
+    case OmniMode.switcher, OmniMode.command, OmniMode.help:
+        return false;
+    case OmniMode.address, OmniMode.find, OmniMode.inspect, OmniMode.bookmark, OmniMode.structure:
+        return true;
+    case OmniMode.prompt:
+        return promptKind != PromptKind.openDevice;
+    }
+}
+
 /// Toggle the omnibar on `prefix`'s mode (see omni_toggle). Ctrl+E,
 /// Ctrl+Shift+P.
 public void ui_omni_toggle(char prefix = 0)

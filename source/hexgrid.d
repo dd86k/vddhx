@@ -103,6 +103,8 @@ final class HexGrid : Node
     private int dragX, dragY; // pointer during the drag, node coordinates
     private long tipAt = -1;  // byte of tipText, -1 to ask byteTip again
     private string tipText;   // byteTip of tipAt
+    private long mapTipRow = -1; // ribbon row of mapTipText, -1 to format again
+    private string mapTipText;   // byte range of mapTipRow
     private float wheelY = 0; // sub-row wheel remainder, logical pixels
     private float wheelX = 0; // sub-glyph wheel remainder
 
@@ -259,6 +261,7 @@ final class HexGrid : Node
     {
         sync();
         tipAt = -1; // the model changed, the field under the pointer may too
+        mapTipRow = -1;
         HexView* v = view;
         list = ctx.list;
         ox = origin.x;
@@ -884,13 +887,20 @@ final class HexGrid : Node
         return Point(bounds.x + x, bounds.y + rowH * (row + 1) + rowH / 2);
     }
 
-    /// Tooltip of the byte under window point `p`, from byteTip.
+    /// Tooltip under window point `p`: the byte's from byteTip, or the byte
+    /// range of the minimap row.
     override string tooltipAt(Point p)
     {
-        if (byteTip is null || view.locked || drag != Drag.none)
+        if (view.locked || drag != Drag.none)
             return null;
         sync();
-        long at = byteAt(cast(int)(p.x - bounds.x), cast(int)(p.y - bounds.y));
+        int x = cast(int)(p.x - bounds.x);
+        int y = cast(int)(p.y - bounds.y);
+        if (x >= bodyW)
+            return y >= rowH && view.minimap ? mapTip((y - rowH) / MINIMAP_BLOCK) : null;
+        if (byteTip is null)
+            return null;
+        long at = byteAt(x, y);
         if (at < 0)
             return null;
         if (at != tipAt)
@@ -899,6 +909,26 @@ final class HexGrid : Node
             tipText = byteTip(at);
         }
         return tipText;
+    }
+
+    /// Byte range under minimap row `row`, as the offset column writes it, or
+    /// null past the ribbon or on a row of gaps.
+    private string mapTip(int row)
+    {
+        if (row == mapTipRow)
+            return mapTipText;
+        HexView* v = view;
+        long first, last;
+        if (hex_map_span(*v, row, bodyH / MINIMAP_BLOCK, first, last) == false)
+            return null;
+        char[24] a = void, b = void;
+        int digits = min(lay.offsetDigits, cast(int) a.length);
+        hex_format(a.ptr, cast(ulong)(v.baseAddress + first), digits, v.offsetBase);
+        hex_format(b.ptr, cast(ulong)(v.baseAddress + last), digits, v.offsetBase);
+        mapTipRow = row;
+        mapTipText = first == last ? a[0 .. digits].idup :
+            format("%s - %s", a[0 .. digits], b[0 .. digits]);
+        return mapTipText;
     }
 
     /// Caret offset and byte for screen readers, the field there as the
@@ -1240,6 +1270,13 @@ unittest
     assert(g.tooltipAt(g.pointOf(35)) == "field");
     assert(g.tooltipAt(g.pointOf(36)) is null);
     assert(g.tooltipAt(Point(1, 1)) is null);
+
+    // Minimap rows name their byte range.
+    long first, last;
+    assert(hex_map_span(v, 1, g.bodyH / MINIMAP_BLOCK, first, last));
+    string want = format("%08x - %08x", first, last);
+    assert(g.tooltipAt(Point(g.bodyW + 1, g.rowH + MINIMAP_BLOCK)) == want, want);
+    assert(g.tooltipAt(Point(g.bodyW + 1, 1)) is null, "none on the header");
 
     // Screen readers get the caret and the field there.
     AccessInfo a;

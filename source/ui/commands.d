@@ -354,7 +354,10 @@ public void ui_run(int id)
     {
     case CMD_GOTO:       ui_omni_toggle(OMNI_ADDRESS); return;
     case CMD_FIND:       ui_omni_toggle(OMNI_FIND);    return;
-    case CMD_FIND_BACK:  ui_find_back_toggle();        return;
+    case CMD_FIND_BACK:
+        if (ui_bytes_focus()) // the box opens on the bytes, see ui_bytes_sync
+            ui_find_back_toggle();
+        return;
     case CMD_INSPECT:    ui_omni_toggle(OMNI_INSPECT); return;
     case CMD_ZOOM_IN:    ui_zoom(1);                   return;
     case CMD_ZOOM_OUT:   ui_zoom(-1);                  return;
@@ -405,9 +408,46 @@ public void ui_pump()
     }
 }
 
-/// Run a '>' command or key binding. All are menu entry points, so they can't
-/// diverge.
+/// Whether command `id` acts on the bytes, so off a script or hashes tab it
+/// runs on a hex view of the same file (see ui_bytes_focus). Caret commands
+/// are left out: their move waits for the focused grid.
+bool ui_byte_command(int id)
+{
+    switch (id)
+    {
+    case CMD_READONLY, CMD_COMPARE, CMD_DIFF_NEXT, CMD_DIFF_PREV, CMD_EXPORT,
+        CMD_ENDIAN, CMD_ENDIAN_RECORD, CMD_FIND_NEXT, CMD_FIND_PREV, CMD_FIND_REPLACE_NEXT,
+        CMD_SKIP_NEXT, CMD_SKIP_PREV, CMD_SKIP_SEL_NEXT, CMD_SKIP_SEL_PREV,
+        CMD_MARK, CMD_MARK_NEXT, CMD_MARK_PREV, CMD_MARK_CLEAR, CMD_MARK_LOAD, CMD_MARK_SAVE,
+        CMD_REPLACE_FILE, CMD_INSERT_FILE, CMD_GOTO, CMD_FIND, CMD_FIND_BACK, CMD_MARK_ALL,
+        CMD_FIND_REPLACE, CMD_FIND_REPLACE_ALL, CMD_INSPECT, CMD_MARK_LIST, CMD_STRUCTURE,
+        CMD_MARK_NAME, CMD_COLUMNS, CMD_CHARSET, CMD_ADDRESS, CMD_HASH, CMD_STRUCTURE_SET,
+        CMD_REPLACE, CMD_INSERT, CMD_REPLACE_RANGE, CMD_INSERT_RANGE, CMD_SELECT_RANGE:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/// Run a '>' command or key binding. Off a script or hashes tab, byte
+/// commands run on a hex view of the same file.
 public void ui_omni_run(int id)
+{
+    if (ui_byte_command(id) == false)
+    {
+        runCommand(id);
+        return;
+    }
+    if (ui_bytes_focus() == false)
+        return;
+    runCommand(id);
+    // A byte mode it opened keeps the bytes focused until it closes.
+    if (byteFrom && ui_omni_bytes() == false)
+        ui_bytes_return();
+}
+
+/// Run command `id`. All are menu entry points, so they can't diverge.
+void runCommand(int id)
 {
     switch (id) {
     case CMD_NEW_TAB:   ui_new_tab();          break;

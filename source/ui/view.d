@@ -839,6 +839,115 @@ public bool ui_on_hex()
     return focusedView.kind == ViewKind.hex;
 }
 
+/// Hex view of `d`, or null. Prefers one shown, else brings one to front in
+/// its pane if `front`.
+View* ui_hex_of(Document* d, bool front)
+{
+    foreach (Pane* p; panes)
+        if (p.views.length && p.views[p.current].doc is d && p.views[p.current].kind == ViewKind.hex)
+            return p.views[p.current];
+    foreach (Pane* p; panes)
+    {
+        foreach (size_t i, View* v; p.views)
+        {
+            if (v.doc is d && v.kind == ViewKind.hex)
+            {
+                if (front)
+                    ui_select_tab_in(p, i);
+                return v;
+            }
+        }
+    }
+    return null;
+}
+
+// Byte commands run from a script or hashes tab act on a hex view of the same
+// file: focus moves to it while the command or its omnibar mode runs, then
+// goes back. The keyboard stays in that tab unless the hex view covers it.
+
+/// Tab focus was taken from for a byte command, null if none.
+__gshared View* byteFrom;
+/// Hex view focus went to, see byteFrom.
+__gshared View* byteTo;
+/// Whether the last frame's omnibar mode wanted bytes, so a missing hex view
+/// is reported once.
+__gshared bool byteWanted;
+
+/// Pane holding `v` with its tab index, or null.
+Pane* ui_pane_of(const(View)* v, out size_t index)
+{
+    foreach (Pane* p; panes)
+    {
+        foreach (size_t i, View* w; p.views)
+        {
+            if (w is v)
+            {
+                index = i;
+                return p;
+            }
+        }
+    }
+    return null;
+}
+
+/// Focus a hex view of the focused tab's file, for a byte command run off a
+/// script or hashes tab. False when there's no hex view to act on.
+bool ui_bytes_focus()
+{
+    View* from = &focusedView();
+    if (from.kind == ViewKind.hex)
+        return true;
+    if (from.kind == ViewKind.settings)
+        return false;
+    View* to = ui_hex_of(from.doc, false);
+    size_t index;
+    Pane* p = to ? ui_pane_of(to, index) : null;
+    if (p is null)
+    {
+        ui_status("no hex view of %s", ui_clip(from.doc.title, 40));
+        return false;
+    }
+    // Not ui_select_tab_in: the omnibar or the script editor keeps the keyboard.
+    focused = p;
+    p.current = index;
+    byteFrom = from;
+    byteTo = to;
+    return true;
+}
+
+/// Give focus back to the tab ui_bytes_focus took it from, unless something
+/// else took it since or the hex view now covers that tab.
+void ui_bytes_return()
+{
+    View* from = byteFrom, to = byteTo;
+    byteFrom = byteTo = null;
+    if (from is null || &focusedView() !is to)
+        return;
+    size_t index;
+    Pane* p = ui_pane_of(from, index);
+    if (p is null || p.current != index)
+        return; // its tab is gone or covered, the bytes keep focus
+    focused = p;
+    // An open omnibar keeps the keyboard, its close hands it to the focused tab.
+    if (to.hex.takeFocus && ui_omni_active() == false)
+    {
+        to.hex.takeFocus = false;
+        from.hex.takeFocus = true;
+    }
+}
+
+/// Keep focus on the bytes while the omnibar is in a mode acting on them,
+/// and return it after. Once per frame, before the omnibar rows.
+void ui_bytes_sync()
+{
+    bool want = ui_omni_bytes();
+    if (want && byteFrom is null && byteWanted == false)
+        cast(void) ui_bytes_focus();
+    else if (want == false && byteFrom)
+        ui_bytes_return();
+    byteWanted = want;
+}
+
 /// Byte order a structure field gives offset `at` of `d` in `endian`, false
 /// if none does.
 bool ui_field_endian(Document* d, long at, out Endian endian)

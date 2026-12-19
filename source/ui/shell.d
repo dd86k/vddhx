@@ -346,6 +346,7 @@ void shell_frame()
     if (theme_stamp() != themeFor || host_size() != sizeFor)
         shell_theme();
 
+    ui_bytes_sync();
     shell_sync();
     omnibox_frame(dock, dock.bounds);
     shell_marks();

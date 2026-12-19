@@ -380,7 +380,7 @@ void script_show_bytes(View* v)
         ui_status("no field declared on line %u", caret.line + 1);
         return;
     }
-    View* hv = script_hex_of(d);
+    View* hv = ui_hex_of(d, true);
     if (hv is null)
     {
         ui_status("no hex view of this file");
@@ -423,26 +423,6 @@ View* script_tab_of(const(Document)* d)
         foreach (View* v; p.views)
             if (v.doc is d && v.kind == ViewKind.script)
                 return v;
-    return null;
-}
-
-/// Hex view of `d`, brought to front in its pane, or null. Prefers one shown.
-View* script_hex_of(Document* d)
-{
-    foreach (Pane* p; panes)
-        if (p.views.length && p.views[p.current].doc is d && p.views[p.current].kind == ViewKind.hex)
-            return p.views[p.current];
-    foreach (Pane* p; panes)
-    {
-        foreach (size_t i, View* v; p.views)
-        {
-            if (v.doc is d && v.kind == ViewKind.hex)
-            {
-                ui_select_tab_in(p, i);
-                return v;
-            }
-        }
-    }
     return null;
 }
 
