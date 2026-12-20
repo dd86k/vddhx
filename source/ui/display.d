@@ -71,7 +71,7 @@ public void ui_fonts(bool save)
     ui_wakeup();
 }
 
-/// Font dialog for the UI (`mono` false) or hex panel font. OK sets the font
+/// Font dialog for the UI (`mono` false) or editor font. OK sets the font
 /// and the text size.
 public void ui_font_dialog(bool mono)
 {
@@ -84,7 +84,7 @@ public void ui_font_dialog(bool mono)
     });
 }
 
-/// File picker for the UI (`mono` false) or hex panel font.
+/// File picker for the UI (`mono` false) or editor font.
 public void ui_font_file_dialog(bool mono)
 {
     static immutable PickFilter[1] filter = [ PickFilter("Fonts", "ttf;otf;ttc") ];

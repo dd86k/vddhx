@@ -47,7 +47,7 @@ enum Pick
     insertFile,  /// Insert at the caret of fileWriteTo.
     exportRange, /// Write the selection of exportFrom.
     font,        /// Set as the UI font.
-    monofont,    /// Set as the hex panel font.
+    monofont,    /// Set as the editor font.
     scriptOpen,  /// Load as the structure script of scriptFor.
 }
 /// Ditto.

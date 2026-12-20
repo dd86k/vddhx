@@ -1103,7 +1103,7 @@ void shots_all()
     ui_zoom(0);
     frame();
 
-    // Fonts swap between frames: the UI takes the file, the hex font is
+    // Fonts swap between frames: the UI takes the file, the editor font is
     // missing and stays.
     prefs.font = "assets/fonts/DejaVuSansMono.ttf";
     prefs.monofont = "No Such Font";

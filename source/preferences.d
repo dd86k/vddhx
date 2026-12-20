@@ -53,7 +53,7 @@ struct Prefs
     bool diffAlign = true; /// Compare aligns by content, else by offset.
     int fontsize = FONT_SIZE;   /// Text size in points.
     string font;        /// UI font file or name, empty for the default.
-    string monofont;    /// Hex panel font file or name, empty for the default.
+    string monofont;    /// Hex panel and script editor font file or name, empty for the default.
     string theme = "dark";        /// Theme name, built-in or a user file, or `auto`.
     string themeDark = "dark";    /// Ditto, `auto` with the OS in dark mode.
     string themeLight = "light";  /// Ditto, light mode.

@@ -293,7 +293,7 @@ Node settings_appearance()
             return true;
         })),
         settings_font("UI font", false),
-        settings_font("Hex font", true),
+        settings_font("Editor font", true),
         note(host_builtin() ? "Saved, but ignored: started with --builtin-font." :
             "A font file or name, empty for the default."),
         field("Minimap", choice(MINIMAPS, () => cast(int) prefs.minimap,
@@ -341,7 +341,7 @@ Node settings_status(string caption, string key)
     }));
 }
 
-/// Font row for the UI or hex panel (`mono`): setting, font dialog, file picker, Clear.
+/// Font row for the UI or editors (`mono`): setting, font dialog, file picker, Clear.
 Node settings_font(string caption, bool mono)
 {
     string* spec = mono ? &prefs.monofont : &prefs.font;

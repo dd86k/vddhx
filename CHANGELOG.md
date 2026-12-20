@@ -80,6 +80,7 @@ line up, with gaps where one has bytes the other lacks.
   the omnibar and key bindings.
 - **Touch**: Controls grow after a touch press and shrink back on a mouse
   press.
+- **Settings**: Hex font reads Editor font, it also sets the script editor.
 
 ### Fixed
 

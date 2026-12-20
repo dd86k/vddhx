@@ -116,7 +116,7 @@ bool host_dark()
 /// Embedded font of each slot, used when its setting is empty. Set by main.
 public __gshared immutable(ubyte)[][FontKind.max + 1] hostFonts;
 
-/// Font settings of the UI and hex panel fonts in use, empty for the default.
+/// Font settings of the UI and editor fonts in use, empty for the default.
 __gshared string[2] fontSpecs;
 
 /// Built-in font only, see host_set_builtin.
@@ -254,7 +254,8 @@ void host_font_dialog(bool mono, string spec, int size, int min, int max,
     if (fontDialogs[mono] is null)
     {
         fontDialogs[mono] = mono ?
-            fontDialog("Hex Font", sample: MONO_SAMPLE, minSize: min, maxSize: max, families: () => font_families()) :
+            fontDialog("Editor Font", sample: MONO_SAMPLE, minSize: min, maxSize: max,
+                families: () => font_families()) :
             fontDialog("UI Font", minSize: min, maxSize: max, families: () => font_families());
     }
     FontDialog d = fontDialogs[mono];
