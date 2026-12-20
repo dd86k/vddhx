@@ -30,7 +30,7 @@ import preferences : Minimap, prefs;
 import ui;
 import ui.host : host_paste, host_size;
 import ui.settings : settings_capture;
-import ui.shell : shell_close, shell_crumbs, shell_id;
+import ui.shell : shell_close, shell_crumbs, shell_id, shell_tab_info;
 import ui.complete : complete_shown;
 import ui.script : script_caret_line, script_poll_now, script_shown_marks, script_shown_problem,
     script_shown_selection;
@@ -1146,9 +1146,11 @@ void keys_script(ref const(Files) f)
 
     type("// note\n");
     expect(ui_script_unsaved(v), "typing leaves edits to save");
+    expect(shell_tab_info(shell_id(v)).modified, "and marks the tab");
     press('s', CTRL);
     expect(exists(saved) && readText(saved).canFind("// note"), "Ctrl+S saves to the structure folder");
     expect(ui_script_unsaved(v) == false, "and clears the unsaved mark");
+    expect(shell_tab_info(shell_id(v)).modified == false, "on the tab too");
 
     type("oops");
     host.click(Role.menuItem, "Script");

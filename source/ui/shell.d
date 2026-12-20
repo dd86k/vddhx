@@ -936,7 +936,7 @@ void shell_drop(string[] paths, Point at)
 }
 
 /// Tab marks of dock pane `id` as of the last frame.
-TabInfo shell_tab_info(string id)
+package TabInfo shell_tab_info(string id)
 {
     marksRead.get;
     return marks.get(id, TabInfo.init);
