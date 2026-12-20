@@ -444,6 +444,7 @@ size_t ui_hex_count(const(Document)* d)
 }
 
 /// Tab text of `v`: the document title, after what a non-hex view shows of it.
+/// A script tab names its structure, plus the document when another script tab shares the name.
 public string ui_view_title(const(View)* v)
 {
     final switch (v.kind)
@@ -454,7 +455,11 @@ public string ui_view_title(const(View)* v)
     case ViewKind.hashes:
         return "Hashes: " ~ v.doc.title;
     case ViewKind.script:
-        return "Script: " ~ v.doc.title;
+        string name = ui_script_name(v);
+        foreach (const(View)* o; ui_script_views())
+            if (o !is v && ui_script_name(o) == name)
+                return format("Script: %s (%s)", name, v.doc.title);
+        return "Script: " ~ name;
     }
 }
 

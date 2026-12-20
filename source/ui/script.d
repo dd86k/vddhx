@@ -140,7 +140,7 @@ package Node script_page(View* v, Signal!uint stamp, out Node focus)
         return msg[place().length + 1 .. $];
     }
 
-    /// Structure shown on the document, or null while there is a problem.
+    /// Detect caveat of the shown structure, or null when none or while there is a problem.
     string note()
     {
         stamp.get;
@@ -148,11 +148,10 @@ package Node script_page(View* v, Signal!uint stamp, out Node focus)
         if (script_problem(e, line, col) !is null || e.live is null)
             return null;
         if (e.live.source().detect.length == 0)
-            return format("Showing %s. It has no detect pattern, saving remembers it for this file.",
-                e.live.name());
+            return "No detect pattern";
         if (e.matches == false)
-            return format("Showing %s. Its detect patterns don't match this file.", e.live.name());
-        return format("Showing %s.", e.live.name());
+            return "Detect doesn't match";
+        return null;
     }
 
     /// Caret line and column, 1-based, column in characters.
@@ -650,6 +649,17 @@ public string ui_script_path(const(View)* v)
 {
     ScriptEdit e = edits.get(v, null);
     return e ? e.path : null;
+}
+
+/// Name of the structure the script of `v` shows, else its file name, else SCRIPT_UNTITLED.
+public string ui_script_name(const(View)* v)
+{
+    ScriptEdit e = edits.get(v, null);
+    if (e is null)
+        return SCRIPT_UNTITLED;
+    if (e.live)
+        return e.live.name();
+    return e.path ? baseName(e.path) : SCRIPT_UNTITLED;
 }
 
 /// Script tabs in pane order.

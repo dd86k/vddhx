@@ -975,7 +975,7 @@ TabInfo shell_marks_of(string id)
     t.title = ui_view_title(v);
     t.tooltip = v.kind == ViewKind.settings ? null : d.path.length ? d.path : "not saved yet";
     if (v.kind == ViewKind.script)
-        t.tooltip = ui_script_path(v) ? ui_script_path(v) : "script not saved yet";
+        t.tooltip = format("%s on %s", ui_script_path(v) ? ui_script_path(v) : "Unsaved script", d.title);
     // On a hashes tab only once it is the last place the edits live.
     size_t n = ui_hex_count(d);
     t.modified = d.editor && d.editor.edited() && (v.kind == ViewKind.hex || n == 0);

@@ -1127,8 +1127,8 @@ void keys_script(ref const(Files) f)
     run("Edit Structure Script");
     Probe p = ui_probe();
     View* v = &focusedView();
-    expect(p.kind == ViewKind.script && ui_view_title(v) == "Script: order.png",
-        "the script tab opens on the document");
+    expect(p.kind == ViewKind.script && ui_view_title(v) == "Script: PNG",
+        "the script tab names its structure");
     expect(panes > 1 || p.panes == 2, "beside the bytes");
     expect(cast(ScriptStructure) structure_impl(d.structure) !is null && structure_name(d.structure) == "PNG",
         "the example script shows at once");
