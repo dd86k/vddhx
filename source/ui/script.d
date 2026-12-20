@@ -1035,7 +1035,11 @@ void script_apply(View* v, ScriptEdit e)
         shell_dirty();
         return;
     }
-    e.error = null;
+    if (e.error !is null)
+    {
+        e.error = null;
+        shell_dirty(); // the early return below would keep the old error shown
+    }
 
     Document* d = v.doc;
     string stamp = script_stamp(e.imports);
