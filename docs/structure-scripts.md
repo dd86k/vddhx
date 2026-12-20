@@ -94,8 +94,8 @@ cp assets/structures/*.vds ~/.config/vddhx/structures/
   role in, Escape closes it, and Ctrl+Space opens it again on a role.
 - **Built-ins:** two letters where a value goes (after `(`, `[`, `,` or an
   operator) list the built-ins that start with them, `here()`, `peek!T`,
-  `find(...)` and `last()`, with what each gives. The same keys apply, and
-  Ctrl+Space opens the list on any word.
+  `peek(PATTERN)`, `find(...)` and `last()`, with what each gives. The same
+  keys apply, and Ctrl+Space opens the list on any word.
 
 The shipped scripts, in `assets/structures`, cover PNG, JPEG, GIF, RIFF (WAV,
 AVI, WebP), BMP and ZIP. They are built into vddhx, so copying them is only
@@ -547,6 +547,8 @@ As in C, `&` binds looser than `==`, so write `(flags & 8) == 8`, not
 | `here()` | current offset in the file |
 | `$` | bytes left in the enclosing `within` region, or in the file |
 | `peek!T` | a number of type `T` read at the cursor without moving it, in the order in force. 0 past the end of the file |
+| `peek!(char[N])`, `peek!(u8[N])` | the next `N` bytes, without moving, to compare with a string or a pattern. At most 8 bytes, shorter at the end of the file |
+| `peek(PATTERN)` | whether the bytes at the cursor match the pattern, false at the end of the file. At most 8 bytes |
 | `find(PATTERN, ...)` | distance to the nearest match of any of the patterns, or to the region's end if there is none. Each pattern is at most 8 bytes |
 | `last()` | newest element, only in `until (...)` |
 | `x.length` | element count of an array, or byte count of a `char`/`u8` field |
@@ -554,12 +556,14 @@ As in C, `&` binds looser than `==`, so write `(flags & 8) == 8`, not
 | `x.sum` | sum of the bytes of a `char`/`u8` field, or of the elements of a number array |
 
 ```d
-InfoHeader info within(peek!u32);        // the header gives its own size
-u8[0x10c58 - here()] gap;               // up to a known offset
-u8[find(`x:50 4b 07 08`)] data;          // up to the next descriptor
-char[find(`x:00`)] text;                 // C string
+InfoHeader info within(peek!u32);          // the header gives its own size
+if (peek!(char[8]) == "EFI PART") Gpt gpt; // test a signature before reading it
+if (peek(`x:50 4b 03 04`)) Zip zip;        // or match a pattern
+u8[0x10c58 - here()] gap;                  // up to a known offset
+u8[find(`x:50 4b 07 08`)] data;            // up to the next descriptor
+char[find(`x:00`)] text;                   // C string
 u8[find(`x:ff x8:01..cf`, `x:ff x8:d8..ff`)] scan;  // JPEG scan data
-u8[code_counts.sum] symbols;             // JPEG Huffman table
+u8[code_counts.sum] symbols;               // JPEG Huffman table
 ```
 
 ## Errors and coverage
@@ -734,5 +738,6 @@ unary       = ( "!" | "-" | "~" ) unary | postfix
 postfix     = primary { "." IDENT }
 primary     = INTEGER | FLOAT | STRING | CHAR | PATTERN | "$" | "(" expr ")"
             | "true" | "false" | "le" | "be" | "here" "(" ")" | "last" "(" ")"
-            | "peek" "!" IDENT | "find" "(" PATTERN { "," PATTERN } ")" | IDENT
+            | "peek" "!" ( IDENT | "(" IDENT [ "[" expr "]" ] ")" )
+            | "peek" "(" PATTERN ")" | "find" "(" PATTERN { "," PATTERN } ")" | IDENT
 ```

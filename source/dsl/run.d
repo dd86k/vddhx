@@ -992,6 +992,15 @@ final class ScriptStructure : IStructure
         throw new Halt(format("%s isn't read yet here", name), true, at.line, at.col);
     }
 
+    /// Whether the bytes at the cursor match `p`, false past the end.
+    bool peekMatch(ScriptPattern p)
+    {
+        ubyte[STRUCTURE_LOOKAHEAD] buf;
+        ubyte[] got = b.read(b.at, buf[0 .. p.length]);
+        Pattern pat = current() == StructureOrder.big ? p.big : p.little;
+        return got.length == p.length && matchPattern(got, pat, 0, 0) >= 0;
+    }
+
     /// Distance from the cursor to the nearest match of any of `pats` in the
     /// region, or to the region's end.
     long find(ScriptPattern[] pats, ref Env env)
@@ -1121,6 +1130,19 @@ final class ScriptStructure : IStructure
                 throw new Halt("no element yet", true, e.line, e.col);
             return *env.last;
         case ExprKind.peek:
+            if (e.pat !is null)
+                return vint(peekMatch(e.pat));
+            if (e.a !is null)
+            {
+                Value v;
+                v.kind = Kind.blob;
+                v.i = b.at;
+                v.len = count(e.a, env);
+                if (v.len > STRUCTURE_LOOKAHEAD)
+                    throw new Halt(format("peek reads at most %s bytes, not %s", STRUCTURE_LOOKAHEAD, v.len),
+                        true, e.a.line, e.a.col);
+                return v;
+            }
             return read(e.type.scalar, b.at, current());
         case ExprKind.find:
             return vint(find(e.pats, env));

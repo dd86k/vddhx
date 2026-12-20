@@ -22,6 +22,8 @@ line up, with gaps where one has bytes the other lacks.
 
 ### Added
 
+- **Structure**: `peek!(char[8]) == "EFI PART"` and ``peek(`x:aa 55`)`` test the
+  bytes at the cursor before reading them.
 - **Structure**: Built-ins are written as calls, `here()` and `last()`, so
   fields may be named `here`, `last`, `find`, `peek`, `name`, `order`,
   `detect` or `import`.

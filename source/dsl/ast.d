@@ -34,7 +34,7 @@ enum ExprKind : ubyte
     here,      // cursor
     dollar,    // bytes left in the enclosing scope
     last,      // newest element, in until
-    peek,      // peek!T
+    peek,      // peek!T, peek!(T[N]), peek(PATTERN)
     find,      // find(pattern, ...)
 }
 
@@ -62,13 +62,13 @@ final class Expr
     double real_;
     /// String contents, identifier, or member name.
     string text;
-    /// Pattern literal.
+    /// Pattern literal, or the one peek(PATTERN) matches.
     ScriptPattern pat;
     /// Patterns find looks for, nearest match wins.
     ScriptPattern[] pats;
     /// Operator.
     Op op;
-    /// Operands (cond: a ? b : c, member: a.text).
+    /// Operands (cond: a ? b : c, member: a.text, peek!(T[a]): byte count).
     Expr a, b, c;
     /// Right side of `in`.
     Expr[] list;

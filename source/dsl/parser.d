@@ -258,6 +258,7 @@ struct DslBuiltin
 immutable DslBuiltin[] DSL_BUILTINS = [
     DslBuiltin("here", "here()", "here()", "current offset in the file"),
     DslBuiltin("peek", "peek!T", "peek!", "number at the cursor, not moving it"),
+    DslBuiltin("peek", "peek(PATTERN)", "peek(", "whether the bytes at the cursor match"),
     DslBuiltin("find", "find(PATTERN, ...)", "find(", "distance to the nearest match"),
     DslBuiltin("last", "last()", "last()", "newest element, in until (...)"),
 ];
@@ -944,12 +945,37 @@ private struct Parser
             expect(Tok.rparen);
             return node(ExprKind.last, t);
         case "peek":
-            expect(Tok.not);
             Expr e = node(ExprKind.peek, t);
+            if (take(Tok.lparen))
+            {
+                Token p = expect(Tok.pattern);
+                e.pat = pattern(p);
+                if (e.pat.length > STRUCTURE_LOOKAHEAD)
+                    fail(p, format("peek patterns are at most %s bytes", STRUCTURE_LOOKAHEAD));
+                expect(Tok.rparen);
+                return e;
+            }
+            expect(Tok.not);
+            bool paren = take(Tok.lparen);
             Token ty = expect(Tok.ident);
             e.type.name = ty.text;
             e.type.scalar = scalarType(ty.text);
-            e.type.kind = e.type.scalar != StructureType.none ? TypeKind.scalar : TypeKind.enum_;
+            if (ty.text == "char")
+            {
+                e.type.kind = TypeKind.char_;
+                e.type.scalar = StructureType.u8;
+            }
+            else
+                e.type.kind = e.type.scalar != StructureType.none ? TypeKind.scalar : TypeKind.enum_;
+            if (paren && take(Tok.lbracket))
+            {
+                if (e.type.kind != TypeKind.char_ && e.type.scalar != StructureType.u8)
+                    fail(ty, format("peek reads char or u8 arrays, not '%s'", ty.text));
+                e.a = expr();
+                expect(Tok.rbracket);
+            }
+            if (paren)
+                expect(Tok.rparen);
             return e;
         case "find":
             Expr e = node(ExprKind.find, t);
@@ -1132,6 +1158,9 @@ private void checkExpr(Script s, Expr e, ref Stmt[][string] own, Stmt[][string] 
             failAt(e.line, e.col, "last() is the newest element, only in until (...)");
         return;
     case ExprKind.peek:
+        checkExpr(s, e.a, own, outer, until);
+        if (e.a !is null && e.a.kind == ExprKind.integer && e.a.value > STRUCTURE_LOOKAHEAD)
+            failAt(e.a.line, e.a.col, format("peek reads at most %s bytes", STRUCTURE_LOOKAHEAD));
         if (e.type.kind == TypeKind.enum_)
         {
             EnumDef* d = e.type.name in s.enums;
@@ -1224,8 +1253,12 @@ private Static staticOf(Expr e, ref Stmt[][string] own, Stmt[][string] outer, St
     final switch (e.kind)
     {
     case ExprKind.integer, ExprKind.floating, ExprKind.boolean, ExprKind.unary,
-        ExprKind.here, ExprKind.dollar, ExprKind.peek, ExprKind.find:
+        ExprKind.here, ExprKind.dollar, ExprKind.find:
         return Static(Form.number);
+    case ExprKind.peek:
+        if (e.a !is null)
+            return Static(Form.text);
+        return Static(Form.number, null, e.type.kind == TypeKind.char_);
     case ExprKind.string_:
         return Static(Form.text);
     case ExprKind.pattern:
@@ -1360,6 +1393,15 @@ unittest
     assertThrown!ScriptError(dsl_compile(H ~ "u8[find(`x:00`,)] x;"));
     dsl_compile(H ~ "u8[find(`x:00`, `x:ff x8:01..cf`)] x;");
     assertThrown!ScriptError(dsl_compile(H ~ "u8[find(`x:00 01 02 03 04 05 06 07 08`)] x;"));
+    // peek by type, by byte array, and by pattern, all within the look-ahead.
+    dsl_compile(H ~ "if (peek!(char[8]) == \"EFI PART\" && peek!(u8[2]) == `x:45 46`) u8 a;\n" ~
+        "u8 n; if (peek!(u8) == n && peek!char == 'E' && peek(`utf8:EFI`) && peek!(char[n]) == \"x\") u8 b;");
+    assertThrown!ScriptError(dsl_compile(H ~ "if (peek!(char[9]) == \"x\") u8 a;"));
+    assertThrown!ScriptError(dsl_compile(H ~ "if (peek!(u16[2]) == \"x\") u8 a;"));
+    assertThrown!ScriptError(dsl_compile(H ~ "if (peek!(char[2]) == 1) u8 a;"));
+    assertThrown!ScriptError(dsl_compile(H ~ "if (peek!(char[y]) == \"x\") u8 a;"));
+    assertThrown!ScriptError(dsl_compile(H ~ "if (peek(`x:00 01 02 03 04 05 06 07 08`)) u8 a;"));
+    assertThrown!ScriptError(dsl_compile(H ~ "if (peek(\"x\")) u8 a;"));
     assertThrown!ScriptError(dsl_compile(H ~ "u32 x; x = 2;"));                    // assigning a field
     assertThrown!ScriptError(dsl_compile(H ~ "name = \"a\";"));                    // name at top level
     assertThrown!ScriptError(dsl_compile(H ~ "inline struct S { u8 a; name = \"x\"; }")); // no container

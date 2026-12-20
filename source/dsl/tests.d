@@ -539,3 +539,30 @@ if (head == 1) { u8 one; } else { u8 other; }
     assert(structure_find_origin(c, 4, 5, span, whole) == false && whole);
     assert(structure_find_origin(c, 3, 0, span, whole) == false && whole, "other never ran");
 }
+
+// peek reads bytes or matches a pattern at the cursor without moving it, and
+// fails quietly past the end of the file.
+unittest
+{
+    Script s = dsl_compile("structure \"T\" : le;\n" ~
+        "u8[2] mbr;\n" ~
+        "if (peek!(char[8]) == \"EFI PART\") char[8] gpt;\n" ~
+        "else if (peek(`x:aa 55`)) u8[2] boot;\n" ~
+        "u8[$] rest;");
+    ubyte[] doc = cast(ubyte[]) "MBEFI PARTxx".dup;
+    StructureCache c = run(s, doc);
+    assert(structure_test_tiles(c, doc));
+    StructureSpan sp;
+    assert(structure_at(c, 2, sp) && sp.name == "gpt" && sp.length == 8);
+    assert(structure_at(c, 10, sp) && sp.name == "rest");
+
+    doc = [ 0, 0, 0xaa, 0x55, 1 ];
+    c = run(s, doc);
+    assert(structure_at(c, 2, sp) && sp.name == "boot");
+    assert(structure_at(c, 4, sp) && sp.name == "rest");
+
+    doc = [ 0, 0, 0xaa ];
+    c = run(s, doc);
+    assert(structure_at(c, 2, sp) && sp.name == "rest");
+    structure_test_fuzz(() => new ScriptStructure(s), cast(ubyte[]) "MBEFI PARTxx".dup, 2000);
+}

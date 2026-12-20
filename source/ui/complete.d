@@ -531,7 +531,8 @@ unittest
     assert(word_start("u8[1", 4, k) == -1);
     assert(in_expression("u8[he", 3) && in_expression("if (a + he", 8));
     assert(in_expression("u8 he", 3) == false && in_expression("he", 0) == false);
-    assert(builtins_matching("") == [ 0, 1, 2, 3 ] && builtins_matching("he") == [ 0 ]);
+    assert(builtins_matching("") == [ 0, 1, 2, 3, 4 ] && builtins_matching("he") == [ 0 ]);
+    assert(builtins_matching("pe") == [ 1, 2 ]);
     assert(roles_matching("").length == DSL_ROLES.length);
     assert(roles_matching("c").length == 2); // count, checksum
     assert(roles_matching("x").length == 0);
