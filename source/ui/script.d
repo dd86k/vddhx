@@ -4,6 +4,7 @@ module ui.script;
 
 import core.time : Duration, MonoTime, seconds;
 import std.algorithm.comparison : max, min;
+import std.algorithm.searching : all, any, canFind;
 import std.array : replace;
 import std.ascii : isAlphaNum;
 import std.file : exists, mkdirRecurse, readText, timeLastModified, write;
@@ -25,7 +26,7 @@ import dentrite.widgets.textarea : TextArea, TextDocument, TextEdit, TextPos, te
 
 import dsl.ast : Script, Stmt;
 import dsl.lexer : ScriptError;
-import dsl.load : dsl_choices, dsl_dir, dsl_example, dsl_new_path, dsl_pick_of, DSL_EXT, DSL_PICK_NONE;
+import dsl.load : dsl_choices, dsl_dir, dsl_example, dsl_new_path, dsl_pick_of, dsl_picked, DSL_EXT, DSL_PICK_NONE;
 import dsl.parser : dsl_compile;
 import dsl.run : dsl_matches, ScriptStructure;
 import bindings : bind_keys;
@@ -33,10 +34,11 @@ import ddlogger;
 import omnibar : omni_prompt, omni_select;
 import picks : pick_forget, pick_of, pick_set;
 import structure;
+import watch : FileWatch;
 import ui;
 import ui.complete : complete_roles;
 import ui.highlight : script_highlight;
-import ui.host : host_ask, host_open_url, PickFilter;
+import ui.host : host_ask, host_open_url, host_watch_dispatch, host_watcher, PickFilter;
 import ui.shell : shell_dirty;
 
 /// Bring `d`'s script tab to front, opened beside the focused pane if none.
@@ -739,23 +741,15 @@ void ui_script_closing(View* v)
     redrawWanted = true;
 }
 
-/// Apply script tabs again when a file they import changed, and tell whether
-/// a tab has a fault the page doesn't show yet. Faults happen while the hex
-/// panel parses, after the page was drawn.
+/// Watch the script files in use, and tell whether a tab has a fault the page
+/// doesn't show yet. Faults happen while the hex panel parses, after the page
+/// was drawn.
 package bool script_poll()
 {
+    script_watch_sync();
     bool changed;
-    MonoTime now = MonoTime.currTime;
-    bool look = now - importsSeen >= IMPORT_POLL;
-    if (look)
-        importsSeen = now;
     foreach (ScriptEdit e; edits)
     {
-        if (look && e.imports.length && script_stamp(e.imports) != e.importStamp)
-        {
-            script_apply(e.view, e);
-            changed = true;
-        }
         uint line, col;
         string f = e.live ? e.live.fault(line, col) : null;
         if (f !is e.faultSeen)
@@ -794,7 +788,6 @@ final class ScriptEdit
     uint errorLine, errorCol; /// where it points, 1-based, 0 if nowhere
     string faultSeen;       /// fault message the page last showed
     string[] imports;       /// files the last compile imported, full paths
-    string importStamp;     /// their times at the last compile
     string appliedStamp;    /// their times when the bound structure compiled
     bool untitled;          /// stub named SCRIPT_UNTITLED, its name not selected yet
     TextRange jump;         /// selection to make once the editor is built
@@ -804,11 +797,125 @@ final class ScriptEdit
 /// Script tab state by view.
 __gshared ScriptEdit[const(View)*] edits;
 
-/// How often script tabs look for changed imports.
-enum Duration IMPORT_POLL = 1.seconds;
+/// Watches on script files in use, by full path, see script_watch_sync.
+__gshared FileWatch[string] watching;
 
-/// When script tabs last looked for changed imports.
-__gshared MonoTime importsSeen;
+/// Script files in use, kept between syncs to spare allocations.
+__gshared string[] inUse;
+
+/// Watch the script files in use: those script tabs save to, those bound
+/// structures came from, and their imports. Stop watching the rest.
+void script_watch_sync()
+{
+    /// Add `path` to inUse once.
+    void use(string path)
+    {
+        if (path.length && inUse.canFind(path) == false)
+            inUse ~= path;
+    }
+
+    inUse.length = 0;
+    inUse.assumeSafeAppend();
+    foreach (ScriptEdit e; edits)
+    {
+        use(e.path);
+        foreach (string f; e.imports)
+            use(f);
+    }
+    foreach (Document* d; docs)
+        if (ScriptStructure s = cast(ScriptStructure) structure_impl(d.structure))
+        {
+            use(s.source().path);
+            foreach (string f; s.source().files)
+                use(f);
+        }
+
+    if (watching.length == inUse.length && inUse.all!(p => (p in watching) !is null))
+        return;
+    foreach (string path; watching.keys)
+        if (inUse.canFind(path) == false)
+        {
+            host_watcher().remove(watching[path]);
+            watching.remove(path);
+        }
+    foreach (string path; inUse)
+        if ((path in watching) is null)
+            watching[path] = host_watcher().add(path, script_on_change(path));
+}
+
+/// Call that applies `path` again once it changed.
+void delegate(string) script_on_change(string path)
+{
+    return (string _) { script_changed(path); };
+}
+
+/// Apply script file `path` again, changed on disk, where it shows: script
+/// tabs saving to it or importing it, documents whose structure came from it.
+void script_changed(string path)
+{
+    foreach (ScriptEdit e; edits)
+    {
+        if (e.path == path)
+            script_reload(e);
+        else if (e.imports.canFind(path))
+            script_apply(e.view, e);
+    }
+    foreach (Document* d; docs)
+    {
+        ScriptStructure s = cast(ScriptStructure) structure_impl(d.structure);
+        if (s is null || d.editor is null || edits.byValue.any!(e => e.live is s))
+            continue; // that tab applies its own text
+        Script from = s.source();
+        if (from.path is null || (from.path != path && from.files.canFind(path) == false))
+            continue;
+        try
+        {
+            Script n = dsl_picked(from.path);
+            d.structure = structure_bind(new ScriptStructure(n), documentReader(d), d.editor.size());
+            logInfo("structure %s reloaded for %s", n.name, d.title);
+        }
+        catch (Exception x)
+        {
+            logWarning("structure script %s", x.msg);
+            ui_status("structure script %s", x.msg);
+        }
+    }
+    redrawWanted = true;
+    shell_dirty();
+}
+
+/// Load the file of script tab `e` again, changed on disk, unless the tab has
+/// unsaved edits. Undo goes back to the text before.
+void script_reload(ScriptEdit e)
+{
+    string text;
+    try
+        text = readText(e.path);
+    catch (Exception x)
+        return; // gone, the tab keeps its text
+    string had = e.text.text();
+    if (text == had) // its own save
+    {
+        e.saved = e.base = text;
+        return;
+    }
+    if (had != e.base)
+    {
+        ui_status("%s changed on disk, unsaved edits kept", baseName(e.path));
+        return;
+    }
+    e.saved = e.base = text;
+    TextPos anchor, caret;
+    if (e.area)
+    {
+        anchor = e.area.anchor;
+        caret = e.area.caret;
+    }
+    e.text.replace(TextRange(TextPos(0, 0), e.text.end), text); // applies it
+    if (e.area)
+        e.area.select(anchor, caret);
+    ui_status("reloaded %s", baseName(e.path));
+}
 
 /// Modification times of `files`, as one string to compare.
 string script_stamp(const(string)[] files)
@@ -1009,10 +1116,7 @@ void script_apply(View* v, ScriptEdit e)
     string dir = e.path ? dirName(e.path) : dsl_dir();
     Script s;
     scope (exit)
-    {
-        e.importStamp = script_stamp(e.imports);
         script_mark(e);
-    }
     try
     {
         s = dsl_compile(text, file, dir, e.imports);
@@ -1120,10 +1224,27 @@ string script_problem(ScriptEdit e, out uint line, out uint col)
 
 version (Screenshots)
 {
-    /// Look for changed imports on the next poll. For the key checks.
-    package void script_poll_now()
+    /// Wait until the watcher reports that `path` changed and apply it, up to
+    /// a few seconds. False if it didn't or isn't watched. For the key checks.
+    package bool script_wait(string path)
     {
-        importsSeen = MonoTime.init;
+        import core.thread : Thread;
+        import core.time : msecs;
+
+        script_watch_sync();
+        if ((path in watching) is null)
+            return false;
+        bool got;
+        FileWatch w = host_watcher().add(path, (string _) { got = true; });
+        scope (exit)
+            host_watcher().remove(w);
+        MonoTime end = MonoTime.currTime + 5.seconds;
+        while (got == false && MonoTime.currTime < end)
+        {
+            cast(void) host_watch_dispatch();
+            Thread.sleep(5.msecs);
+        }
+        return got;
     }
 
     /// Problem the page of `v` shows, or null. For the key checks.

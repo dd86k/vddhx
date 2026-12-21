@@ -373,6 +373,8 @@ void shell_frame()
                 first, first + crumbLevels(v, levels).length);
         }
     inspector_frame(); // after the queued caret moves
+    if (host_watch_dispatch())
+        dirty = true;
     if (script_poll())
         dirty = true; // a fault came up while parsing
     if (ui_sync_diffs())

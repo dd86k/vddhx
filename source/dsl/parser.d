@@ -39,6 +39,7 @@ Script dsl_compile(string src, string file, string dir, ref string[] files)
     scope (exit)
         files = l.files;
     Script s = compile(src, file, dir, l, false);
+    s.files = l.files;
     number(s);
     return s;
 }

@@ -13,6 +13,7 @@ import dentrite.widgets.fontdialog : FontChoice, FontDialog, fontDialog;
 import dentrite.widgets.dialog : Dialog, dialog;
 import dentrite.widgets.label : label;
 import hexview : hexMapWake;
+import watch : FileWatcher;
 
 /// File type offered by an Open dialog: `PickFilter("Fonts", "ttf;otf")`.
 struct PickFilter
@@ -51,6 +52,23 @@ void host_wake() nothrow
 {
     atomicStore(woken, true);
     wakeUi();
+}
+
+/// Watcher of files the UI shows, see host_watcher.
+private __gshared FileWatcher watcher;
+
+/// File watcher that wakes the event loop, made on first use.
+FileWatcher host_watcher()
+{
+    if (watcher is null)
+        watcher = new FileWatcher(() nothrow { host_wake(); });
+    return watcher;
+}
+
+/// Run the calls for watched files that changed. True if any ran.
+bool host_watch_dispatch()
+{
+    return watcher ? watcher.dispatch() : false;
 }
 
 /// Whether host_wake ran since the last call.

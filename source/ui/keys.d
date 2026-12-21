@@ -33,8 +33,8 @@ import ui.settings : settings_capture;
 import ui.shell : shell_close, shell_crumbs, shell_id, shell_tab_info;
 import ui.complete : complete_shown;
 import ui.inspector : inspector_shown;
-import ui.script : script_caret_line, script_poll_now, script_shown_marks, script_shown_problem,
-    script_shown_selection;
+import ui.script : script_caret_line, script_shown_marks, script_shown_problem,
+    script_shown_selection, script_wait;
 import dsl.run : ScriptStructure;
 import structure : StructureSpan, structure_at, structure_impl, structure_name;
 
@@ -1319,7 +1319,7 @@ void keys_script(ref const(Files) f)
         write(lib, text);
         stamp += 1.seconds; // coarse file times can't tell two writes apart
         setTimes(lib, stamp, stamp);
-        script_poll_now();
+        script_wait(lib);
         frame();
     }
     library("struct L { u8 a; }");
@@ -1348,8 +1348,35 @@ void keys_script(ref const(Files) f)
     run("Edit Structure Script");
     v = &focusedView();
     expect(ui_script_path(v) == saved, "it reopens from the saved file");
+
+    // The saved file changed elsewhere: the tab loads it, unless it has edits.
+    string had = readText(saved);
+    /// Write `text` to the saved script and wait for the watcher.
+    void disk(string text)
+    {
+        write(saved, text);
+        stamp += 1.seconds;
+        setTimes(saved, stamp, stamp);
+        expect(script_wait(saved), "the watcher sees the saved script change");
+        frame();
+    }
+    disk("structure \"PNG\" : be; detect `x:89`; u8 disk; u8[$] rest;\n");
+    expect(structure_at(d.structure, 0, span) && span.name == "disk" && ui_script_unsaved(v) == false,
+        "a script changed on disk shows in its tab");
+    press(Key.end, CTRL);
+    type("// mine");
+    disk("structure \"PNG\" : be; detect `x:89`; u8 lost; u8[$] rest;\n");
+    expect(ui_status_line(buf, message) == "png.vds changed on disk, unsaved edits kept" &&
+        structure_at(d.structure, 0, span) && span.name == "disk",
+        format("unsaved edits stay: %s", ui_status_line(buf, message)));
     press('w', CTRL);
     expect(ui_probe().panes == panes, "the emptied pane closes with it");
+
+    // With no tab, a document whose structure came from the file follows it.
+    disk("structure \"PNG\" : be; detect `x:89`; u8 shown; u8[$] rest;\n");
+    expect(structure_at(d.structure, 0, span) && span.name == "shown",
+        "a script changed on disk shows on the documents using it");
+    disk(had);
 
     // A script without detect is never picked on open, only by hand.
     write(buildPath(dirName(saved), "firmware.vds"), "structure \"Boot ROM\" : le; u8[4] head; u8[$] rest;");

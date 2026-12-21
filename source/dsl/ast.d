@@ -235,6 +235,8 @@ final class Script
     Stmt[] fields;
     /// import statements.
     ImportDecl[] imports;
+    /// Full paths of the files its compile tried to import.
+    string[] files;
     /// Whether another script imports this one: its structs can't read its
     /// top-level fields.
     bool imported;
