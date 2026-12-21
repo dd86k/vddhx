@@ -43,7 +43,7 @@ public enum
     CMD_UNDO, CMD_REDO, CMD_CUT, CMD_CUT_TEXT, CMD_COPY, CMD_COPY_TEXT, CMD_PASTE,
     CMD_REPLACE, CMD_INSERT, CMD_REPLACE_RANGE, CMD_INSERT_RANGE, CMD_REPLACE_FILE, CMD_INSERT_FILE,
     CMD_GOTO, CMD_SELECT_RANGE,
-    CMD_FIND, CMD_FIND_BACK, CMD_FIND_NEXT, CMD_FIND_PREV, CMD_MARK_ALL, CMD_INSPECT, CMD_STRUCTURE,
+    CMD_FIND, CMD_FIND_BACK, CMD_FIND_NEXT, CMD_FIND_PREV, CMD_MARK_ALL, CMD_INSPECT, CMD_INSPECTOR, CMD_STRUCTURE,
     CMD_FIND_REPLACE, CMD_FIND_REPLACE_ALL, CMD_FIND_REPLACE_NEXT,
     CMD_SKIP_NEXT, CMD_SKIP_PREV, CMD_SKIP_SEL_NEXT, CMD_SKIP_SEL_PREV,
     CMD_MARK, CMD_MARK_NAME, CMD_MARK_NEXT, CMD_MARK_PREV, CMD_MARK_LIST, CMD_MARK_CLEAR,
@@ -113,6 +113,8 @@ public immutable Entry[] COMMANDS = [
     Entry("Replace Next",           "", CMD_FIND_REPLACE_NEXT, "find search substitute again repeat"),
     Entry("Replace All...",         "", CMD_FIND_REPLACE_ALL, "find search substitute every each global"),
     Entry("Inspect Bytes...",       "", CMD_INSPECT,       "data types decode value integer float"),
+    Entry("Inspector",              "", CMD_INSPECTOR,     "inspect data types decode value integer float tab "
+        ~ "panel side live"),
     Entry("Go to Field...",         "", CMD_STRUCTURE,     "structure layout chunk record section symbol header"),
     Entry("Skip Forward",           "", CMD_SKIP_NEXT,     "run element next word"),
     Entry("Skip Back",              "", CMD_SKIP_PREV,     "run element previous word"),
@@ -266,6 +268,7 @@ public immutable MenuDef[] MENUS = [
     ]),
     MenuDef("&View", [
         MenuRow("Inspect Bytes...", CMD_INSPECT),
+        MenuRow("Inspector", CMD_INSPECTOR),
         MenuRow("Big Endian", CMD_ENDIAN),
         MenuRow("Flip Record Byte Order", CMD_ENDIAN_RECORD),
         MenuRow("Columns...", CMD_COLUMNS),
@@ -304,12 +307,13 @@ public bool ui_menu_toggle(int id, out bool on)
     switch (id)
     {
     case CMD_READONLY:  on = focusedDoc.restricted;                 return true;
-    case CMD_ENDIAN:    on = (ui_on_hex() ? ui_inspect_endian() : focusedDoc.endian) == Endian.bigEndian;
+    case CMD_ENDIAN:    on = (ui_on_hex() ? ui_inspect_endian(&focusedView()) : focusedDoc.endian) == Endian.bigEndian;
         return true;
     case CMD_MINIMAP:   on = prefs.minimap != Minimap.off;          return true;
     case CMD_MINIMAP_OFF: on = prefs.minimap == Minimap.off;        return true;
     case CMD_MINIMAP_CLASSES: on = prefs.minimap == Minimap.on;     return true;
     case CMD_MINIMAP_ENTROPY: on = prefs.minimap == Minimap.entropy; return true;
+    case CMD_INSPECTOR: on = ui_inspector_of(&focusedDoc()) !is null; return true;
     case CMD_CRUMBS:    on = prefs.crumbs;                          return true;
     case CMD_FIELD_TIPS: on = prefs.fieldTips;                      return true;
     case CMD_DIFF_CARET: on = prefs.diffCaret;                      return true;
@@ -548,6 +552,7 @@ void runCommand(int id)
         return;
     case CMD_SETTINGS:  ui_settings_open();    break;
     case CMD_SCRIPT:    cast(void) ui_script_open(&focusedDoc()); break;
+    case CMD_INSPECTOR: ui_inspector_toggle(); return; // the keyboard stays put
     case CMD_ABOUT:
         host_about();
         return; // the dialog keeps the focus

@@ -32,6 +32,7 @@ import ui.host : host_paste, host_size;
 import ui.settings : settings_capture;
 import ui.shell : shell_close, shell_crumbs, shell_id, shell_tab_info;
 import ui.complete : complete_shown;
+import ui.inspector : inspector_shown;
 import ui.script : script_caret_line, script_poll_now, script_shown_marks, script_shown_problem,
     script_shown_selection;
 import dsl.run : ScriptStructure;
@@ -75,6 +76,7 @@ int keys_run(Host h)
     keys_crumbs(files);
     keys_script(files);
     keys_hash();
+    keys_inspector();
     keys_refresh(files);
     keys_reload(files);
     keys_diff(files);
@@ -1464,6 +1466,70 @@ void keys_hash()
     press('w', CTRL);
     p = ui_probe();
     expect(p.kind == ViewKind.hex && p.tab == tab, "closing the hashes tab leaves the hex tab");
+}
+
+/// Inspector tab: opens beside the hex view without taking the keyboard,
+/// follows its caret, copies a row, and closes on the same command.
+void keys_inspector()
+{
+    // Scratch tab holding 01 02 03 04.
+    press('t', CTRL);
+    foreach (string digit; [ "0", "1", "0", "2", "0", "3", "0", "4" ])
+        type(digit);
+    press(Key.home, CTRL);
+    Probe p = ui_probe();
+    size_t panes = p.panes, pane = p.pane;
+
+    run("Inspector");
+    p = ui_probe();
+    expect(p.panes == panes + 1 && p.pane == pane && p.kind == ViewKind.hex,
+        "the inspector opens in a pane beside, the hex view keeps the keyboard");
+    View* v = ui_inspector_of(&focusedDoc());
+    expect(v !is null && ui_view_title(v) == "Inspector: " ~ focusedDoc.title, "it names the document");
+    if (v is null)
+        return;
+    string field;
+    string[] shown = inspector_shown(v, field);
+    expect(shown.length == INSPECT.length && shown[0] == "1" && shown[2] == "513" &&
+        shown[4] == "67305985", "rows read at the caret: " ~ format("%s", shown));
+
+    press(Key.right); // low nibble
+    press(Key.right);
+    shown = inspector_shown(v, field);
+    expect(shown.length && shown[0] == "2" && shown[2] == "770", "rows follow the caret: " ~ format("%s", shown));
+    type("ff");
+    press(Key.left);
+    shown = inspector_shown(v, field);
+    expect(shown.length && shown[0] == "255" && shown[1] == "-1", "rows follow an edit: " ~ format("%s", shown));
+
+    // Behind another tab of its pane, the command brings it to front.
+    press('2' + cast(uint) pane, CTRL);
+    expect(ui_probe().kind == ViewKind.inspector, "Ctrl+N focuses the inspector");
+    press('t', CTRL);
+    press('1' + cast(uint) pane, CTRL);
+    run("Inspector");
+    size_t at;
+    Pane* q = ui_pane_of(v, at);
+    p = ui_probe();
+    expect(q !is null && q.current == at && p.pane == pane && p.kind == ViewKind.hex,
+        "behind a tab, the command brings it to front, the hex view keeps the keyboard");
+
+    // Its tab takes the keyboard on a click or Ctrl+N, then Copy takes a row.
+    press('2' + cast(uint) pane, CTRL);
+    press(Key.down);
+    press(Key.down);
+    press('c', CTRL);
+    expect(host_paste() == "-1", "Ctrl+C copies the selected row: " ~ host_paste());
+
+    press('1' + cast(uint) pane, CTRL);
+    run("Inspector");
+    p = ui_probe();
+    expect(ui_inspector_of(&focusedDoc()) is null && p.pane == pane && p.kind == ViewKind.hex,
+        "the same command closes it, the keyboard stays");
+    press('2' + cast(uint) pane, CTRL);
+    press('w', CTRL);
+    expect(ui_probe().panes == panes, "the scratch tab took its pane along");
+    press('w', CTRL);
 }
 
 /// Refresh rereads bytes changed outside, keeping the edits.

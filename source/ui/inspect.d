@@ -1,4 +1,4 @@
-/// Byte inspector rows, and writing a typed value at the caret.
+/// Byte inspector rows, the inspector tab, and writing a typed value at the caret.
 module ui.inspect;
 
 import std.format : sformat;
@@ -56,91 +56,158 @@ public void ui_endian_toggle(bool record = false)
 {
     if (ui_on_hex() == false)
         return;
-    if (structure_flip(focusedDoc.structure, ui_inspect_at(), record))
+    if (structure_flip(focusedDoc.structure, ui_inspect_at(&focusedView()), record))
         return;
     focusedDoc.endian = focusedDoc.endian == Endian.littleEndian
         ? Endian.bigEndian : Endian.littleEndian;
 }
 
-/// Offset the inspector reads and writes at: the selection start.
-long ui_inspect_at()
+/// Open the inspector tab of the focused tab's document beside it, bring it
+/// to front if behind another tab, or close it. The keyboard stays put.
+public void ui_inspector_toggle()
 {
-    return cast(long) hex_sel_low(focusedView.hex);
+    View* from = &focusedView();
+    if (from.kind == ViewKind.settings || from.doc.editor is null)
+        return;
+    if (View* v = ui_inspector_of(from.doc))
+    {
+        size_t at;
+        Pane* q = ui_pane_of(v, at);
+        if (q.current != at)
+        {
+            q.current = at;
+            return;
+        }
+        ui_close_view(v);
+        size_t index;
+        if (v !is from)
+            if (Pane* p = ui_pane_of(from, index))
+                ui_select_tab_in(p, index); // closing its pane may move the focus
+        return;
+    }
+
+    View* v = newView(from.doc);
+    v.kind = ViewKind.inspector;
+    Pane* back = focused;
+    size_t current = back.current;
+    if (panes.length == 1)
+        ui_split_pane(v);
+    else
+    {
+        Pane* p = panes[(ui_pane_index(back) + 1) % panes.length];
+        p.views ~= v;
+        p.current = p.views.length - 1; // @suppress(dscanner.suspicious.length_subtraction)
+    }
+    ui_select_tab_in(back, current);
 }
 
-/// Byte order the inspector reads and writes in: the structure field's at its
-/// offset, else the document's.
-Endian ui_inspect_endian()
+/// Inspector tab of `d`, or null.
+View* ui_inspector_of(const(Document)* d)
 {
-    return ui_endian_at(&focusedDoc(), ui_inspect_at());
+    foreach (Pane* p; panes)
+        foreach (View* v; p.views)
+            if (v.doc is d && v.kind == ViewKind.inspector)
+                return v;
+    return null;
 }
 
-/// Inspector row at `index`, the order in force first.
-ref immutable(Inspect) ui_inspect_row(int index)
+/// Hex view inspector tab `v` reads from: the last focused one of its document,
+/// else one shown, or null.
+View* ui_inspector_source(View* v)
+{
+    View* h = v.doc.inspectFrom;
+    if (h && h.doc is v.doc && h.kind == ViewKind.hex && ui_view_pane(h))
+        return h;
+    return ui_hex_of(v.doc, false);
+}
+
+/// Note the focused hex view as the one its document's inspector reads.
+void ui_inspector_follow()
+{
+    View* v = &focusedView();
+    if (v.kind == ViewKind.hex)
+        v.doc.inspectFrom = v;
+}
+
+/// Offset the inspector of hex view `v` reads and writes at: the selection start.
+long ui_inspect_at(const(View)* v)
+{
+    return cast(long) hex_sel_low(v.hex);
+}
+
+/// Byte order the inspector of `v` reads and writes in: the structure field's
+/// at its offset, else the document's.
+Endian ui_inspect_endian(View* v)
+{
+    return ui_endian_at(v.doc, ui_inspect_at(v));
+}
+
+/// Inspector row at `index` for `v`, the order in force first.
+ref immutable(Inspect) ui_inspect_row(View* v, int index)
 {
     size_t at = index;
-    if (ui_inspect_endian() == Endian.bigEndian && at >= INSPECT_SINGLES)
+    if (ui_inspect_endian(v) == Endian.bigEndian && at >= INSPECT_SINGLES)
         at = at < INSPECT_SINGLES + INSPECT_ORDERED ? at + INSPECT_ORDERED : at - INSPECT_ORDERED;
     return INSPECT[at];
 }
 
-/// Whether row `index` reads the structure field starting at the inspector's
-/// offset, in its type and order.
-bool ui_inspect_field(int index)
+/// Whether row `index` reads the structure field starting at the offset of
+/// `v`'s inspector, in its type and order.
+bool ui_inspect_field(View* v, int index)
 {
-    long at = ui_inspect_at();
+    long at = ui_inspect_at(v);
     StructureSpan span;
-    if (structure_at(focusedDoc.structure, at, span) == false ||
+    if (structure_at(v.doc.structure, at, span) == false ||
         span.type == StructureType.none || span.at != at)
         return false;
-    immutable(Inspect) row = ui_inspect_row(index);
+    immutable(Inspect) row = ui_inspect_row(v, index);
     return row.type == structure_inspector_type(span.type) &&
-        (byteSize(row.type) == 1 || row.endian == ui_inspect_endian());
+        (byteSize(row.type) == 1 || row.endian == ui_inspect_endian(v));
 }
 
-/// What the structure field starting at the inspector's offset means, such
-/// as its enum member, or null.
-string ui_inspect_meaning()
+/// What the structure field starting at the offset of `v`'s inspector means,
+/// such as its enum member, or null.
+string ui_inspect_meaning(View* v)
 {
-    long at = ui_inspect_at();
+    long at = ui_inspect_at(v);
     StructureSpan span;
-    if (structure_at(focusedDoc.structure, at, span) == false || span.at != at)
+    if (structure_at(v.doc.structure, at, span) == false || span.at != at)
         return null;
     return span.value;
 }
 
-/// Bytes for the inspector (widest type), from the selection start. Short reads
-/// near EOF are fine (formatInspector shows "N/A").
-ubyte[] ui_inspect_bytes(ubyte[] buf)
+/// Bytes for the inspector of `v` (widest type), from the selection start.
+/// Short reads near EOF are fine (formatInspector shows "N/A").
+ubyte[] ui_inspect_bytes(View* v, ubyte[] buf)
 {
-    if (focusedDoc.editor is null)
+    if (v.doc.editor is null)
         return null;
-    long total = cast(long) hex_total(focusedView.hex);
-    long at = ui_inspect_at();
+    long total = cast(long) hex_total(v.hex);
+    long at = ui_inspect_at(v);
     if (at >= total)
         return null;
     // Whole only: a short read near EOF must come from the editor.
-    if (const(ubyte)[] cached = hex_cached(focusedView.hex, cast(size_t) at, buf.length))
+    if (const(ubyte)[] cached = hex_cached(v.hex, cast(size_t) at, buf.length))
     {
         buf[] = cached[];
         return buf;
     }
-    return focusedDoc.editor.view(at, buf);
+    return v.doc.editor.view(at, buf);
 }
 
-/// Format one inspector row's value into `buf`.
-const(char)[] ui_inspect_value(int index, ubyte[] bytes, char[] buf)
+/// Format row `index` of `v`'s inspector into `buf`.
+const(char)[] ui_inspect_value(View* v, int index, ubyte[] bytes, char[] buf)
 {
     if (index < 0 || index >= INSPECT.length)
         return null;
-    immutable(Inspect) row = ui_inspect_row(index);
+    immutable(Inspect) row = ui_inspect_row(v, index);
     return formatInspector(buf, row.type, bytes, row.endian);
 }
 
 /// Inspector row label for `type` in the inspector's byte order ("u32 LE").
 string ui_inspect_label(InspectorType type)
 {
-    Endian endian = ui_inspect_endian();
+    Endian endian = ui_inspect_endian(&focusedView());
     foreach (ref immutable Inspect row; INSPECT)
         if (row.type == type && (byteSize(type) == 1 || row.endian == endian))
             return row.label;
@@ -169,7 +236,7 @@ bool ui_inspect_parse(out InspectorType type, out ubyte[] data, out string error
         return false;
 
     InspectParse* p = &inspectParse;
-    Endian endian = ui_inspect_endian();
+    Endian endian = ui_inspect_endian(&focusedView());
     if (p.text != query || p.endian != endian)
     {
         p.text   = query.idup;
@@ -208,7 +275,8 @@ bool ui_inspect_preview(out string label, out string detail)
         return false;
 
     char[96] buf = void;
-    long at = ui_inspect_at();
+    View* v = &focusedView();
+    long at = ui_inspect_at(v);
     label = ui_row_text(sformat(buf, "Write %s at %s", ui_inspect_label(type), ui_offset(at, true)));
     if (error is null)
         error = ui_inspect_blocked(at, data.length);
@@ -222,7 +290,7 @@ bool ui_inspect_preview(out string label, out string detail)
     ubyte[8] raw = void;
     char[64] value = void;
     char[48] hex = void;
-    string old = formatInspector(value, type, ui_inspect_bytes(raw), ui_inspect_endian());
+    string old = formatInspector(value, type, ui_inspect_bytes(v, raw), ui_inspect_endian(v));
     detail = ui_row_text(old == "N/A"
         ? sformat(buf, "%s, grows the document", ui_hex_head(data, hex))
         : sformat(buf, "%s, replaces %s", ui_hex_head(data, hex), old));

@@ -22,7 +22,7 @@ import dentrite.platform : Event, EventKind;
 
 import ddhx.charset : ASCII;
 import ddlogger;
-import hexview : HexBase;
+import hexview : HexBase, hex_set_caret;
 import omnibar : OMNI_ADDRESS, OMNI_BOOKMARK, OMNI_COMMAND, OMNI_FIND, OMNI_HELP, OMNI_INSPECT,
     OMNI_STRUCTURE;
 import preferences : prefs;
@@ -438,6 +438,15 @@ void shots_all()
     frame();
     shot("structure-png");
     light("structure-png-light");
+    // Inspector tab beside it, on IHDR width, its field row highlighted.
+    hex_set_caret(focusedView.hex, 0x10);
+    ui_inspector_toggle();
+    frame();
+    frame();
+    shot("inspector");
+    ui_inspector_toggle();
+    hex_set_caret(focusedView.hex, 0);
+    frame();
     // Hovering a byte names its field. Needs real time (tooltip delay).
     move(shell_grid().pointOf(0x12));
     Thread.sleep(800.msecs);

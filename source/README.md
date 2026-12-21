@@ -22,7 +22,7 @@ this is the map and the handful of things that span modules.
 | `ui/clipboard.d` | copy, cut, paste, undo |
 | `ui/writes.d` | pattern and file writes at the caret |
 | `ui/exporting.d` | Export Selection, the selection to a file |
-| `ui/inspect.d` | byte inspector |
+| `ui/inspect.d`, `ui/inspector.d` | byte inspector, and its tab |
 | `ui/marks.d` | bookmark commands and files |
 | `ui/hashing.d`, `ui/hashes.d` | hash prompt and results, and their tab |
 | `ui/display.d` | columns, charset, address base, fonts, theme, zoom |

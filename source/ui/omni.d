@@ -218,18 +218,19 @@ const(OmniItem)[] ui_omni_items()
             break;
         }
         ubyte[8] raw = void;
-        ubyte[] bytes = ui_inspect_bytes(raw);
+        View* iv = &focusedView();
+        ubyte[] bytes = ui_inspect_bytes(iv, raw);
         char[64] value = void;
         char[128] named = void;
         // The field's own row also names what its number means ("2 (rgb)").
-        string meaning = ui_inspect_meaning();
+        string meaning = ui_inspect_meaning(iv);
         foreach (int i; 0 .. cast(int) INSPECT.length)
         {
-            const(char)[] shown = ui_inspect_value(i, bytes, value);
-            bool field = ui_inspect_field(i);
+            const(char)[] shown = ui_inspect_value(iv, i, bytes, value);
+            bool field = ui_inspect_field(iv, i);
             if (field && meaning.length)
                 shown = sformat(named, "%s (%s)", shown, meaning[0 .. min($, 48)]);
-            put(ui_inspect_row(i).label, ui_row_text(shown), i, field);
+            put(ui_inspect_row(iv, i).label, ui_row_text(shown), i, field);
         }
         break;
     case OmniMode.bookmark:
@@ -544,11 +545,12 @@ void ui_omni_accept(OmniMode mode, int id, bool transfer = false)
         // No value typed: copy the row's to the clipboard.
         ubyte[8] raw = void;
         char[64] buf = void;
-        const(char)[] value = ui_inspect_value(id, ui_inspect_bytes(raw), buf);
+        View* iv = &focusedView();
+        const(char)[] value = ui_inspect_value(iv, id, ui_inspect_bytes(iv, raw), buf);
         if (value.length && id >= 0)
         {
             if (host_copy(value))
-                ui_status("copied %s", ui_inspect_row(id).label);
+                ui_status("copied %s", ui_inspect_row(iv, id).label);
         }
         focusedView.hex.takeFocus = true;
         break;

@@ -40,6 +40,7 @@ import structure : StructureSpan, structure_siblings;
 import ui.crumbs : CrumbStyle, Crumbs;
 import ui.elite : ELITE_PANE, elite_close, elite_show;
 import ui.hashes : hashes_drop, hashes_page;
+import ui.inspector : inspector_drop, inspector_frame, inspector_page;
 import ui.script : script_drop, script_page, script_poll;
 import ui.settings : settings_page;
 import ui.omnibox : omnibox_frame;
@@ -371,6 +372,7 @@ void shell_frame()
             c.set(viewCrumbs(v), fieldMeaning(v.doc, cast(long) v.hex.cursor), true,
                 first, first + crumbLevels(v, levels).length);
         }
+    inspector_frame(); // after the queued caret moves
     if (script_poll())
         dirty = true; // a fault came up while parsing
     if (ui_sync_diffs())
@@ -456,6 +458,12 @@ Node shell_content(View* v)
     case ViewKind.hashes:
         Node focus;
         Node page = hashes_page(v, stamp, textSize.peek, focus);
+        pages[v] = page;
+        pageFocus[v] = focus;
+        return page;
+    case ViewKind.inspector:
+        Node focus;
+        Node page = inspector_page(v, stamp, textSize.peek, focus);
         pages[v] = page;
         pageFocus[v] = focus;
         return page;
@@ -662,6 +670,7 @@ void shell_forget(View* v)
     }
     pageFocus.remove(v);
     hashes_drop(v);
+    inspector_drop(v);
     script_drop(v);
     if (string* id = v in ids)
         views.remove(*id);
