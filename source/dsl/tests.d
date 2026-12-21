@@ -521,6 +521,45 @@ unittest
     structure_test_fuzz(() => new ScriptStructure(s), doc, 3000);
 }
 
+// A struct's own within sizes every instance, a within on the field wins.
+unittest
+{
+    Script s = dsl_compile(`
+        structure "T" : le;
+        struct Sector within(4) { u8 a; @reserved u8[$] pad; }
+        struct Hdr within(n) { u8 x; }
+        struct Bad within(2) { u8 v == 1; u8 w; }
+        u8 n;
+        Sector one;
+        Sector[2] two;
+        Sector small within(2);
+        Hdr h;
+        Bad good;
+        Bad bad;
+        u8 tail;
+    `);
+    ubyte[] doc = [ 3, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 5, 0, 0, 1, 6, 0, 7, 8 ];
+    StructureCache c = run(s, doc);
+    assert(structure_test_tiles(c, doc));
+
+    StructureSpan sp;
+    assert(structure_level(c, 1, 0, sp) && sp.name == "one" && sp.length == 4);
+    assert(structure_at(c, 2, sp) && sp.name == "pad" && sp.length == 3);
+    assert(structure_level(c, 5, 0, sp) && sp.name == "two" && sp.length == 4);
+    assert(structure_level(c, 9, 0, sp) && sp.name == "two" && sp.length == 4);
+    assert(structure_level(c, 13, 0, sp) && sp.name == "small" && sp.length == 2);
+    assert(structure_at(c, 14, sp) && sp.name == "pad" && sp.length == 1);
+    assert(structure_level(c, 15, 0, sp) && sp.name == "h" && sp.length == 3);
+    assert(structure_at(c, 16, sp) && sp.name == "unparsed" && sp.length == 2);
+    assert(structure_at(c, 19, sp) && sp.name == "w");
+    assert(structure_level(c, 20, 0, sp) && sp.name == "bad" && sp.length == 2);
+    assert(structure_at(c, 20, sp) && sp.name == "v");
+    assert(structure_at(c, 21, sp) && sp.name == "unparsed" && sp.length == 1);
+    assert(structure_at(c, 22, sp) && sp.name == "tail");
+
+    structure_test_fuzz(() => new ScriptStructure(s), doc, 3000);
+}
+
 // find() takes the nearest of several patterns, even when a longer one
 // crosses a read step and a shorter one matches inside it.
 unittest

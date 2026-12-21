@@ -513,6 +513,12 @@ private struct Parser
         d.union_ = kind == "union";
         d.line = nameTok.line;
         d.col = nameTok.col;
+        if (takeWord("within"))
+        {
+            expect(Tok.lparen);
+            d.within = expr();
+            expect(Tok.rparen);
+        }
         expect(Tok.lbrace);
         while (take(Tok.rbrace) == false)
         {
@@ -1015,6 +1021,28 @@ private void resolve(Script s, StructDef[] own)
     foreach (StructDef d; own)
         foreach (Stmt st; d.body)
             check(s, st, d.declared, s.imported ? null : s.declared, d);
+    foreach (StructDef d; own)
+    {
+        Stmt[][string] none;
+        unread(d.within, d);
+        checkExpr(s, d.within, none, s.imported ? null : s.declared, null);
+    }
+}
+
+/// Fail if `e`, the within() of struct `d`, reads one of its fields, unread
+/// at that point.
+private void unread(Expr e, StructDef d)
+{
+    if (e is null)
+        return;
+    if (e.kind == ExprKind.ident && e.text in d.declared)
+        failAt(e.line, e.col, format("'%s' isn't read yet, %s's within runs before its fields",
+            e.text, d.name));
+    unread(e.a, d);
+    unread(e.b, d);
+    unread(e.c, d);
+    foreach (Expr x; e.list)
+        unread(x, d);
 }
 
 /// Throw at `line`:`col`.
@@ -1417,6 +1445,10 @@ unittest
     assertThrown!ScriptError(dsl_compile(H ~ "inline union U { u8 a; name = \"x\"; }")); // no container
     assertThrown!ScriptError(dsl_compile(H ~ "struct S { union U { u8 a; } }"));
     assertThrown!ScriptError(dsl_compile(H ~ "u8 union;"));
+    assert(dsl_compile(H ~ "u8 n; struct S within(n + peek!u8) { u8 a; } S s;").structs["S"].within);
+    assertThrown!ScriptError(dsl_compile(H ~ "struct S within(a) { u8 a; } S s;"));   // not read yet
+    assertThrown!ScriptError(dsl_compile(H ~ "struct S within(b) { u8 a; } S s;"));   // unknown
+    assertThrown!ScriptError(dsl_compile(H ~ "struct S within(1 { u8 a; } S s;"));
     assertThrown!ScriptError(dsl_compile("structure \"T\" : le; detect `nope`;")); // no prefix
 
     // Bytes compare with strings and patterns, numbers and one char with numbers.

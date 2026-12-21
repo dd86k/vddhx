@@ -137,6 +137,8 @@ final class StructDef
     bool inline;
     /// Whether it is a union: each statement reads from its start.
     bool union_;
+    /// within(n) for every instance, or null. A within on the field wins.
+    Expr within;
 }
 
 /// Statement kind.

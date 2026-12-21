@@ -703,7 +703,7 @@ final class ScriptStructure : IStructure
     }
 
     /// Run struct `d` as container `name` declared by field `origin`, or into
-    /// the open one if inline, limited to `end` if not -1.
+    /// the open one if inline, limited to `end` if not -1, else to its within.
     Value runStruct(StructDef d, string name, long end, ref Env outer, int origin)
     {
         if (depth >= DEPTH_MAX)
@@ -718,6 +718,18 @@ final class ScriptStructure : IStructure
             --depth;
 
         long start = b.at;
+        if (end < 0 && d.within)
+        {
+            Env top = topEnv(outer.limit);
+            try
+                end = region(d.within, top);
+            catch (Halt h)
+            {
+                h.file = d.file;
+                h.placed = true;
+                throw h;
+            }
+        }
         Record rec = new Record;
         Env env = Env(&rec.fields, false, end >= 0 ? end : outer.limit, null);
         recs ~= Rec(name, d.file, origin, end >= 0 ? lim(end) - start : -1, false, d.inline, current());

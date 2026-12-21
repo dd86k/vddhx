@@ -322,6 +322,10 @@ struct Name {
     statements
 }
 
+struct Name within(size) {
+    statements
+}
+
 inline struct Name {
     statements
 }
@@ -344,6 +348,20 @@ script, before or after they are used.
 - `within(n)` on a struct field makes the struct exactly `n` bytes. Bytes the
   struct leaves unread become an "unparsed" span. To name them, end the
   struct with `u8[$] rest;`.
+- `within(n)` on the struct itself sizes every instance, for formats where
+  the size belongs to the type. A `within` on a field still wins:
+
+  ```
+  struct Sector within(512) {
+      u32 checksum;
+      @reserved u8[$] reserved;   // the rest of the 512 bytes
+  }
+  Sector boot;
+  Sector big within(4096);       // this one is 4096 bytes
+  ```
+
+  `n` runs before the struct's fields are read, so it can use top-level
+  fields and `peek`, not the struct's own fields.
 - A struct's fields are values inside the struct. Outside it, they are reached
   through the field: `file.pixels`.
 - Inside a struct, the names in scope are its own fields, then the top-level
@@ -744,7 +762,8 @@ detect      = "detect" PATTERN { "|" PATTERN } ";"
 order       = "le" | "be"
 enum        = "enum" IDENT [ ":" IDENT ] "{" [ member { "," member } [ "," ] ] "}"
 member      = IDENT [ "=" [ "-" ] INTEGER ]
-struct      = [ "inline" ] ( "struct" | "union" ) IDENT "{" { statement } "}"
+struct      = [ "inline" ] ( "struct" | "union" ) IDENT
+              [ "within" "(" expr ")" ] "{" { statement } "}"
 
 statement   = field | block | if | switch | assign
 block       = "{" { statement } "}"
