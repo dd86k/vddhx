@@ -169,8 +169,8 @@ right away, registers a span, and moves the cursor past them.
   pattern needs a fixed length. Numbers in a pattern are encoded in the byte
   order currently in force.
 - **Reserved words:** `be case default else enum false if in inline le
-  structure struct switch true until within`. They can't be used as field
-  names. Built-ins are called (`here()`, `find(...)`) and `name`, `order`,
+  structure struct switch true union until within`. They can't be used as
+  field names. Built-ins are called (`here()`, `find(...)`) and `name`, `order`,
   `detect` and `import` only mean something at the start of a statement, so
   fields may take those names.
 
@@ -326,13 +326,17 @@ inline struct Name {
     statements
 }
 
+union Name {
+    statements
+}
+
 enum Name [: integer type] {
     member, member = value, ...
 }
 ```
 
-Structs and enums can be declared anywhere at the top level of the script,
-before or after they are used.
+Structs, unions and enums can be declared anywhere at the top level of the
+script, before or after they are used.
 
 ### Structs
 
@@ -377,6 +381,36 @@ struct Entry {
   an "unparsed" span, beside its fields.
 - Declaring a struct inside another struct is an error. Nesting doesn't make
   a struct inline, only the `inline` keyword does.
+
+### Unions
+
+A union reads the same bytes several ways. Each statement in it starts at
+the union's offset, and the union is as long as the longest one.
+
+```d
+union Word {
+    u32 raw;
+    { u16 low; u16 high; }        // a block is one member, read in order
+    f32 real;
+}
+
+Word w;
+if (w.high == 0)
+    u8[w.low] data;
+```
+
+- Bytes can show only one field, so the first statement that reads bytes
+  makes the spans. The others are read for their values only: `w.high`
+  works, but they have no colors, no entry in the `#` list and no F12 target.
+  Put the member to show first.
+- When the shown member is shorter than the union, the rest of the union
+  becomes an "unparsed" span.
+- `if`, `switch` and blocks are members too, each read in order from the
+  union's offset. A statement reading nothing, like a false `if`, doesn't
+  count as the shown one.
+- A failed check or a cut in any member stops the union like in a struct.
+- A union field opens a container like a struct field. `inline union` has
+  none, `within(n)` limits it, and `name =` names it.
 
 ### Enums
 
@@ -433,10 +467,10 @@ Chunk[] chunks;
   extension is written out. A script not saved yet imports from the
   structures folder.
 - **Libraries** are files without a `structure` header. They hold only
-  `import`, `enum` and `struct`, and detection skips them. Keep them in a
-  subfolder such as `common/`, which detection doesn't look in either.
-- **Full scripts** can be imported too. Only their structs and enums come
-  along: their header, `detect` and top-level fields are left out. Their
+  `import`, `enum`, `struct` and `union`, and detection skips them. Keep them
+  in a subfolder such as `common/`, which detection doesn't look in either.
+- **Full scripts** can be imported too. Only their structs, unions and enums
+  come along: their header, `detect` and top-level fields are left out. Their
   structs can't read their top-level fields, which don't run.
 - An imported struct sees only its own fields. It can't read fields of the
   script that imports it.
@@ -710,7 +744,7 @@ detect      = "detect" PATTERN { "|" PATTERN } ";"
 order       = "le" | "be"
 enum        = "enum" IDENT [ ":" IDENT ] "{" [ member { "," member } [ "," ] ] "}"
 member      = IDENT [ "=" [ "-" ] INTEGER ]
-struct      = [ "inline" ] "struct" IDENT "{" { statement } "}"
+struct      = [ "inline" ] ( "struct" | "union" ) IDENT "{" { statement } "}"
 
 statement   = field | block | if | switch | assign
 block       = "{" { statement } "}"

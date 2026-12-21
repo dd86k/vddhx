@@ -200,7 +200,7 @@ private void merge(Script s, Script lib, ref const(ImportDecl) im)
 /// Names a field can't take.
 immutable string[] DSL_RESERVED = [
     "be", "case", "default", "else", "enum", "false", "if", "in", "inline", "le",
-    "structure", "struct", "switch", "true", "until", "within",
+    "structure", "struct", "switch", "true", "union", "until", "within",
 ];
 
 /// Number type named `name`, or none.
@@ -396,10 +396,10 @@ private struct Parser
                 expect(Tok.semicolon);
             }
             else if (s.name is null && atWord("enum") == false && atWord("struct") == false &&
-                atWord("inline") == false)
+                atWord("union") == false && atWord("inline") == false)
                 fail(cur, atWord("structure")
                     ? "the structure header goes first"
-                    : "a script starts with: structure \"Name\" : le; (a library holds only import, enum and struct)");
+                    : "a script starts with: structure \"Name\" : le; (a library holds only import, enum, struct and union)");
             else if (takeWord("detect"))
             {
                 do
@@ -409,12 +409,12 @@ private struct Parser
             }
             else if (atWord("enum"))
                 enumDecl(s);
-            else if (atWord("struct"))
+            else if (atWord("struct") || atWord("union"))
                 structDecl(s, false);
             else if (takeWord("inline"))
             {
-                if (atWord("struct") == false)
-                    fail(cur, "inline goes before struct");
+                if (atWord("struct") == false && atWord("union") == false)
+                    fail(cur, "inline goes before struct or union");
                 structDecl(s, true);
             }
             else if (atWord("structure"))
@@ -499,9 +499,10 @@ private struct Parser
         s.enums[e.name] = e;
     }
 
-    /// struct Name { statements }, after `inline` if `inline`.
+    /// struct or union Name { statements }, after `inline` if `inline`.
     void structDecl(Script s, bool inline)
     {
+        string kind = cur.text;
         ++pos;
         Token nameTok = expect(Tok.ident);
         checkTypeName(s, nameTok);
@@ -509,13 +510,14 @@ private struct Parser
         StructDef d = new StructDef;
         d.name = nameTok.text;
         d.inline = inline;
+        d.union_ = kind == "union";
         d.line = nameTok.line;
         d.col = nameTok.col;
         expect(Tok.lbrace);
         while (take(Tok.rbrace) == false)
         {
             if (at(Tok.end))
-                fail(cur, format("struct %s is missing its '}'", d.name));
+                fail(cur, format("%s %s is missing its '}'", kind, d.name));
             d.body ~= statement();
         }
         s.structs[d.name] = d;
@@ -552,9 +554,10 @@ private struct Parser
 
         if (atWord("import"))
             fail(cur, "import goes at the top level of a script");
-        if (atWord("struct") || atWord("inline") || atWord("enum"))
+        if (atWord("struct") || atWord("union") || atWord("inline") || atWord("enum"))
             fail(cur, format("%s declarations go at the top level of a script",
-                atWord("inline") ? "inline struct" : cur.text));
+                atWord("inline") ? "inline " ~ (toks[pos + 1].text == "union" ? "union" : "struct") :
+                cur.text));
 
         if (takeWord("if"))
         {
@@ -1083,7 +1086,8 @@ private void check(Script s, Stmt st, ref Stmt[][string] own, Stmt[][string] out
         if (d is null)
             failAt(st.line, st.col, "name = names a struct instance, use it inside one");
         if (d.inline)
-            failAt(st.line, st.col, format("name = names a container, inline struct %s has none", d.name));
+            failAt(st.line, st.col, format("name = names a container, inline %s %s has none",
+                d.union_ ? "union" : "struct", d.name));
         checkExpr(s, st.value, own, outer, null);
         break;
     case StmtKind.order:
@@ -1408,6 +1412,11 @@ unittest
     assertThrown!ScriptError(dsl_compile(H ~ "inline u8 a;"));
     assertThrown!ScriptError(dsl_compile(H ~ "struct S { inline struct T { u8 a; } }"));
     assert(dsl_compile(H ~ "inline struct S { u8 a; } S s;").structs["S"].inline);
+    assert(dsl_compile(H ~ "union U { u8 a; u16 b; } U u;").structs["U"].union_);
+    assert(dsl_compile(H ~ "inline union U { u8 a; } U u;").structs["U"].inline);
+    assertThrown!ScriptError(dsl_compile(H ~ "inline union U { u8 a; name = \"x\"; }")); // no container
+    assertThrown!ScriptError(dsl_compile(H ~ "struct S { union U { u8 a; } }"));
+    assertThrown!ScriptError(dsl_compile(H ~ "u8 union;"));
     assertThrown!ScriptError(dsl_compile("structure \"T\" : le; detect `nope`;")); // no prefix
 
     // Bytes compare with strings and patterns, numbers and one char with numbers.

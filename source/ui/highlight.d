@@ -10,7 +10,7 @@ import dentrite.textdoc : Token, TextSpan;
 /// Words colored as keywords.
 private immutable string[] KEYWORDS = [
     "case", "default", "else", "enum", "if", "in", "inline", "struct", "structure", "switch",
-    "until", "within",
+    "union", "until", "within",
 ];
 
 /// Words colored as constants.
@@ -120,7 +120,7 @@ private Token wordToken(string word, string previous, bool lead, string rest)
     if (lead && (LEADS.canFind(word) ||
         (ASSIGNS.canFind(word) && ahead.startsWith("=") && ahead.startsWith("==") == false)))
         return Token.keyword;
-    if (TYPES.canFind(word) || previous == "struct" || previous == "enum")
+    if (TYPES.canFind(word) || previous == "struct" || previous == "union" || previous == "enum")
         return Token.type;
 
     // A field declaration: the type, then `[` or the field name.

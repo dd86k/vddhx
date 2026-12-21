@@ -119,7 +119,7 @@ final class EnumDef
     string[long] names;
 }
 
-/// struct declaration.
+/// struct or union declaration.
 final class StructDef
 {
     /// Name.
@@ -135,6 +135,8 @@ final class StructDef
     /// Whether its fields go straight into the container holding it, with no
     /// container of its own, like a C anonymous struct.
     bool inline;
+    /// Whether it is a union: each statement reads from its start.
+    bool union_;
 }
 
 /// Statement kind.

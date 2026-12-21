@@ -5,6 +5,8 @@
 /// offset. An edit resumes from the copy at the reparsed span. Struct bodies
 /// run recursively inside one step. An inline struct can emit more top-level
 /// spans in one step, joined to its first so reparse resumes there.
+/// Union members after the first that reads run quiet, moving the cursor
+/// without registering spans.
 ///
 /// Containers open on their first field, so a struct reading nothing leaves no
 /// empty span. Every byte ends up covered: a cut or failed check fills the
@@ -256,6 +258,7 @@ final class ScriptStructure : IStructure
     StructureBuilder* b;
     Rec[] recs;
     int depth;
+    bool quiet;     // in a union member past the shown one: read, register nothing
     bool warned;
     string faultText;
     uint faultLine, faultCol;
@@ -277,6 +280,7 @@ final class ScriptStructure : IStructure
         forgotten = false;
         recs = null;
         depth = 0;
+        quiet = false;
 
         long r = b.at;
         if (r == 0 || checks.length == 0)
@@ -363,6 +367,7 @@ final class ScriptStructure : IStructure
             note(h);
             recs = null;
             depth = 0;
+            quiet = false;
             foreach_reverse (size_t j, ref Frame f; frames)
                 if (f.kind == FrameKind.array && f.decl.within)
                 {
@@ -724,7 +729,12 @@ final class ScriptStructure : IStructure
         }
 
         try
-            block(d.body, env);
+        {
+            if (d.union_)
+                unionBody(d.body, env, start);
+            else
+                block(d.body, env);
+        }
         catch (Halt h)
         {
             if (h.placed == false)
@@ -744,6 +754,41 @@ final class ScriptStructure : IStructure
         v.kind = Kind.record;
         v.rec = rec;
         return v;
+    }
+
+    /// Run union statements `stmts` each from `start`. The first to read bytes
+    /// registers spans, the rest only give values. Leave the cursor past the
+    /// longest, the bytes the first left becoming "unparsed".
+    void unionBody(Stmt[] stmts, ref Env env, long start)
+    {
+        bool outer = quiet;
+        long shown = -1; // end of the member with spans
+        long end = start;
+        try
+        {
+            foreach (Stmt st; stmts)
+            {
+                b.at = start;
+                quiet = outer || shown >= 0;
+                exec(st, env);
+                if (shown < 0 && b.at > start)
+                    shown = b.at;
+                end = max(end, b.at);
+            }
+        }
+        catch (Halt h)
+        {
+            // Spans end at the shown member, quiet ones moved only the cursor.
+            if (quiet && outer == false)
+                b.at = shown;
+            quiet = outer;
+            throw h;
+        }
+        quiet = outer;
+        b.at = shown >= 0 ? shown : start;
+        if (end > b.at)
+            leaf(StructureRole.data, "unparsed", end - b.at, StructureType.none,
+                StructureOrder.none, env.limit, -1);
     }
 
     /// Open containers waiting for a field.
@@ -775,7 +820,9 @@ final class ScriptStructure : IStructure
             type = StructureType.none;
             o = StructureOrder.none;
         }
-        if (n > 0)
+        if (quiet)
+            b.at += n;
+        else if (n > 0)
         {
             flush();
             b.order = o;

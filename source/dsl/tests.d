@@ -478,6 +478,49 @@ unittest
     structure_test_fuzz(() => new ScriptStructure(s), doc, 3000);
 }
 
+// Union members all start at the union, the first that reads makes spans.
+unittest
+{
+    Script s = dsl_compile(`
+        structure "T" : le;
+        union Word {
+            u32 raw;
+            { u16 lo; u16 hi; }
+            Inner inner;
+        }
+        union Inner { u8 x; u16 y; }
+        inline union Tag { u8 kind; u16 wide; }
+        union Check { u8 a; u8[2] b == ` ~ "`x:01 02`" ~ `; }
+        union Late { if (false) u8 no; u8 yes; u8 also; }
+        Word w;
+        Tag t;
+        u8 sum == w.lo + w.hi + w.inner.y - (w.raw >> 16);
+        u8 k == t.wide >> 8;
+        Check c within(3);
+        u8 after;
+        Late late;
+    `);
+    ubyte[] doc = [ 1, 0, 2, 0, 5, 6, 2, 6, 1, 9, 7, 0xaa, 0x42 ];
+    StructureCache c = run(s, doc);
+    assert(structure_test_tiles(c, doc));
+
+    StructureSpan sp;
+    assert(structure_level(c, 0, 0, sp) && sp.name == "w" && sp.length == 4);
+    assert(structure_at(c, 0, sp) && sp.name == "raw" && sp.length == 4 && sp.depth == 1);
+    assert(structure_at(c, 4, sp) && sp.name == "kind" && sp.depth == 0);
+    assert(structure_at(c, 5, sp) && sp.name == "unparsed" && sp.depth == 0 && sp.length == 1);
+    assert(structure_at(c, 6, sp) && sp.name == "sum");
+    assert(structure_at(c, 7, sp) && sp.name == "k");
+    assert(structure_level(c, 8, 0, sp) && sp.name == "c" && sp.length == 3);
+    assert(structure_at(c, 8, sp) && sp.name == "a");
+    assert(structure_at(c, 9, sp) && sp.name == "unparsed" && sp.length == 2);
+    assert(structure_at(c, 11, sp) && sp.name == "after");
+    assert(structure_level(c, 12, 0, sp) && sp.name == "late" && sp.length == 1);
+    assert(structure_at(c, 12, sp) && sp.name == "yes");
+
+    structure_test_fuzz(() => new ScriptStructure(s), doc, 3000);
+}
+
 // find() takes the nearest of several patterns, even when a longer one
 // crosses a read step and a shorter one matches inside it.
 unittest
