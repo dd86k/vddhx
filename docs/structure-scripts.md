@@ -614,7 +614,7 @@ if (peek!(char[8]) == "EFI PART") Gpt gpt; // test a signature before reading it
 if (peek(`x:50 4b 03 04`)) Zip zip;        // or match a pattern
 u8[0x10c58 - here()] gap;                  // up to a known offset
 u8[find(`x:50 4b 07 08`)] data;            // up to the next descriptor
-char[find(`x:00`)] text;                   // C string
+char[find(`x:00`) + 1] text;               // C string, NUL included
 u8[find(`x:ff x8:01..cf`, `x:ff x8:d8..ff`)] scan;  // JPEG scan data
 u8[code_counts.sum] symbols;               // JPEG Huffman table
 ```
@@ -738,6 +738,29 @@ struct Descriptor {
     u32 compressed_size;
     u32 uncompressed_size;
 }
+```
+
+### Null-terminated strings
+
+`find` gives the length up to the NUL, which stays unread. Read it as its own
+field, or count it in the string:
+
+```d
+char[find(`x:00`)] name;
+u8 terminator == 0;
+
+char[find(`x:00`) + 1] name;    // one field, NUL included
+```
+
+Without a NUL, `find` reaches the region's end, so `name` takes the rest and
+the terminator is cut (see [Errors and coverage](#errors-and-coverage)).
+
+`until` can't end a `char` or `u8` array, because those are one field. For
+UTF-16, `` find(`x:00 00`) `` can match across two characters at an odd offset.
+Read code units instead, one span each:
+
+```d
+u16[] name until (last() == 0);
 ```
 
 ## Limits
