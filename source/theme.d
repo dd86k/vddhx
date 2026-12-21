@@ -294,8 +294,8 @@ HexColors theme_hex()
 /// dentrite theme text from the schemes: a palette of every drawn side,
 /// `ui-window.fg` and `ui-window.bg` for `ui-window`, then UI_THEME over it.
 /// `size` is the text size in pixels of the UI and the `[hex]` panel, 0 keeps
-/// the defaults.
-string theme_text(int size = 0)
+/// the defaults. `ligatures` false turns them off in the editor font.
+string theme_text(int size = 0, bool ligatures = true)
 {
     string text = "# Generated from the vddhx color schemes, see theme_text.\n[palette]\n";
     foreach (size_t i; 0 .. SCHEMES.length)
@@ -309,6 +309,8 @@ string theme_text(int size = 0)
     text ~= UI_THEME;
     if (size > 0)
         text ~= theme_sizes(size);
+    if (ligatures == false)
+        text ~= NO_LIGATURES;
     return text;
 }
 
@@ -664,6 +666,19 @@ immutable ThemeEntry[] LIGHT = [
     ThemeEntry(Scheme.ui_hint,            rgb(140, 140, 150)),
     ThemeEntry(Scheme.ui_list_scrollbar,  rgb(170, 180, 200), rgb(230, 230, 236)),
 ];
+
+/// Editor font styles without ligatures. Code fonts often have theirs in
+/// `calt`, so that goes too.
+enum string NO_LIGATURES = `
+[textarea]
+features = noLigatures | noContextual
+
+[text.mono]
+features = noLigatures | noContextual
+
+[text.monoMuted]
+features = noLigatures | noContextual
+`;
 
 /// Library styles over the theme_text palette. Shadows, scrims and sizes keep
 /// dentrite's defaults. NOTE: a variant with colors of its own in code needs
@@ -1437,7 +1452,9 @@ unittest
     import dentrite.host : LibraryStyles;
     import dentrite.theme : Theme;
     import dentrite.dock : DockStyle;
+    import dentrite.text : Features;
     import dentrite.widgets.button : ButtonStyle;
+    import dentrite.widgets.textarea : TextAreaStyle;
     import hexgrid : HexStyle;
     import ui.crumbs : CrumbStyle;
     scope (exit) theme_defaults();
@@ -1448,6 +1465,7 @@ unittest
         assert(theme_use(name));
         new Theme(theme_text(), name).check!(LibraryStyles, HexStyle, CrumbStyle)();
         new Theme(theme_text(15), name).check!(LibraryStyles, HexStyle, CrumbStyle)();
+        new Theme(theme_text(15, false), name).check!(LibraryStyles, HexStyle, CrumbStyle)();
     }
 
     // Color lines reach the styles.
@@ -1463,4 +1481,9 @@ unittest
 
     // Text size reaches the hex panel.
     assert(new Theme(theme_text(15), "test").style!HexStyle(null).size == 15);
+
+    // Turning ligatures off reaches the script editor.
+    enum Features OFF = Features.noLigatures | Features.noContextual;
+    assert(t.style!TextAreaStyle("code").features == Features.none);
+    assert(new Theme(theme_text(15, false), "test").style!TextAreaStyle("code").features == OFF);
 }

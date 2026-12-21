@@ -54,6 +54,7 @@ struct Prefs
     int fontsize = FONT_SIZE;   /// Text size in points.
     string font;        /// UI font file or name, empty for the default.
     string monofont;    /// Hex panel and script editor font file or name, empty for the default.
+    bool ligatures = true; /// Ligatures in the editor font, never in the hex panel.
     string theme = "dark";        /// Theme name, built-in or a user file, or `auto`.
     string themeDark = "dark";    /// Ditto, `auto` with the OS in dark mode.
     string themeLight = "light";  /// Ditto, light mode.
@@ -76,8 +77,8 @@ enum Minimap
 immutable string[] PREFS_KEYS = [
     "columns", "charset", "endian", "writemode", "address", "minimap", "minimap-width",
     "breadcrumbs", "field-tooltips", "recent-files", "diff-caret", "diff-align", "fontsize",
-    "font", "monofont", "theme", "theme-dark", "theme-light", "status-format",
-    "status-selection",
+    "font", "monofont", "ligatures", "theme", "theme-dark", "theme-light",
+    "status-format", "status-selection",
 ];
 
 private enum string APPNAME = "vddhx";
@@ -246,6 +247,7 @@ bool prefs_set(ref Prefs p, string key, string value)
         return true;
     case "font":        p.font = value;     return true;
     case "monofont":    p.monofont = value; return true;
+    case "ligatures":   return prefs_bool(value, p.ligatures);
     // ddhx's keys. Empty puts back the default.
     case "status-format":
         p.statusFormat = value.length ? value : STATUS_FORMAT;
@@ -287,6 +289,7 @@ string prefs_get(ref const(Prefs) p, string key)
     case "fontsize":    return to!string(p.fontsize);
     case "font":        return prefs_quote(p.font);
     case "monofont":    return prefs_quote(p.monofont);
+    case "ligatures":   return p.ligatures ? "on" : "off";
     case "theme":       return p.theme;
     case "theme-dark":  return p.themeDark;
     case "theme-light": return p.themeLight;
@@ -573,6 +576,8 @@ unittest
     assert(prefs_get(p, "minimap") == "entropy");
     assert(prefs_set(p, "recent-files", "off") && p.recent == false);
     assert(prefs_get(p, "recent-files") == "off");
+    assert(prefs_set(p, "ligatures", "off") && p.ligatures == false);
+    assert(prefs_get(p, "ligatures") == "off");
     assert(prefs_set(p, "minimap-width", "32") && p.minimapWidth == 32);
     assert(prefs_get(p, "minimap-width") == "32");
     assert(prefs_set(p, "minimap-width", "4") == false);

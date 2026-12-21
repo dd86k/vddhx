@@ -44,6 +44,8 @@ line up, with gaps where one has bytes the other lacks.
   bytes are, so padding, code and compressed or encrypted data stand apart
   across the whole file. Toggle Minimap brings back the last mode.
 - **Settings**: Minimap width (`minimap-width`, 8 to 96 pixels).
+- **Settings**: Editor font ligatures (`ligatures off`), for the script editor.
+  The hex panel never uses them.
 - **View**: Flip Record Byte Order (`toggle-endian-record`) flips the byte
   order of the whole structure record at the caret.
 - **Tools**: Hash... adds SHA-3, SHAKE128, SHAKE256, BLAKE2b, BLAKE2s and

@@ -182,6 +182,8 @@ __gshared Signal!uint marksRead;
 __gshared uint themeFor = uint.max;
 /// Ditto.
 __gshared int sizeFor;
+/// Ditto, ligatures.
+__gshared bool ligaturesFor;
 
 /// Menu bar item and the command it runs.
 struct BarItem
@@ -344,7 +346,7 @@ void shell_frame()
     ui_pump();
     if (host_woken() || ui_jobs_busy())
         dirty = true;
-    if (theme_stamp() != themeFor || host_size() != sizeFor)
+    if (theme_stamp() != themeFor || host_size() != sizeFor || prefs.ligatures != ligaturesFor)
         shell_theme();
 
     ui_bytes_sync();
@@ -419,13 +421,14 @@ void shell_page_focus()
     host.setFocus(*n);
 }
 
-/// Apply the theme and text size in use.
+/// Apply the theme, text size and ligatures in use.
 void shell_theme()
 {
     themeFor = theme_stamp();
     sizeFor = host_size();
+    ligaturesFor = prefs.ligatures;
     textSize.set(sizeFor);
-    host.setTheme(new Theme(theme_text(sizeFor), "vddhx"));
+    host.setTheme(new Theme(theme_text(sizeFor, ligaturesFor), "vddhx"));
 }
 
 /// Breadcrumb trail shown above `v`, null without a strip.

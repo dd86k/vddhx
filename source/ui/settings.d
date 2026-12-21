@@ -296,6 +296,8 @@ Node settings_appearance()
         settings_font("Editor font", true),
         note(host_builtin() ? "Saved, but ignored: started with --builtin-font." :
             "A font file or name, empty for the default."),
+        field("", checkbox(bound(() => prefs.ligatures, (bool b) { prefs.ligatures = b; save(); }),
+            "Editor font ligatures")),
         field("Minimap", choice(MINIMAPS, () => cast(int) prefs.minimap,
             (int i) { prefs.minimap = cast(Minimap) i; save(); })),
         field("Minimap width", entry("Minimap width", () => prefs_get(prefs, "minimap-width"), (string s) {
