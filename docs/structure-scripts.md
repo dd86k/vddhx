@@ -224,6 +224,7 @@ The role decides the color and how the tooltip describes the field.
 | Role | For |
 |------|-----|
 | `@magic` | signatures and type tags |
+| `@version` | format and layout versions |
 | `@length` | sizes in bytes |
 | `@offset` | positions in the file |
 | `@count` | numbers of items |

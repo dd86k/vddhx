@@ -233,6 +233,7 @@ struct DslRole
 /// Every field role, in guide order.
 immutable DslRole[] DSL_ROLES = [
     DslRole("magic",     StructureRole.magic,     "signatures and type tags"),
+    DslRole("version",   StructureRole.version_,  "format and layout versions"),
     DslRole("length",    StructureRole.length,    "sizes in bytes"),
     DslRole("offset",    StructureRole.offset,    "positions in the file"),
     DslRole("count",     StructureRole.count,     "numbers of items"),

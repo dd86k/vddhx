@@ -529,7 +529,7 @@ unittest
         struct Sector within(4) { u8 a; @reserved u8[$] pad; }
         struct Hdr within(n) { u8 x; }
         struct Bad within(2) { u8 v == 1; u8 w; }
-        u8 n;
+        @version u8 n;
         Sector one;
         Sector[2] two;
         Sector small within(2);
@@ -543,6 +543,7 @@ unittest
     assert(structure_test_tiles(c, doc));
 
     StructureSpan sp;
+    assert(structure_at(c, 0, sp) && sp.role == StructureRole.version_);
     assert(structure_level(c, 1, 0, sp) && sp.name == "one" && sp.length == 4);
     assert(structure_at(c, 2, sp) && sp.name == "pad" && sp.length == 3);
     assert(structure_level(c, 5, 0, sp) && sp.name == "two" && sp.length == 4);

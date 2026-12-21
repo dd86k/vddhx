@@ -16,6 +16,7 @@ import std.algorithm.searching : canFind;
 import std.algorithm.mutation : remove, reverse;
 import std.conv : to;
 import std.format : format;
+import std.string : stripRight;
 import std.system : Endian;
 
 import ddhx.charset : Charset, ASCII;
@@ -36,6 +37,7 @@ enum StructureRole
 
     // Structure field roles.
     magic,
+    version_, // "version" is a D keyword
     length,
     offset,
     count,
@@ -155,7 +157,7 @@ StructureRole structure_classify(ubyte value, immutable(Charset)* set = &ASCII)
 /// field names.
 string structure_role_name(StructureRole role)
 {
-    return role != StructureRole.none ? role.to!string() : null;
+    return role != StructureRole.none ? role.to!string().stripRight("_") : null;
 }
 
 unittest
@@ -169,6 +171,7 @@ unittest
 
     assert(structure_role_name(StructureRole.printable) == "printable");
     assert(structure_role_name(StructureRole.length) == "length");
+    assert(structure_role_name(StructureRole.version_) == "version");
     assert(structure_role_name(StructureRole.none) is null);
 }
 

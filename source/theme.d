@@ -59,6 +59,7 @@ private Color theme_base(StructureRole role)
     case unmapped:   return theme_fg(Scheme.unmapped);
 
     case magic:      return theme_fg(Scheme.structure_magic);
+    case version_:   return theme_fg(Scheme.structure_version);
     case length:     return theme_fg(Scheme.structure_length);
     case offset:     return theme_fg(Scheme.structure_offset);
     case count:      return theme_fg(Scheme.structure_count);
@@ -113,6 +114,7 @@ enum Scheme
     minimap_entropy_mid, /// Ditto, middle of the ramp.
 
     structure_magic,        /// Structure field roles, see StructureRole.
+    structure_version,      /// Ditto.
     structure_length,       /// Ditto.
     structure_offset,       /// Ditto.
     structure_count,        /// Ditto.
@@ -199,6 +201,7 @@ immutable SchemeInfo[] SCHEMES = [
     SchemeInfo("minimap-entropy-mid", "Minimap entropy (mid)", HexColors.init.entropyMid),
 
     SchemeInfo("structure-magic",     "Magic field",     Color(240, 205, 115, 255)), // gold
+    SchemeInfo("structure-version",   "Version field",   Color(240, 135, 165, 255)), // rose
     SchemeInfo("structure-length",    "Length field",    Color(120, 195, 235, 255)), // sky blue
     SchemeInfo("structure-offset",    "Offset field",    Color(150, 170, 255, 255)), // periwinkle
     SchemeInfo("structure-count",     "Count field",     Color(105, 210, 185, 255)), // teal
@@ -615,6 +618,7 @@ immutable ThemeEntry[] LIGHT = [
     ThemeEntry(Scheme.minimap_entropy_mid, rgb(165,  90, 175)),
 
     ThemeEntry(Scheme.structure_magic,      rgb(170, 120,   0)),
+    ThemeEntry(Scheme.structure_version,    rgb(185,  40,  95)),
     ThemeEntry(Scheme.structure_length,     rgb( 20, 120, 170)),
     ThemeEntry(Scheme.structure_offset,     rgb( 60,  80, 200)),
     ThemeEntry(Scheme.structure_count,      rgb(  0, 130, 110)),
