@@ -1,18 +1,20 @@
 # VDS: vddhx structure scripts
 
 A VDS script describes a file format for the structure overlay: the colored
-spans, the `#` field list, and the tooltips that name each field. vddhx ships
-scripts for common formats, and a script of your own can add a new one or
-replace one.
+spans, the `#` field list navigation in the omnibar, and the tooltips that name
+each field. vddhx ships scripts for common formats, and a script of your own
+can add a new one or replace one.
 
 A script reads like a C declaration, from the top down. Each line
 reads a field from the file and names it. Byte literals are ddhx patterns,
-written the same way as in the find box.
+written the same way as in the find command.
 
 ```d
-structure "PNG" : be;
-detect `x:89 utf8:PNG x:0d 0a 1a 0a`;
+// Basic PNG example
+structure "PNG" : be;                 // Name and natural byte order
+detect `x:89 utf8:PNG x:0d 0a 1a 0a`; // (Optional) Detection pattern
 
+// Defines a chunk with some members having roles for colorization
 struct Chunk {
     @length u32 length;
     @magic char[4] type;
@@ -21,7 +23,9 @@ struct Chunk {
     @checksum u32 crc;
 }
 
+// Match signature, otherwise stop
 @magic u8[8] signature == `x:89 utf8:PNG x:0d 0a 1a 0a`;
+// Read chunks until the "IEND" chunk
 Chunk[] chunks until (last().type == "IEND");
 ```
 
@@ -50,61 +54,36 @@ folder:
 - Linux: `~/.config/vddhx/structures/` (or `$XDG_CONFIG_HOME/vddhx/structures/`)
 - Windows: `%LOCALAPPDATA%\vddhx\structures\`
 
-```sh
-mkdir -p ~/.config/vddhx/structures
-cp assets/structures/*.vds ~/.config/vddhx/structures/
-```
+vddhx creates it when a script is first saved.
 
-- **Detection:** opening a file tries each script, sorted by file name, and
-  the first whose `detect` pattern matches is used. Your scripts are tried
-  before the shipped ones, so a script can replace one.
-- **Picking:** Tools > Set Structure lists every script, with or without
-  `detect`, None, and Automatic. Tools > Open Structure Script loads any
-  `.vds` file, starting in the folder above. The file remembers what was
-  picked for it, and saving a script from a tab on the file counts as a pick,
-  so the next open shows the same script without `detect`. Automatic forgets
-  the pick and detects again. Picks follow the file's path and are kept beside
-  the recent files, so `recent-files off` keeps none.
-- **Editing:** Tools > Edit Structure Script opens a script tab beside the
-  file. The tab starts from the script the file was parsed with. If the file
-  used a shipped script, it starts from a copy of that script, and
-  otherwise from an `"Untitled"` stub, its name selected for you to type
-  over, with a `detect` of the file's first bytes commented out. Every edit
-  that compiles is shown on the file at once, whether or not `detect` matches it.
-  Ctrl+S saves the script to the folder above, naming a new script after its
-  format. Script > Open loads another script file into the tab, and Script >
-  Show Script Folder opens that folder in your file manager. Closing the tab without saving puts back what the saved scripts give.
-- **Jumping:** F12 jumps between bytes and script. In the hex view it puts
-  the script tab's caret on the declaration of the field under the caret,
-  opening the tab if needed. In the script tab, also from the right-click menu
-  as Show in Hex View, it selects the bytes made by the field declared on the
-  caret line, and pressing it again moves on to the next ones, back to the
-  first after the last. A field declared in an imported file names its file
-  and line instead.
-- **Reloading:** other files read the scripts again when they are opened. The
-  script tab applies its script again when a file it imports changes.
-- **Errors:** a script that doesn't compile is skipped. Its error shows in the
-  status bar as `file:line:col: message` and is also written to the log.
-  Errors while running are logged once per document, with their line and
-  column. In the script tab, both show under the editor, and Show puts the
-  caret on them. The editor underlines compile errors in red and errors while
-  running in yellow, with the message on hover.
-- **Roles:** typing `@` in the script tab lists the field roles with their
-  colors. Typing narrows the list, Up and Down pick, Enter or Tab puts the
-  role in, Escape closes it, and Ctrl+Space opens it again on a role.
-- **Built-ins:** two letters where a value goes (after `(`, `[`, `,` or an
-  operator) list the built-ins that start with them, `here()`, `peek!T`,
-  `peek(PATTERN)`, `find(...)` and `last()`, with what each gives. The same
-  keys apply, and Ctrl+Space opens the list on any word.
+**Detection** tries each script in file name order when a file opens, and
+the first whose `detect` matches is used. User scripts are tried before
+bundled scripts. A script without `detect` is never picked on open.
 
-The shipped scripts, in `assets/structures`, cover PNG, JPEG, GIF, RIFF (WAV,
-AVI, WebP), BMP and ZIP. They are built into vddhx, so copying them is only
-needed to change one.
+**Picking** a script by hand is done with _Tools > Set Structure..._, which
+lists every script, None, and Automatic. The pick is remembered per file, and
+Automatic forgets it. _Tools > Open Structure Script..._ loads any `.vds`
+file, and _Tools > Edit Structure Script_ opens a script tab beside the file,
+starting from the script in use. Saving it counts as a pick.
+
+**Jumping** between the hex view and the script editor is done with F12 or
+the context menu. From the script, pressing F12 again selects the field's
+next instance.
+
+**Roles** are given to fields marked with `@role`, and color them in the hex
+view. Role colors can be tweaked in settings.
+
+**Errors** from a script that doesn't compile show in the status bar and the
+log as `file:line:col: message`, and the script is skipped. The script editor
+underlines them in red, and errors while running in yellow.
+
+The shipped scripts, in this source tree, at `assets/structures`, cover a few
+common formats. They are built into vddhx, and a user script with the same
+`structure` name replaces the bundled one.
 
 ## Walkthrough
 
-A full script for PNG, the one in `assets/structures/png.vds`:
-
+Given this PNG script example:
 ```d
 // PNG: signature, then chunks. Only IHDR is split into fields.
 structure "PNG" : be;                       // (1)
@@ -128,33 +107,60 @@ struct Chunk {                              // (3)
 }
 
 @magic u8[8] signature == `x:89 utf8:PNG x:0d 0a 1a 0a`;  // (8)
-Chunk[] chunks until (last().type == "IEND");               // (9)
+Chunk[] chunks until (last().type == "IEND");             // (9)
 u8[$] trailing_data;                                      // (10)
 ```
 
-1. The name shown in the UI, then the byte order: `be` (big-endian) or `le`
+1. Name, as shown, and natural byte order: `be` (big-endian) or `le`
    (little-endian).
-2. The script is used when the file starts with these bytes.
+2. (Optional) Auto-detection pattern.
 3. A struct is a group of fields that shows up as one container in the
    overlay.
 4. Read a big-endian 32-bit number, name it `length`, and color it as a
    length. Later fields can use `length` as a value.
-5. Name this chunk's container after its type, so the `#` list shows `IHDR`,
-   `IDAT`, `IEND` instead of `chunks` each time.
+5. Name this chunk's container after its type, so the `#` navigation list
+   shows `IHDR`, `IDAT`, `IEND` instead of `chunks` each time.
 6. Fields can depend on values read earlier.
 7. `length` bytes, shown as a single field.
-8. The statements at the top level run in order. A check after the name stops
+8. The statements are run in order. A check after the name stops
    the parse if the bytes don't match.
 9. Read chunks until the newest one, `last()`, is `IEND`.
 10. `$` is the number of bytes left. The `_` in a name shows as a space, so
-    this field is labeled "trailing data".
+    this field is labeled "trailing data". Leftover bytes get that label
+    anyway, so the line is optional.
 
-Nothing in a script returns a value. Each field declaration reads its bytes
-right away, registers a span, and moves the cursor past them.
+Nothing returns a value. Each declaration consumes its bytes
+right away, registers a span, and updates the cursor.
+
+### The cursor
+
+The cursor is the offset of the next byte to read, given by `here()`. Only
+field declarations move it. `peek` and `find` look ahead without moving it.
+
+`find` counts from the cursor, so its value is already a length and the match
+itself is not included:
+
+```
+offset  04 05 06 07 08 09 0a 0b 0c
+bytes   66 6f 6f 2e 62 69 6e 00 ..
+        ^                    ^
+        here() = 0x04 (4)    match at 0x0b (11)
+        |<-- find = 7 ------>|
+```
+
+So a `find()` expression can be used for a NUL-terminated string:
+
+```d
+char[find(`x:00`)] name;    // reads 04..0a, here() = 0x0b
+u8 nul;                     // reads 0b, here() = 0x0c
+```
+
+Subtracting `here()` from `find(...)` counts the cursor twice. Use
+`find(...) + 1` to take the match's first byte along, as with C strings.
 
 ## Lexical rules
 
-- **Comments:** `// line`, `/* block */`, and nesting `/+ block +/`, as in D.
+- **Comments:** `// line`, `/* block */`, and nesting `/+ block +/`.
 - **Integers:** `42`, `0x2A`, `0b101010`, with `_` as a separator
   (`0x8000_0000`). All integers are 64-bit signed.
 - **Floating:** `1.5`, `0.25`.
@@ -168,11 +174,11 @@ right away, registers a span, and moves the cursor past them.
   `?` for any byte, and `u16:1..9` for a range. `*` isn't allowed because a
   pattern needs a fixed length. Numbers in a pattern are encoded in the byte
   order currently in force.
-- **Reserved words:** `be case default else enum false if in inline le
-  structure struct switch true union until within`. They can't be used as
-  field names. Built-ins are called (`here()`, `find(...)`) and `name`, `order`,
-  `detect` and `import` only mean something at the start of a statement, so
-  fields may take those names.
+- **Reserved words:** `be`, `case`, `default`, `else`, `enum`, `false`, `if`,
+  `in`, `inline`, `le`, `structure`, `struct`, `switch`, `true`, `union`,
+  `until`, `within`. They can't be used as field names. Built-ins are called
+  (`here()`, `find(...)`) and `name`, `order`, `detect` and `import` only
+  mean something at the start of a statement, so fields may take those names.
 
 ## Header
 
@@ -181,16 +187,17 @@ structure "Name" : le | be;
 detect PATTERN [| PATTERN ...];
 ```
 
-- `structure` comes first and appears once. The name is shown in the UI and
-  the log. Name the format, not the file extension: `"ESP32 App Image"`, not
-  `"BIN"`. A file without it is a [library](#imports-and-libraries).
-- The byte order is required. It applies to every number field unless the
-  field or an `order =` statement overrides it. For a format where the order
-  doesn't matter, or one that sets it from its own bytes, pick either.
+- `structure` comes first and appears once. The name is the format name
+  shown in the UI, and can be anything: `"ESP32 App Image"`, not `"BIN"`. A
+  file without it is a [library](#imports-and-libraries).
+  - The natural byte order is required. It applies to every number field
+    unless the field or an `order =` statement overrides it. For a format
+    where the order doesn't matter, or one that sets it from its own bytes,
+    pick either.
 - `detect` lists patterns that are matched against the first 64 bytes of the
   file. Any one of them matching is enough, and `detect` may appear several
-  times. A script without one is never picked on open, only with
-  Tools > Set Structure. That suits firmware and other formats with no magic.
+  times. It is optional: a script without it is only used when picked, which
+  suits firmware and other formats with no magic.
 
 ```d
 detect `x:50 4b 03 04` | `x:50 4b 05 06`;
@@ -270,18 +277,14 @@ u8 kind != 0;
 The field is registered first, and then the check runs. A failed check stops
 the enclosing region (see [Errors and coverage](#errors-and-coverage)).
 
-Comparisons follow D, without converting between bytes and numbers. A single
-`char` is one code unit, a number. `char[]` and `u8[]` are bytes.
+- A single char is a code unit, a number. char[] and u8[]
+  are bytes. Bytes and numbers never convert between each other.
 - Numbers compare with numbers, including floats and single `char` fields:
   `char c == 'A'`, `u8 digit == c - '0'`. Signed types read as signed, so
   `i8 x == 0xFF` is false when the byte is FF, because `x` is -1.
 - `char` and `u8` arrays compare with strings byte for byte, so
   `char[4] type == "IHDR"` works.
-- Bytes compared with a number is a compile error, with a hint:
-  `char c == "A"` reports `c is one character, compare it with 'A'`, and
-  `char[4] type == 1` reports `type is bytes, compare it with a string or a
-  pattern`. The same applies to `in` lists, `switch` cases and `==` anywhere
-  in an expression, when the types are known before running.
+- Bytes compared with a number is a compile error.
 - Patterns compare with bytes of the same length, using `?` and ranges:
   ``u8[4] sig == `x:7f utf8:ELF` ``.
 
@@ -310,8 +313,8 @@ Record[] records;
   whose fields are all inside a false `if` would repeat forever.
 - Elements of a struct array are each a container named after the array field,
   or after their `name =`. Elements of an inline struct array have no
-  container, so their fields sit directly beside each other. Elements of a number array are named `x[0]`,
-  `x[1]`, and so on.
+  container, so their fields sit directly beside each other. Elements of a
+  number array are named `x[0]`, `x[1]`, and so on.
 - Struct arrays at the top level are reparsed one element at a time after an
   edit. This keeps large files fast, so prefer `Chunk[] chunks;` at the top
   level over wrapping the whole file in one struct.
@@ -406,10 +409,13 @@ struct Entry {
 A union reads the same bytes several ways. Each statement in it starts at
 the union's offset, and the union is as long as the longest one.
 
+Only the first member that reads bytes is shown in the UI. The others give
+values only: `w.high` below works, but has no color or `#` entry.
+
 ```d
 union Word {
     u32 raw;
-    { u16 low; u16 high; }        // a block is one member, read in order
+    { u16 low; u16 high; }  // a block is one member, read in order
     f32 real;
 }
 
@@ -418,10 +424,6 @@ if (w.high == 0)
     u8[w.low] data;
 ```
 
-- Bytes can show only one field, so the first statement that reads bytes
-  makes the spans. The others are read for their values only: `w.high`
-  works, but they have no colors, no entry in the `#` list and no F12 target.
-  Put the member to show first.
 - When the shown member is shorter than the union, the rest of the union
   becomes an "unparsed" span.
 - `if`, `switch` and blocks are members too, each read in order from the
@@ -530,7 +532,7 @@ order = byte_order == "II" ? le : be;
 
 ## Control flow
 
-```
+```d
 if (cond) statement [else statement]
 { statements }
 switch (expr) {
@@ -602,7 +604,7 @@ As in C, `&` binds looser than `==`, so write `(flags & 8) == 8`, not
 | `peek!T` | a number of type `T` read at the cursor without moving it, in the order in force. 0 past the end of the file |
 | `peek!(char[N])`, `peek!(u8[N])` | the next `N` bytes, without moving, to compare with a string or a pattern. At most 8 bytes, shorter at the end of the file |
 | `peek(PATTERN)` | whether the bytes at the cursor match the pattern, false at the end of the file. At most 8 bytes |
-| `find(PATTERN, ...)` | distance to the nearest match of any of the patterns, or to the region's end if there is none. Each pattern is at most 8 bytes |
+| `find(PATTERN, ...)` | distance to the nearest match of any of the patterns, or to the region's end if there is none. Each pattern is at most 8 bytes. See [The cursor](#the-cursor) |
 | `find(PATTERN, ..., MAX)` | same, scanning at most `MAX` bytes. The whole match has to fit in them. Without a match, `MAX` or the distance to the region's end, whichever is less. A `MAX` of 0 or less is returned as is |
 | `last()` | newest element, only in `until (...)` |
 | `x.length` | element count of an array, or byte count of a `char`/`u8` field |
