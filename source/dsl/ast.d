@@ -35,7 +35,7 @@ enum ExprKind : ubyte
     dollar,    // bytes left in the enclosing scope
     last,      // newest element, in until
     peek,      // peek!T, peek!(T[N]), peek(PATTERN)
-    find,      // find(pattern, ...)
+    find,      // find(pattern, ..., max)
 }
 
 /// ddhx pattern literal, encoded once per byte order.
@@ -68,7 +68,8 @@ final class Expr
     ScriptPattern[] pats;
     /// Operator.
     Op op;
-    /// Operands (cond: a ? b : c, member: a.text, peek!(T[a]): byte count).
+    /// Operands (cond: a ? b : c, member: a.text, peek!(T[a]): byte count,
+    /// find: most bytes to scan, or null).
     Expr a, b, c;
     /// Right side of `in`.
     Expr[] list;

@@ -603,6 +603,7 @@ As in C, `&` binds looser than `==`, so write `(flags & 8) == 8`, not
 | `peek!(char[N])`, `peek!(u8[N])` | the next `N` bytes, without moving, to compare with a string or a pattern. At most 8 bytes, shorter at the end of the file |
 | `peek(PATTERN)` | whether the bytes at the cursor match the pattern, false at the end of the file. At most 8 bytes |
 | `find(PATTERN, ...)` | distance to the nearest match of any of the patterns, or to the region's end if there is none. Each pattern is at most 8 bytes |
+| `find(PATTERN, ..., MAX)` | same, scanning at most `MAX` bytes. The whole match has to fit in them. Without a match, `MAX` or the distance to the region's end, whichever is less. A `MAX` of 0 or less is returned as is |
 | `last()` | newest element, only in `until (...)` |
 | `x.length` | element count of an array, or byte count of a `char`/`u8` field |
 | `x.last` | newest element of an array |
@@ -615,6 +616,7 @@ if (peek(`x:50 4b 03 04`)) Zip zip;        // or match a pattern
 u8[0x10c58 - here()] gap;                  // up to a known offset
 u8[find(`x:50 4b 07 08`)] data;            // up to the next descriptor
 char[find(`x:00`) + 1] text;               // C string, NUL included
+char[find(`x:00`, 16)] label;              // up to a NUL, 16 bytes at most
 u8[find(`x:ff x8:01..cf`, `x:ff x8:d8..ff`)] scan;  // JPEG scan data
 u8[code_counts.sum] symbols;               // JPEG Huffman table
 ```
@@ -755,6 +757,23 @@ char[find(`x:00`) + 1] name;    // one field, NUL included
 Without a NUL, `find` reaches the region's end, so `name` takes the rest and
 the terminator is cut (see [Errors and coverage](#errors-and-coverage)).
 
+When the string ends at a NUL or at a maximum length, whichever comes first,
+give `find` the limit. To count the NUL, search one byte less, since the `+ 1`
+applies without a match too:
+
+```d
+char[find(`x:00`, length)] name;            // NUL left unread
+char[find(`x:00`, length - 1) + 1] name;    // NUL included, length bytes at most
+```
+
+A fixed-size field padded with NULs, like a PE section name, has no NUL when
+the text fills it:
+
+```d
+char[find(`x:00`, 8)] name;
+u8[8 - name.length] padding;    // none when name takes all 8
+```
+
 `until` can't end a `char` or `u8` array, because those are one field. For
 UTF-16, `` find(`x:00 00`) `` can match across two characters at an odd offset.
 Read code units instead, one span each:
@@ -769,7 +788,8 @@ u16[] name until (last() == 0);
   far ahead by offset, like TIFF directories or the ZIP central directory read
   by its offset, can't be followed.
 - `find` patterns are at most 8 bytes, the look-ahead the incremental parser
-  allows. A search scans at most to the end of the enclosing region.
+  allows. A search scans at most to the end of the enclosing region,
+  or `MAX` bytes when given.
 - The overlay shows 8 levels of nesting. Deeper containers are flattened into
   the eighth level, and their fields still show.
 - Comparing or naming from a field reads at most 64 KiB of it.

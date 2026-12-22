@@ -261,7 +261,7 @@ immutable DslBuiltin[] DSL_BUILTINS = [
     DslBuiltin("here", "here()", "here()", "current offset in the file"),
     DslBuiltin("peek", "peek!T", "peek!", "number at the cursor, not moving it"),
     DslBuiltin("peek", "peek(PATTERN)", "peek(", "whether the bytes at the cursor match"),
-    DslBuiltin("find", "find(PATTERN, ...)", "find(", "distance to the nearest match"),
+    DslBuiltin("find", "find(PATTERN, ..., MAX)", "find(", "distance to the nearest match"),
     DslBuiltin("last", "last()", "last()", "newest element, in until (...)"),
 ];
 
@@ -993,6 +993,11 @@ private struct Parser
             expect(Tok.lparen);
             do
             {
+                if (e.pats.length && at(Tok.pattern) == false)
+                {
+                    e.a = expr();
+                    break;
+                }
                 Token p = expect(Tok.pattern);
                 e.pats ~= pattern(p);
                 if (e.pats[$ - 1].length > STRUCTURE_LOOKAHEAD)
@@ -1426,6 +1431,10 @@ unittest
     assertThrown!ScriptError(dsl_compile(H ~ "u8[find(`x:00`, `x:00 *`)] x;"));    // '*' in any
     assertThrown!ScriptError(dsl_compile(H ~ "u8[find(`x:00`,)] x;"));
     dsl_compile(H ~ "u8[find(`x:00`, `x:ff x8:01..cf`)] x;");
+    dsl_compile(H ~ "u8 n; u8[find(`x:00`, `x:ff`, n - 1) + 1] x;");
+    assertThrown!ScriptError(dsl_compile(H ~ "u8[find(4)] x;"));
+    assertThrown!ScriptError(dsl_compile(H ~ "u8[find(`x:00`, 4, `x:ff`)] x;"));  // limit goes last
+    assertThrown!ScriptError(dsl_compile(H ~ "u8[find(`x:00`, nope)] x;"));
     assertThrown!ScriptError(dsl_compile(H ~ "u8[find(`x:00 01 02 03 04 05 06 07 08`)] x;"));
     // peek by type, by byte array, and by pattern, all within the look-ahead.
     dsl_compile(H ~ "if (peek!(char[8]) == \"EFI PART\" && peek!(u8[2]) == `x:45 46`) u8 a;\n" ~

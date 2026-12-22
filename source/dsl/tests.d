@@ -578,6 +578,44 @@ unittest
     assert(structure_at(c, 0, sp) && sp.name == "head" && sp.length == 16_383);
 }
 
+// find() with a limit: a field ended by a byte or by its length.
+unittest
+{
+    Script s = dsl_compile("structure \"T\" : le; detect `x:03`;\n" ~
+        "struct S { u8 n; char[find(`x:00`, n - 1) + 1] text; }\n" ~
+        "S[4] s; u8[find(`x:aa bb`, 6) - 3] cut; u8[find(`x:aa bb`, 4)] fit; u8[find(`x:77`, 99)] rest;");
+    // NUL inside, NUL on the last byte, no NUL, no bytes. Then 0xbb falls
+    // outside the limit of cut.
+    ubyte[] doc = [ 3, 0x41, 0, 2, 0x42, 0, 2, 0x43, 0x44, 0,
+        1, 1, 1, 1, 1, 0xaa, 0xbb, 5 ];
+    StructureCache c = run(s, doc);
+    assert(structure_test_tiles(c, doc));
+    StructureSpan sp;
+    assert(structure_at(c, 1, sp) && sp.name == "text" && sp.length == 2);
+    assert(structure_at(c, 4, sp) && sp.name == "text" && sp.length == 2);
+    assert(structure_at(c, 7, sp) && sp.name == "text" && sp.length == 2);
+    assert(structure_at(c, 9, sp) && sp.name == "n");
+    assert(structure_at(c, 10, sp) && sp.name == "cut" && sp.length == 3);
+    assert(structure_at(c, 13, sp) && sp.name == "fit" && sp.length == 2);
+    assert(structure_at(c, 15, sp) && sp.name == "rest" && sp.length == 3);
+    structure_test_fuzz(() => new ScriptStructure(s), doc, 2000);
+}
+
+// PE section names: NUL padded, no NUL when all 8 bytes are used.
+unittest
+{
+    Script s = dsl_compile("structure \"T\" : le; detect `x:2e`;\n" ~
+        "struct S { char[find(`x:00`, 8)] text; u8[8 - text.length] padding; }\nS[2] s; u8 end;");
+    ubyte[] doc = cast(ubyte[]) ".text\0\0\0.textbss!".dup;
+    StructureCache c = run(s, doc);
+    assert(structure_test_tiles(c, doc));
+    StructureSpan sp;
+    assert(structure_at(c, 0, sp) && sp.name == "text" && sp.length == 5);
+    assert(structure_at(c, 5, sp) && sp.name == "padding" && sp.length == 3);
+    assert(structure_at(c, 8, sp) && sp.name == "text" && sp.length == 8);
+    assert(structure_at(c, 16, sp) && sp.name == "end");
+}
+
 // .sum adds the bytes of a u8 array or the elements of a number array.
 unittest
 {

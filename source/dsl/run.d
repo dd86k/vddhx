@@ -1061,15 +1061,20 @@ final class ScriptStructure : IStructure
     }
 
     /// Distance from the cursor to the nearest match of any of `pats` in the
-    /// region, or to the region's end.
-    long find(ScriptPattern[] pats, ref Env env)
+    /// region, or to the region's end. Matches fit in `most` bytes, which is the
+    /// distance without one. 0 or less comes back as is.
+    long find(ScriptPattern[] pats, long most, ref Env env)
     {
+        if (most <= 0)
+            return most;
         bool big = current() == StructureOrder.big;
         size_t longest;
         foreach (ScriptPattern p; pats)
             longest = max(longest, p.length);
         long from = b.at;
         long end = lim(env.limit);
+        if (most < end - from)
+            end = from + most;
         ubyte[] buf = new ubyte[16 * 1024];
         long pos = from;
         while (pos < end)
@@ -1204,7 +1209,7 @@ final class ScriptStructure : IStructure
             }
             return read(e.type.scalar, b.at, current());
         case ExprKind.find:
-            return vint(find(e.pats, env));
+            return vint(find(e.pats, e.a is null ? long.max : integer(eval(e.a, env), e.a), env));
         }
     }
 
