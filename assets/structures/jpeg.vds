@@ -81,16 +81,9 @@ struct Segment {
     @magic Marker marker;
     @length u16 length;
     switch (marker) {
-    case Marker.DHT: name = "DHT";
-    case Marker.JPG: name = "JPG";
-    case Marker.DAC: name = "DAC";
-    case Marker.SOS: name = "SOS";
-    case Marker.DQT: name = "DQT";
-    case Marker.DNL: name = "DNL";
-    case Marker.DRI: name = "DRI";
-    case Marker.DHP: name = "DHP";
-    case Marker.EXP: name = "EXP";
-    case Marker.COM: name = "COM";
+    case Marker.DHT, Marker.JPG, Marker.DAC, Marker.SOS, Marker.DQT, Marker.DNL,
+        Marker.DRI, Marker.DHP, Marker.EXP, Marker.COM:
+        name = marker;
     default:
         name = marker >= Marker.APP0 && marker <= Marker.APP15 ? "APP" ~ (marker - Marker.APP0)
             : marker >= Marker.JPG0 && marker <= Marker.JPG13 ? "JPG" ~ (marker - Marker.JPG0)

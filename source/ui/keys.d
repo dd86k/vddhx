@@ -35,6 +35,7 @@ import ui.complete : complete_shown;
 import ui.inspector : inspector_shown;
 import ui.script : script_caret_line, script_shown_marks, script_shown_problem,
     script_shown_selection, script_wait;
+import dsl.parser : DSL_ROLES;
 import dsl.run : ScriptStructure;
 import structure : StructureSpan, structure_at, structure_impl, structure_name;
 
@@ -1207,7 +1208,7 @@ void keys_script(ref const(Files) f)
     // `@` in code lists the field roles, typing filters, keys pick.
     expect(complete_shown() is null, "no role list before `@`");
     type("@");
-    expect(complete_shown().length == 11, "`@` lists every role");
+    expect(complete_shown().length == DSL_ROLES.length, "`@` lists every role");
     type("c");
     expect(complete_shown() == [ "count", "checksum" ], "typing filters the roles");
     press(Key.down);
@@ -1224,7 +1225,7 @@ void keys_script(ref const(Files) f)
     press(Key.escape);
     expect(complete_shown() is null && script_caret_line(v) == "@", "Escape closes the list alone");
     press(Key.space, CTRL);
-    expect(complete_shown().length == 11, "Ctrl+Space opens it again");
+    expect(complete_shown().length == DSL_ROLES.length, "Ctrl+Space opens it again");
     type("x");
     expect(complete_shown() is null, "no role starts with the name, no list");
     type("\n// @");

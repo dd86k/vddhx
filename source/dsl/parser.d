@@ -200,7 +200,7 @@ private void merge(Script s, Script lib, ref const(ImportDecl) im)
 
 /// Names a field can't take.
 immutable string[] DSL_RESERVED = [
-    "be", "case", "default", "else", "enum", "false", "if", "in", "inline", "le",
+    "at", "be", "case", "default", "else", "enum", "false", "if", "in", "inline", "le",
     "structure", "struct", "switch", "true", "union", "until", "within",
 ];
 
@@ -263,6 +263,7 @@ immutable DslBuiltin[] DSL_BUILTINS = [
     DslBuiltin("peek", "peek(PATTERN)", "peek(", "whether the bytes at the cursor match"),
     DslBuiltin("find", "find(PATTERN, ..., MAX)", "find(", "distance to the nearest match"),
     DslBuiltin("last", "last()", "last()", "newest element, in until (...)"),
+    DslBuiltin("index", "index()", "index()", "number of the current array element"),
 ];
 
 /// Role named `name`, or none (not a field role).
@@ -294,6 +295,7 @@ private struct Parser
 {
     Token[] toks;
     size_t pos;
+    bool elements; // in a struct or an until condition, where index() works
 
     /// Current token.
     ref Token cur() return
@@ -515,6 +517,9 @@ private struct Parser
         d.union_ = kind == "union";
         d.line = nameTok.line;
         d.col = nameTok.col;
+        elements = true;
+        scope (exit)
+            elements = false;
         if (takeWord("within"))
         {
             expect(Tok.lparen);
@@ -707,7 +712,18 @@ private struct Parser
                 if (st.until)
                     fail(clause, "second until");
                 expect(Tok.lparen);
+                bool outer = elements;
+                elements = true;
                 st.until = expr();
+                elements = outer;
+                expect(Tok.rparen);
+            }
+            else if (takeWord("at"))
+            {
+                if (st.at)
+                    fail(clause, "second at");
+                expect(Tok.lparen);
+                st.at = expr();
                 expect(Tok.rparen);
             }
             else
@@ -863,13 +879,22 @@ private struct Parser
         return e;
     }
 
-    /// Member access.
+    /// Member access and indexing.
     Expr postfix()
     {
         Expr e = primary();
         while (true)
         {
             Token t = cur;
+            if (take(Tok.lbracket))
+            {
+                Expr x = node(ExprKind.index, t);
+                x.a = e;
+                x.b = expr();
+                expect(Tok.rbracket);
+                e = x;
+                continue;
+            }
             if (take(Tok.dot) == false)
                 return e;
             Expr m = node(ExprKind.member, t);
@@ -955,6 +980,12 @@ private struct Parser
             expect(Tok.lparen);
             expect(Tok.rparen);
             return node(ExprKind.last, t);
+        case "index":
+            expect(Tok.lparen);
+            expect(Tok.rparen);
+            if (elements == false)
+                fail(t, "index() is the current array element's number, use it in a struct or until (...)");
+            return node(ExprKind.element, t);
         case "peek":
             Expr e = node(ExprKind.peek, t);
             if (take(Tok.lparen))
@@ -1115,6 +1146,7 @@ private void check(Script s, Stmt st, ref Stmt[][string] own, Stmt[][string] out
         checkExpr(s, st.count, own, outer, null);
         checkExpr(s, st.check, own, outer, null);
         checkExpr(s, st.within, own, outer, null);
+        checkExpr(s, st.at, own, outer, null);
         checkExpr(s, st.until, own, outer, st);
         break;
     case StmtKind.name:
@@ -1186,11 +1218,21 @@ private void checkExpr(Script s, Expr e, ref Stmt[][string] own, Stmt[][string] 
                     failAt(e.line, e.col, format("%s has no member '%s'", d.name, e.text));
                 e.kind = ExprKind.integer;
                 e.value = *v;
+                e.type.enumDef = *d;
                 e.a = null;
                 return;
             }
         }
         checkExpr(s, e.a, own, outer, until);
+        return;
+    case ExprKind.index:
+        checkExpr(s, e.a, own, outer, until);
+        checkExpr(s, e.b, own, outer, until);
+        Form indexed = staticOf(e.a, own, outer, until).form;
+        if (indexed != Form.unknown && indexed != Form.array && indexed != Form.text)
+            failAt(e.line, e.col, format("%s can't be indexed", formName(indexed)));
+        if (keep(e.a, own, outer, until) == false && indexed != Form.text)
+            failAt(e.line, e.col, "can't tell which array this indexes");
         return;
     case ExprKind.last:
         if (until is null)
@@ -1231,6 +1273,34 @@ private void checkExpr(Script s, Expr e, ref Stmt[][string] own, Stmt[][string] 
         break;
     default:
     }
+}
+
+/// Have the arrays `e` may stand for keep their elements. False if none is
+/// known.
+private bool keep(Expr e, ref Stmt[][string] own, Stmt[][string] outer, Stmt until)
+{
+    Stmt[] decls;
+    if (e.kind == ExprKind.cond)
+    {
+        bool b = keep(e.b, own, outer, until);
+        return keep(e.c, own, outer, until) && b;
+    }
+    if (e.kind == ExprKind.ident)
+    {
+        if (Stmt[]* found = e.text in own)
+            decls = *found;
+        else if (outer !is null)
+            decls = outer.get(e.text, null);
+    }
+    else if (e.kind == ExprKind.member)
+    {
+        Static a = staticOf(e.a, own, outer, until);
+        if (a.form == Form.record && a.def !is null)
+            decls = a.def.declared.get(e.text, null);
+    }
+    foreach (Stmt st; decls)
+        st.indexed = true;
+    return decls.length > 0;
 }
 
 /// Kind of value an expression has, as far as it's known before running.
@@ -1292,7 +1362,7 @@ private Static staticOf(Expr e, ref Stmt[][string] own, Stmt[][string] outer, St
     final switch (e.kind)
     {
     case ExprKind.integer, ExprKind.floating, ExprKind.boolean, ExprKind.unary,
-        ExprKind.here, ExprKind.dollar, ExprKind.find:
+        ExprKind.here, ExprKind.dollar, ExprKind.find, ExprKind.element:
         return Static(Form.number);
     case ExprKind.peek:
         if (e.a !is null)
@@ -1326,6 +1396,11 @@ private Static staticOf(Expr e, ref Stmt[][string] own, Stmt[][string] outer, St
         if (e.text == "last" && a.form == Form.array)
             return a.def !is null ? Static(Form.record, a.def) : Static(Form.number);
         return Static.init;
+    case ExprKind.index:
+        Static a = staticOf(e.a, own, outer, until);
+        if (a.form == Form.text || (a.form == Form.array && a.def is null))
+            return Static(Form.number);
+        return a.form == Form.array ? Static(Form.record, a.def) : Static.init;
     case ExprKind.last:
         return until !is null ? elementStatic(until) : Static.init;
     case ExprKind.binary:
@@ -1462,6 +1537,17 @@ unittest
     assertThrown!ScriptError(dsl_compile(H ~ "struct S within(1 { u8 a; } S s;"));
     assertThrown!ScriptError(dsl_compile("structure \"T\" : le; detect `nope`;")); // no prefix
 
+    // at(), indexing and index().
+    Stmt[] tops = dsl_compile(H ~ "struct S { u8 a at(4 + index()); } " ~
+        "S[2] s at(8) within(2); S[2] t; u8[s[1].a] b;").top;
+    assert(tops[0].at && tops[0].indexed && tops[1].indexed == false);
+    dsl_compile(H ~ "struct S { u8[2] a; u16[2] b; } S[2] s; u8 c == s[0].a[1] + s.last.b[1];");
+    assertThrown!ScriptError(dsl_compile(H ~ "u8 at;"));
+    assertThrown!ScriptError(dsl_compile(H ~ "u8 a at(1) at(2);"));
+    assertThrown!ScriptError(dsl_compile(H ~ "u8 a at(nope);"));
+    assertThrown!ScriptError(dsl_compile(H ~ "u8 a; u8 b == a[0];"));
+    assertThrown!ScriptError(dsl_compile(H ~ "u16[2] a; u8 b == a[nope];"));
+    assertThrown!ScriptError(dsl_compile(H ~ "u8[index()] a;"));                   // no element there
     // Bytes compare with strings and patterns, numbers and one char with numbers.
     dsl_compile(H ~ "u8 a == 'A'; char b == 'B'; u8 n == b - '0'; char[2] c in [\"CD\", `x:00 ?`]; u8[2] d == c;");
     dsl_compile(H ~ "struct S { char[4] t; } S[] s until (last().t == \"IEND\"); u8 n == s.length;");

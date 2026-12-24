@@ -28,6 +28,7 @@ immutable string[2][] DSL_EXAMPLES = [
     [ "gif.vds",  import("gif.vds") ],
     [ "zip.vds",  import("zip.vds") ],
     [ "riff.vds", import("riff.vds") ],
+    [ "elf.vds",  import("elf.vds") ],
     [ "bmp.vds",  import("bmp.vds") ],
 ];
 
@@ -210,8 +211,9 @@ unittest
     assert(dsl_new_path(dir, "??") == buildPath(dir, "structure.vds"));
     assert(dsl_example("PNG").length);
     assert(dsl_example("nope") is null);
-    assert(dsl_formats() == "PNG, JPEG, GIF, ZIP, RIFF, BMP", dsl_formats());
+    assert(dsl_formats() == "PNG, JPEG, GIF, ZIP, RIFF, ELF, BMP", dsl_formats());
     assert(dsl_detect_bundled(cast(const(ubyte)[]) "\x89PNG\r\n\x1a\n").name() == "PNG");
+    assert(dsl_detect_bundled(cast(const(ubyte)[]) "\x7fELF").name() == "ELF");
     assert(dsl_detect_bundled(cast(const(ubyte)[]) "BM").name() == "BMP");
     assert(dsl_detect_bundled(cast(const(ubyte)[]) "GIF89a").name() == "GIF");
     assert(dsl_detect_bundled(cast(const(ubyte)[]) "plain text") is null);
@@ -240,7 +242,7 @@ unittest
     foreach (Script c; dsl_choices(errors, user, dir))
         names ~= c.name ~ "/" ~ c.file ~ " ";
     assert(names == "A/a.vds B/b.vds C/c.vds Firmware/d.vds PNG/png.vds "
-        ~ "JPEG/jpeg.vds GIF/gif.vds ZIP/zip.vds RIFF/riff.vds BMP/bmp.vds ", names);
+        ~ "JPEG/jpeg.vds GIF/gif.vds ZIP/zip.vds RIFF/riff.vds ELF/elf.vds BMP/bmp.vds ", names);
     assert(user == 5);
 }
 

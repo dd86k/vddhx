@@ -135,7 +135,8 @@ right away, registers a span, and updates the cursor.
 ### The cursor
 
 The cursor is the offset of the next byte to read, given by `here()`. Only
-field declarations move it. `peek` and `find` look ahead without moving it.
+field declarations move it. `peek` and `find` look ahead without moving it, and
+[`at`](#reading-elsewhere) reads a field somewhere else.
 
 `find` counts from the cursor, so its value is already a length and the match
 itself is not included:
@@ -174,8 +175,8 @@ Subtracting `here()` from `find(...)` counts the cursor twice. Use
   `?` for any byte, and `u16:1..9` for a range. `*` isn't allowed because a
   pattern needs a fixed length. Numbers in a pattern are encoded in the byte
   order currently in force.
-- **Reserved words:** `be`, `case`, `default`, `else`, `enum`, `false`, `if`,
-  `in`, `inline`, `le`, `structure`, `struct`, `switch`, `true`, `union`,
+- **Reserved words:** `at`, `be`, `case`, `default`, `else`, `enum`, `false`,
+  `if`, `in`, `inline`, `le`, `structure`, `struct`, `switch`, `true`, `union`,
   `until`, `within`. They can't be used as field names. Built-ins are called
   (`here()`, `find(...)`) and `name`, `order`, `detect` and `import` only
   mean something at the start of a statement, so fields may take those names.
@@ -207,7 +208,8 @@ detect `utf8:II x:2a 00` | `utf8:MM x:00 2a`;
 ## Fields
 
 ```
-[@role] [le | be] Type[count] name [check] [within(size)] [until (condition)];
+[@role] [le | be] Type[count] name [check] [within(size)]
+    [until (condition)] [at(offset)];
 ```
 
 ### Types
@@ -288,6 +290,30 @@ the enclosing region (see [Errors and coverage](#errors-and-coverage)).
 - Patterns compare with bytes of the same length, using `?` and ranges:
   ``u8[4] sig == `x:7f utf8:ELF` ``.
 
+### Reading elsewhere
+
+`at(offset)` reads the field at that offset in the file, before or after the
+cursor. It only gives a value: the bytes get no color or `#` entry, and the
+cursor stays where it was. They can still be read normally when the cursor
+gets to them.
+
+```d
+u32 names_offset;
+u32 name_offset;
+char[find(`x:00`)] label at(names_offset + name_offset);
+```
+
+- It works on any field: numbers, bytes, structs and arrays.
+- The offset counts from the start of the file. `at(here() + n)` counts from
+  the cursor.
+- The offset is worked out first, then the rest of the declaration runs from
+  there: `find`, `peek`, `here()` and `$` in its count, `within` or check see
+  the new offset.
+- The enclosing `within` region doesn't apply. The field can use the whole
+  file, or its own `within`.
+- A cut or failed check stops the enclosing region, like in any other field. A
+  negative offset is an error while running.
+
 ## Arrays
 
 | Form | Reads |
@@ -309,8 +335,16 @@ Record[] records;
 - `last()` is allowed only in an `until` condition. After the array, `x.last`
   is its newest element, `x.length` is its element count, and `x.sum` adds
   the elements of a number array.
-- An element that reads no bytes ends the array. Without this rule, a struct
-  whose fields are all inside a false `if` would repeat forever.
+- `x[i]` is an element of an array, counting from 0. On a `char` or `u8` array
+  it is one byte, a number. An index outside the array is an error while
+  running.
+- `index()` is the number of the current element, from 0. It works in a struct
+  that is an array element, in the structs inside it, and in `until`. The
+  innermost array counts.
+- An element that reads no bytes ends an array without a count. Without this
+  rule, a struct whose fields are all inside a false `if` would repeat forever.
+  An array with a count goes on to the next element, giving up after 65536 in a
+  row that read nothing.
 - Elements of a struct array are each a container named after the array field,
   or after their `name =`. Elements of an inline struct array have no
   container, so their fields sit directly beside each other. Elements of a
@@ -450,7 +484,9 @@ if (compression == Compression.bitfields)
 - Members count up from 0, or from the last given value. A trailing comma is
   allowed.
 - `Enum.member` is an integer constant. An enum field reads like its base
-  type. The tooltip and breadcrumb name its member in parentheses
+  type, and gives its member's name in `name =` and `~`. Math on it gives a
+  plain number, so `kind + 0` is the decimal.
+- The tooltip and breadcrumb name a field's member in parentheses
   ("info / compression (rgb)"), or show `7?` for a number no member has. With
   aliases, the first declared wins. The inspector's row for the field shows it
   too, `0 (rgb)`.
@@ -514,6 +550,7 @@ a struct, and not in an inline one.
 name = type;                      // "IHDR"
 name = id ~ " " ~ form;           // "LIST INFO"
 name = "local: " ~ file_name;     // "local: a.txt" in ZIP
+name = compression;               // "rgb", the member of an enum field
 ```
 
 Bytes in the name are shown as ASCII, with other bytes as dots. The name is
@@ -563,7 +600,7 @@ and fields are the variables.
 | pattern | pattern literals |
 | order | `le`, `be` |
 | struct | struct fields, with `.field` |
-| array | struct and number arrays, with `.length`, `.last` and `.sum` |
+| array | struct and number arrays, with `[i]`, `.length`, `.last` and `.sum` |
 
 Truth: zero and empty bytes are false. Everything else is true, including
 `true` (1) and `false` (0).
@@ -583,10 +620,10 @@ From lowest to highest precedence:
 | `==` `!=` `in [...]` `!in [...]` | see [checks](#checks) for what compares |
 | `<` `<=` `>` `>=` | numbers |
 | `<<` `>>` | `>>` is unsigned, and a shift of 64 or more gives 0 |
-| `+` `-` `~` | `~` joins text: bytes as is, numbers in decimal |
+| `+` `-` `~` | `~` joins text: bytes as is, enums by member name, other numbers in decimal |
 | `*` `/` `%` | division by zero is an error while running |
 | `!` `-` `~` (prefix) | not, negate, complement |
-| `.member` | struct field, `.length`, `.last`, `.sum`, `Enum.member` |
+| `.member` `[i]` | struct field, `.length`, `.last`, `.sum`, `Enum.member`, array element |
 
 Integer math wraps around at 64 bits. If either side is a float, the math is
 done in floating point, and `%`, bitwise operators and shifts are errors on
@@ -607,6 +644,7 @@ As in C, `&` binds looser than `==`, so write `(flags & 8) == 8`, not
 | `find(PATTERN, ...)` | distance to the nearest match of any of the patterns, or to the region's end if there is none. Each pattern is at most 8 bytes. See [The cursor](#the-cursor) |
 | `find(PATTERN, ..., MAX)` | same, scanning at most `MAX` bytes. The whole match has to fit in them. Without a match, `MAX` or the distance to the region's end, whichever is less. A `MAX` of 0 or less is returned as is |
 | `last()` | newest element, only in `until (...)` |
+| `index()` | number of the current array element, from 0. See [Arrays](#arrays) |
 | `x.length` | element count of an array, or byte count of a `char`/`u8` field |
 | `x.last` | newest element of an array |
 | `x.sum` | sum of the bytes of a `char`/`u8` field, or of the elements of a number array |
@@ -633,8 +671,9 @@ Three things stop a region:
   fits is registered.
 - **Failed check:** the field is registered, and its check is false.
 - **Script fault:** division by zero, a negative size, comparing values that
-  can't be compared, using a field that wasn't read, or structs nested more
-  than 64 deep. A fault is also logged, once per document.
+  can't be compared, an index outside its array, using a field that wasn't
+  read, or structs nested more than 64 deep. A fault is also logged, once per
+  document.
 
 When one of these happens, the runner unwinds to the nearest field with
 `within(...)`:
@@ -748,6 +787,46 @@ struct Descriptor {
 }
 ```
 
+### Tables of offsets
+
+A table that says where everything else is. Look it up with `at`, then walk the
+file forward:
+
+```d
+structure "Archive" : le;
+
+struct Entry {
+    @offset u32 offset;
+    @length u32 size;
+}
+
+struct File {
+    Entry entry at(table_offset + index() * 8);
+    name = "file " ~ index();
+    u8[entry.size] data;
+}
+
+// File, unless it's behind the cursor.
+inline struct Slot {
+    if (table[index()].offset >= here()) {
+        u8[table[index()].offset - here()] gap;
+        File file;
+    }
+}
+
+@count u32 count;
+@offset u32 table_offset;
+Entry[count] table at(table_offset);  // values only
+Slot[count] slots;
+u8[table_offset - here()] gap;
+Entry[count] entries;                 // the same table, in color
+```
+
+`File` reads its entry again as `entry`, which is shorter than writing
+`table[index()]` each time. Both work. Files are only shown when the table lists
+them in file order, others stay in a `gap`. `assets/structures/elf.vds` does
+this for sections.
+
 ### Null-terminated strings
 
 `find` gives the length up to the NUL, which stays unread. Read it as its own
@@ -790,9 +869,13 @@ u16[] name until (last() == 0);
 
 ## Limits
 
-- **Forward only.** The cursor only moves ahead. Formats that point back or
-  far ahead by offset, like TIFF directories or the ZIP central directory read
-  by its offset, can't be followed.
+- **Forward only.** The cursor only moves ahead. [`at`](#reading-elsewhere)
+  reads values anywhere, but only fields at the cursor get a color. Contents a
+  table lists out of file order can't all be shown.
+- **Edits** reparse from the first field that read past the edited byte. A table
+  read with `at` near the end of the file makes most edits reparse from there.
+- A struct can't see the array element or struct holding it, only the top level
+  and `index()`.
 - `find` patterns are at most 8 bytes, the look-ahead the incremental parser
   allows. A search scans at most to the end of the enclosing region,
   or `MAX` bytes when given.
@@ -822,7 +905,8 @@ switch      = "switch" "(" expr ")" "{" { case } "}"
 case        = ( "case" expr { "," expr } | "default" ) ":" { statement }
 assign      = ( "name" | "order" ) "=" expr ";"
 field       = { "@" IDENT } [ order ] IDENT [ "[" [ expr ] "]" ] IDENT
-              [ check ] { "within" "(" expr ")" | "until" "(" expr ")" } ";"
+              [ check ] { "within" "(" expr ")" | "until" "(" expr ")"
+              | "at" "(" expr ")" } ";"
 check       = ( "==" | "!=" ) expr | [ "!" ] "in" "[" expr { "," expr } "]"
 
 expr        = oror [ "?" expr ":" expr ]
@@ -838,9 +922,10 @@ shift       = additive { ( "<<" | ">>" ) additive }
 additive    = multiply { ( "+" | "-" | "~" ) multiply }
 multiply    = unary { ( "*" | "/" | "%" ) unary }
 unary       = ( "!" | "-" | "~" ) unary | postfix
-postfix     = primary { "." IDENT }
+postfix     = primary { "." IDENT | "[" expr "]" }
 primary     = INTEGER | FLOAT | STRING | CHAR | PATTERN | "$" | "(" expr ")"
             | "true" | "false" | "le" | "be" | "here" "(" ")" | "last" "(" ")"
+            | "index" "(" ")"
             | "peek" "!" ( IDENT | "(" IDENT [ "[" expr "]" ] ")" )
             | "peek" "(" PATTERN ")" | "find" "(" PATTERN { "," PATTERN } [ "," expr ] ")" | IDENT
 ```

@@ -165,6 +165,54 @@ ubyte[] jpegFile()
     return doc;
 }
 
+/// ELF: ident, header, two segments, a stray byte, .a, .names, four sections, .b
+/// and a byte past it. 64-bit if `wide`, big-endian if `big`. With `swapped`, the
+/// segments follow the sections. With `extended`, the first section has the
+/// count and the index of .names.
+ubyte[] elfFile(bool wide, bool big, bool swapped = false, bool extended = false)
+{
+    ubyte[] num(ulong v, size_t width)
+    {
+        return big ? nativeToBigEndian(v)[8 - width .. 8].dup : nativeToLittleEndian(v)[0 .. width].dup;
+    }
+    ubyte[] half(uint v) { return num(v, 2); }
+    ubyte[] word(uint v) { return num(v, 4); }
+    ubyte[] addr(ulong v) { return num(v, wide ? 8 : 4); }
+
+    uint header = wide ? 64 : 52;
+    uint segment = wide ? 56 : 32;
+    uint section = wide ? 64 : 40;
+    uint body = swapped ? header : header + 2 * segment;
+    ubyte[] names = cast(ubyte[]) "\0.a\0.names\0.b\0".dup;
+    uint sections = body + 1 + 2 + cast(uint) names.length;
+    uint after = sections + 4 * section;
+    uint segments = swapped ? after : header;
+    if (swapped)
+        after += 2 * segment;
+
+    ubyte[] doc = [ 0x7f, 'E', 'L', 'F', wide ? 2 : 1, big ? 2 : 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0 ];
+    doc ~= half(2) ~ half(big ? 21 : 62) ~ word(1) ~ addr(0x401000) ~ addr(segments) ~ addr(sections) ~
+        word(0) ~ half(header) ~ half(segment) ~ half(2) ~ half(section) ~ half(extended ? 0 : 4) ~
+        half(extended ? 0xffff : 2);
+
+    ubyte[] table;
+    foreach (uint type; [ 1, 0x6474e551 ])
+        table ~= word(type) ~ (wide ? word(5) : null) ~ addr(0) ~ addr(0x400000) ~ addr(0x400000) ~
+            addr(5) ~ addr(5) ~ (wide ? null : word(5)) ~ addr(4096);
+    ubyte[] rest = cast(ubyte[]) [ 0xee, 1, 2 ] ~ names;
+    /// Section table entry.
+    void entry(uint name, uint type, uint offset, uint size, uint link)
+    {
+        rest ~= word(name) ~ word(type) ~ addr(0) ~ addr(0) ~ addr(offset) ~ addr(size) ~ word(link) ~
+            word(0) ~ addr(1) ~ addr(0);
+    }
+    entry(0, 0, 0, extended ? 4 : 0, extended ? 2 : 0);
+    entry(1, 1, body + 1, 2, 0);
+    entry(4, 3, body + 3, cast(uint) names.length, 0);
+    entry(11, 7, after, 1, 0);
+    return doc ~ (swapped ? rest ~ table : table ~ rest) ~ cast(ubyte[]) [ 0xaa, 0xbb ];
+}
+
 // Detection.
 unittest
 {
@@ -175,6 +223,7 @@ unittest
     assert(dsl_matches(example!"zip.vds", zipFile()));
     assert(dsl_matches(example!"zip.vds", bmpFile()) == false);
     assert(dsl_matches(example!"gif.vds", gifFile()));
+    assert(dsl_matches(example!"elf.vds", elfFile(true, false)));
     assert(dsl_matches(example!"jpeg.vds", jpegFile()));
     assert(dsl_matches(example!"jpeg.vds", gifFile()) == false);
 }
@@ -306,6 +355,136 @@ unittest
     assert(structure_at(c, 176, s) && s.name == "trailing data");
 }
 
+// ELF: word size and byte order from the ident, both table orders,
+// sections named from the file.
+unittest
+{
+    Script elf = example!"elf.vds";
+    StructureSpan s;
+    foreach (bool wide; [ false, true ])
+        foreach (bool big; [ false, true ])
+            foreach (bool swapped; [ false, true ])
+                foreach (bool extended; [ false, true ])
+                {
+                    ubyte[] doc = elfFile(wide, big, swapped, extended);
+                    StructureCache c = run(elf, doc);
+                    assert(structure_test_tiles(c, doc));
+
+                    StructureOrder order = big ? StructureOrder.big : StructureOrder.little;
+                    long table = wide ? 64 : 52;
+                    long segment = wide ? 56 : 32;
+                    long section = wide ? 64 : 40;
+                    assert(structure_at(c, 18, s) && s.name == "machine" && s.order == order &&
+                        s.value == (big ? "ppc64" : "x86_64"));
+                    assert(structure_level(c, 16, 0, s) && s.name == "header" && s.length == table - 16);
+
+                    long body = swapped ? table : table + segment * 2;
+                    assert(structure_at(c, body, s) && s.name == "gap" && s.length == 1);
+                    assert(structure_level(c, body + 1, 0, s) && s.name == ".a" && s.length == 2);
+                    assert(structure_level(c, body + 3, 0, s) && s.name == ".names" && s.length == 14);
+                    assert(structure_at(c, body + 3, s) && s.name == "strings");
+                    long sections = body + 17;
+                    assert(structure_level(c, sections, 0, s) && s.name == "null" && s.length == section);
+                    assert(structure_level(c, sections + section * 2, 0, s) && s.name == ".names");
+                    long segments = swapped ? sections + section * 4 : table;
+                    assert(structure_level(c, segments, 0, s) && s.name == "load" && s.length == segment);
+                    assert(structure_level(c, segments + segment, 0, s) && s.name == "gnu_stack");
+                    assert(structure_level(c, doc.length - 2, 0, s) && s.name == ".b" && s.length == 1);
+                    assert(structure_at(c, doc.length - 1, s) && s.name == "trailing data" && s.length == 1);
+                }
+
+    // Without a name table, sections go by their type.
+    ubyte[] doc = elfFile(true, false);
+    doc[62] = 0;
+    StructureCache c = run(elf, doc);
+    assert(structure_level(c, 64 + 56 * 2 + 1, 0, s) && s.name == "progbits");
+    // Cut before the section table.
+    doc = elfFile(true, false)[0 .. 64 + 56 * 2 + 10];
+    c = run(elf, doc);
+    assert(structure_test_tiles(c, doc));
+    assert(structure_level(c, 64, 0, s) && s.name == "load");
+    assert(structure_at(c, doc.length - 1, s) && s.name == "trailing data" && s.length == 10);
+}
+
+// at() reads values without spans or moving the cursor, before and after it.
+// Indexing, index(), counted elements that read nothing, enum names.
+unittest
+{
+    enum string H = "structure \"T\" : le;\n";
+    Script s = dsl_compile(H ~ q{
+        enum Kind : u8 { raw = 1, text }
+        struct Entry { Kind kind; u8 offset; u8 size; }
+        struct Body {
+            Entry e at(table_offset + index() * 3);
+            char[find(`x:00`)] label at(1 + index() * 2);
+            name = label ~ " " ~ e.kind;
+            u8[e.size] data;
+        }
+        inline struct Slot {
+            if (table[index()].size != 0) {
+                u8[table[index()].offset - here()] gap;
+                Body body;
+            }
+        }
+        struct Late { u8 v == labels[index() * 2] - '`' + first.offset - first.offset; }
+
+        u8 table_offset;
+        Entry first at(table_offset);
+        Entry[3] table at(table_offset);
+        u16[] pairs within(4) at(1);
+        char[7] labels;
+        Slot[3] slots;
+        u8[table_offset - here()] rest;
+        Entry[table.length] entries;
+        u8 sum == pairs.sum - pairs[0] - pairs[1];
+        Late[2] late;
+        u8[] end at(here());
+    });
+    ubyte[] doc = [ 13, 'a', 0, 'b', 0, 'c', 0, 'x', 9, 7, 7, 8, 9, 1, 9, 2, 1, 0, 0, 2, 11, 1, 0, 1, 2 ];
+    StructureCache c = run(s, doc);
+    assert(structure_test_tiles(c, doc));
+    StructureSpan sp;
+    assert(structure_at(c, 1, sp) && sp.name == "labels" && sp.at == 1);
+    assert(structure_at(c, 8, sp) && sp.name == "gap" && sp.length == 1);
+    assert(structure_level(c, 9, 0, sp) && sp.name == "a raw" && sp.length == 2);
+    // The second reads nothing and doesn't end the array.
+    assert(structure_level(c, 11, 0, sp) && sp.name == "c text" && sp.length == 1);
+    assert(structure_level(c, 13, 0, sp) && sp.name == "entries" && sp.length == 3);
+    assert(structure_level(c, 23, 0, sp) && sp.name == "late");
+    structure_test_fuzz(() => new ScriptStructure(s), doc, 3000);
+
+    /// First fault running `body` on eight bytes, or null.
+    string fault(string body)
+    {
+        ScriptStructure r = new ScriptStructure(dsl_compile(H ~ body));
+        structure_test_bind(r, [ 1, 2, 3, 4, 5, 6, 7, 8 ]);
+        uint line, col;
+        return r.fault(line, col);
+    }
+    assert(fault("u8[2] a at(6); u8 b == a[1] - 7; u8 c == \"\\x02\"[0];") is null);
+    assert(fault("u16[2] a at(4); u8 b == a[2];") == "index 2 is outside an array of 2");
+    assert(fault("u8[2] a at(4); u8 b == a[0 - 1];") == "index -1 is outside an array of 2");
+    assert(fault("u8 a at(0 - 1);") == "negative offset -1");
+    assert(fault("struct S { u8 a == index(); } S s;") == "index() outside an array element");
+    assert(fault("u8 a at(100); u8 b;") is null); // cut
+    assert(fault("u8[] a at(100); char[find(`x:00`)] b at(100); u8 c == a.length + b.length + 1;") is null);
+    assert(fault("u16[] a until (index() == 1); u8 b == a.length + 3;") is null);
+
+    // Elements reading nothing: endless without a count, bounded with one.
+    s = dsl_compile(H ~ "struct S { if (0) u8 a; } S[] open; S[1 << 40] counted; u8 b == open.length;");
+    c = run(s, [ 1, 2 ]);
+    assert(structure_at(c, 0, sp) && sp.name == "b");
+
+    // An edit far ahead reparses what read it.
+    s = dsl_compile(H ~ "struct S { u8 n at(60); char[4] t at(56); name = t ~ n; u8[8] d; } S[8] s;");
+    structure_test_fuzz(() => new ScriptStructure(s), new ubyte[64], 1000);
+    // A union member reading elsewhere isn't the shown one.
+    s = dsl_compile(H ~ "union U { u8 far at(3); u16 near; u8 one; } U u; u8 v == u.far - 1;");
+    c = run(s, [ 1, 2, 3, 4 ]);
+    assert(structure_at(c, 0, sp) && sp.name == "near");
+    assert(structure_at(c, 3, sp) && sp.name == "trailing data");
+}
+
 // Cut at the document end: what's there is shown, nothing past it.
 unittest
 {
@@ -333,6 +512,10 @@ unittest
     structure_test_fuzz(() => new ScriptStructure(zip), zipFile(), 3000);
     structure_test_fuzz(() => new ScriptStructure(gif), gifFile(), 3000);
     structure_test_fuzz(() => new ScriptStructure(jpeg), jpegFile(), 3000);
+    Script elf = example!"elf.vds";
+    structure_test_fuzz(() => new ScriptStructure(elf), elfFile(true, false), 3000);
+    structure_test_fuzz(() => new ScriptStructure(elf), elfFile(false, true, true), 3000);
+    structure_test_fuzz(() => new ScriptStructure(elf), elfFile(false, false, false, true), 3000);
 }
 
 // Top-level arrays of scalars, within() on arrays, order switches, script faults.

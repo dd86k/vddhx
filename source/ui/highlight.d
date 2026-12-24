@@ -9,7 +9,7 @@ import dentrite.textdoc : Token, TextSpan;
 
 /// Words colored as keywords.
 private immutable string[] KEYWORDS = [
-    "case", "default", "else", "enum", "if", "in", "inline", "struct", "structure", "switch",
+    "at", "case", "default", "else", "enum", "if", "in", "inline", "struct", "structure", "switch",
     "union", "until", "within",
 ];
 
@@ -17,7 +17,7 @@ private immutable string[] KEYWORDS = [
 private immutable string[] CONSTANTS = [ "be", "false", "le", "true" ];
 
 /// Built-ins, colored only when called since fields may share their names.
-private immutable string[] CALLS = [ "find", "here", "last", "peek" ];
+private immutable string[] CALLS = [ "find", "here", "index", "last", "peek" ];
 
 /// Words that start a statement, colored only there since fields may share
 /// their names.
@@ -123,10 +123,15 @@ private Token wordToken(string word, string previous, bool lead, string rest)
     if (TYPES.canFind(word) || previous == "struct" || previous == "union" || previous == "enum")
         return Token.type;
 
-    // A field declaration: the type, then `[` or the field name.
+    // A field declaration: the type, its [count] if any, then the field name.
     string field = rest.stripLeft(" \t");
     if (field.startsWith("["))
-        return Token.type;
+    {
+        size_t close = bracketEnd(field);
+        if (close == 0) // still typing it, or a count over lines
+            return lead ? Token.type : Token.plain;
+        field = field[close .. $].stripLeft(" \t");
+    }
     size_t end;
     while (end < field.length && (isAlphaNum(field[end]) || field[end] == '_'))
         ++end;
@@ -135,6 +140,20 @@ private Token wordToken(string word, string previous, bool lead, string rest)
     // Not `x in [...]` or `x until (...)`.
     string after = field[0 .. end];
     return KEYWORDS.canFind(after) || CONSTANTS.canFind(after) ? Token.plain : Token.type;
+}
+
+/// Index past the bracket closing the one `text` starts with, or 0.
+private size_t bracketEnd(string text)
+{
+    int depth;
+    foreach (size_t i, char c; text)
+    {
+        if (c == '[')
+            ++depth;
+        else if (c == ']' && --depth == 0)
+            return i + 1;
+    }
+    return 0;
 }
 
 /// Index past the block comment `state` says `line` is in from `i`, or the
@@ -210,6 +229,8 @@ unittest
         // Built-in and statement words used as fields stay plain.
         assert(kinds("u8 here; name = here;", state) == [ type, operator, keyword, operator, operator ]);
         assert(kinds("u8[here() + last] detect;", state) == [ type, operator, call, operator, operator, operator, operator ]);
+        assert(kinds("Entry[n[1]] all at(t[index()].far);", state) ==
+            [ type, operator, operator, number, operator, keyword, operator, operator, call, operator, operator ]);
         assert(kinds("detect `x:00`;", state) == [ keyword, str, operator ]);
         assert(kinds("u8 a in [1, 2]; Kind k; Kind[2] ks;", state) ==
             [ type, keyword, operator, number, operator, number, operator, type, operator, type, operator,

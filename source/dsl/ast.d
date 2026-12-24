@@ -28,12 +28,14 @@ enum ExprKind : ubyte
     order,     // le, be
     ident,
     member,    // a.name
+    index,     // a[b]
     unary,
     binary,
     cond,      // a ? b : c
     here,      // cursor
     dollar,    // bytes left in the enclosing scope
     last,      // newest element, in until
+    element,   // index(), number of the current element
     peek,      // peek!T, peek!(T[N]), peek(PATTERN)
     find,      // find(pattern, ..., max)
 }
@@ -68,12 +70,12 @@ final class Expr
     ScriptPattern[] pats;
     /// Operator.
     Op op;
-    /// Operands (cond: a ? b : c, member: a.text, peek!(T[a]): byte count,
-    /// find: most bytes to scan, or null).
+    /// Operands (cond: a ? b : c, member: a.text, index: a[b], peek!(T[a]): byte
+    /// count, find: most bytes to scan, or null).
     Expr a, b, c;
     /// Right side of `in`.
     Expr[] list;
-    /// Type read by peek.
+    /// Type read by peek, or the enum of a folded Enum.member.
     TypeRef type;
     /// Order literal.
     StructureOrder order;
@@ -190,6 +192,10 @@ final class Stmt
     Expr check;
     /// within(n) and until(cond), or null.
     Expr within, until;
+    /// at(offset): read there for the value alone, or null.
+    Expr at;
+    /// Whether some expression indexes the array, so its elements are kept.
+    bool indexed;
 
     /// Assigned value, or if/switch subject.
     Expr value;

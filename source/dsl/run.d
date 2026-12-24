@@ -5,8 +5,8 @@
 /// offset. An edit resumes from the copy at the reparsed span. Struct bodies
 /// run recursively inside one step. An inline struct can emit more top-level
 /// spans in one step, joined to its first so reparse resumes there.
-/// Union members after the first that reads run quiet, moving the cursor
-/// without registering spans.
+/// Union members after the first that reads, and at() fields, run quiet,
+/// moving the cursor without registering spans.
 ///
 /// Containers open on their first field, so a struct reading nothing leaves no
 /// empty span. Every byte ends up covered: a cut or failed check fills the
@@ -46,7 +46,7 @@ final class Record
     Value[string] fields;
 }
 
-/// Array summary: its length and newest element.
+/// Array: its length and newest element, and all of them if indexed.
 final class ArrayValue
 {
     /// Elements read.
@@ -55,6 +55,8 @@ final class ArrayValue
     Value last;
     /// Sum of the integer elements.
     long sum;
+    /// Every element, if the script indexes the array.
+    Value[] items;
 }
 
 /// Script value.
@@ -78,6 +80,8 @@ struct Value
     Record rec;
     /// Array.
     ArrayValue arr;
+    /// Enum of an integer, for its text, or null.
+    EnumDef def;
 }
 
 /// Integer value.
@@ -94,6 +98,9 @@ private enum long BLOB_MAX = 64 * 1024;
 
 /// Longest span name taken from file contents.
 private enum size_t NAME_MAX = 200;
+
+/// Elements reading nothing in a row that end a counted array.
+private enum long EMPTY_MAX = 64 * 1024;
 
 /// Deepest struct nesting, against runaway recursion.
 private enum int DEPTH_MAX = 64;
@@ -165,6 +172,7 @@ private struct Frame
     Stmt decl;
     long count; // -1: open
     long i;
+    long empty; // elements in a row that read nothing
     bool stop;
 }
 
@@ -258,7 +266,8 @@ final class ScriptStructure : IStructure
     StructureBuilder* b;
     Rec[] recs;
     int depth;
-    bool quiet;     // in a union member past the shown one: read, register nothing
+    bool quiet;     // in at() or a union member past the shown one: read, register nothing
+    long element = -1; // number of the current array element, -1 outside one
     bool warned;
     string faultText;
     uint faultLine, faultCol;
@@ -395,7 +404,9 @@ final class ScriptStructure : IStructure
         final switch (st.kind)
         {
         case StmtKind.field:
-            if (st.array && isBytes(st) == false)
+            if (st.at)
+                runAt(st, env);
+            else if (st.array && isBytes(st) == false)
             {
                 Frame f;
                 f.kind = FrameKind.array;
@@ -451,24 +462,47 @@ final class ScriptStructure : IStructure
         Env env = topEnv(end);
         long was = b.at;
         long i = frames[fi].i++;
-        long sum = i > 0 ? globals[st.name].arr.sum : 0;
+        Value v = globals[st.name];
         Value last = runElement(st, i, env);
-        Value v;
-        v.kind = Kind.array;
-        v.arr = new ArrayValue;
-        v.arr.length = i + 1;
-        v.arr.last = last;
-        v.arr.sum = sum + (last.kind == Kind.integer ? last.i : 0);
+        v.arr = append(v.arr, last, st.indexed);
         globals[st.name] = v;
+        frames[fi].empty = b.at == was ? frames[fi].empty + 1 : 0;
+        frames[fi].stop = ended(st, i, frames[fi].empty, last, env);
+    }
 
-        if (b.at == was)
-            frames[fi].stop = true;
-        else if (st.until)
+    /// Copy of `a` with `v` added, as checkpoints hold on to `a`. Elements
+    /// are kept if `keep`.
+    static ArrayValue append(ArrayValue a, Value v, bool keep)
+    {
+        ArrayValue next = new ArrayValue;
+        next.length = a.length + 1;
+        next.last = v;
+        next.sum = a.sum + (v.kind == Kind.integer ? v.i : 0);
+        if (keep)
         {
-            env.last = &last;
-            if (truthy(eval(st.until, env)))
-                frames[fi].stop = true;
+            next.items = a.items; // extended in place, or copied if `a` isn't the newest
+            next.items ~= v;
         }
+        return next;
+    }
+
+    /// Whether array `st` ends after element `i`, `last`, with `empty` elements
+    /// in a row having read nothing.
+    bool ended(Stmt st, long i, long empty, ref Value last, ref Env env)
+    {
+        if (empty >= (st.count ? EMPTY_MAX : 1))
+            return true;
+        if (st.until is null)
+            return false;
+        long outer = element;
+        element = i;
+        env.last = &last;
+        scope (exit)
+        {
+            element = outer;
+            env.last = null;
+        }
+        return truthy(eval(st.until, env));
     }
 
     /// Log a script fault once.
@@ -521,7 +555,9 @@ final class ScriptStructure : IStructure
         final switch (st.kind)
         {
         case StmtKind.field:
-            if (st.array && isBytes(st) == false)
+            if (st.at)
+                runAt(st, env);
+            else if (st.array && isBytes(st) == false)
                 runArray(st, env);
             else
                 runField(st, env);
@@ -590,6 +626,32 @@ final class ScriptStructure : IStructure
         return min(end, env.limit);
     }
 
+    /// Read field `st` at its at() offset for the value alone, registering
+    /// nothing and leaving the cursor. Only its own within() limits it.
+    void runAt(Stmt st, ref Env env)
+    {
+        long offset = integer(eval(st.at, env), st.at);
+        if (offset < 0)
+            throw new Halt(format("negative offset %s", offset), true, st.at.line, st.at.col);
+
+        long cursor = b.at;
+        bool outer = quiet;
+        scope (exit)
+        {
+            b.at = cursor;
+            quiet = outer;
+        }
+        b.at = offset;
+        quiet = true;
+        Env far = Env(env.vars, env.top, long.max, null);
+        if (st.array && isBytes(st) == false)
+            runArray(st, far);
+        else
+            runField(st, far);
+        if (b.at >= b.size)
+            b.examinedSize();
+    }
+
     /// Run a field that isn't an array of structs or scalars.
     void runField(Stmt st, ref Env env)
     {
@@ -604,7 +666,7 @@ final class ScriptStructure : IStructure
             long n = 1;
             if (st.array)
                 n = st.count ? count(st.count, env) :
-                    st.within ? region(st.within, env) - b.at : lim(env.limit) - b.at;
+                    st.within ? region(st.within, env) - b.at : max(lim(env.limit) - b.at, 0);
             StructureRole role = st.role != StructureRole.none ? st.role :
                 st.type.kind == TypeKind.char_ ? StructureRole.text : StructureRole.data;
             if (st.array)
@@ -631,18 +693,19 @@ final class ScriptStructure : IStructure
     {
         StructureOrder o = st.order != StructureOrder.none ? st.order : current();
         Value v = read(st.type.scalar, b.at, o);
+        v.def = st.type.enumDef;
         StructureRole role = st.role != StructureRole.none ? st.role : StructureRole.scalar;
         leaf(role, name, structure_type_size(st.type.scalar), st.type.scalar, o, env.limit,
-            st.id, meaning(st, v));
+            st.id, meaning(v));
         return v;
     }
 
-    /// Enum member named by `v` for field `st`, "N?" if none, or null if not an enum.
-    static string meaning(Stmt st, Value v)
+    /// Enum member `v` stands for, "N?" if none, or null if not an enum.
+    static string meaning(Value v)
     {
-        if (st.type.kind != TypeKind.enum_)
+        if (v.def is null)
             return null;
-        if (string* name = v.i in st.type.enumDef.names)
+        if (string* name = v.i in v.def.names)
             return *name;
         return format("%s?", v.i);
     }
@@ -650,9 +713,13 @@ final class ScriptStructure : IStructure
     /// Element `i` of array `st`.
     Value runElement(Stmt st, long i, ref Env env)
     {
-        if (st.type.kind == TypeKind.struct_)
-            return runStruct(st.type.structDef, st.display, -1, env, st.id);
-        return runScalar(st, format("%s[%s]", st.display, i), env);
+        if (st.type.kind != TypeKind.struct_)
+            return runScalar(st, format("%s[%s]", st.display, i), env);
+        long outer = element;
+        element = i;
+        scope (exit)
+            element = outer;
+        return runStruct(st.type.structDef, st.display, -1, env, st.id);
     }
 
     /// Run array `st` of structs or scalars inside a struct.
@@ -670,26 +737,16 @@ final class ScriptStructure : IStructure
 
         try
         {
+            long empty;
             for (long i; n >= 0 ? i < n : b.at < lim(inner.limit); ++i)
             {
                 long was = b.at;
                 Value last = runElement(st, i, inner);
-                long sum = v.arr.sum;
-                v.arr = new ArrayValue;
-                v.arr.length = i + 1;
-                v.arr.last = last;
-                v.arr.sum = sum + (last.kind == Kind.integer ? last.i : 0);
+                v.arr = append(v.arr, last, st.indexed);
                 (*env.vars)[st.name] = v;
-                if (b.at == was)
+                empty = b.at == was ? empty + 1 : 0;
+                if (ended(st, i, empty, last, inner))
                     break;
-                if (st.until)
-                {
-                    inner.last = &last;
-                    bool stop = truthy(eval(st.until, inner));
-                    inner.last = null;
-                    if (stop)
-                        break;
-                }
             }
         }
         catch (Halt h)
@@ -838,7 +895,7 @@ final class ScriptStructure : IStructure
         {
             b.at += n;
             b.examined(b.at);
-            if (cut && limit > b.size)
+            if (b.at >= b.size || (cut && limit > b.size))
                 b.examinedSize();
         }
         else if (n > 0)
@@ -972,7 +1029,7 @@ final class ScriptStructure : IStructure
     {
         final switch (v.kind)
         {
-        case Kind.integer:  return format("%s", v.i);
+        case Kind.integer:  return v.def ? meaning(v) : format("%s", v.i);
         case Kind.floating: return format("%g", v.f);
         case Kind.bytes, Kind.blob:
             return bytesOf(v, at);
@@ -990,7 +1047,7 @@ final class ScriptStructure : IStructure
             v.len = NAME_MAX;
         final switch (v.kind)
         {
-        case Kind.integer:  return format("%s", v.i);
+        case Kind.integer:  return v.def ? meaning(v) : format("%s", v.i);
         case Kind.floating: return format("%g", v.f);
         case Kind.bytes, Kind.blob:
             text = bytesOf(v, null);
@@ -1058,6 +1115,21 @@ final class ScriptStructure : IStructure
         throw new Halt(format("%s isn't read yet here", name), true, at.line, at.col);
     }
 
+    /// Element `i` of array `a`, or byte `i` of a u8 or char field or string.
+    Value elementOf(Value a, long i, Expr at)
+    {
+        long length = a.kind == Kind.array ? a.arr.length : a.kind == Kind.blob ? a.len : cast(long) a.s.length;
+        if (a.kind != Kind.array && a.kind != Kind.blob && a.kind != Kind.bytes)
+            throw new Halt("expected an array or bytes", true, at.line, at.col);
+        if (i < 0 || i >= length)
+            throw new Halt(format("index %s is outside an array of %s", i, length), true, at.line, at.col);
+        if (a.kind == Kind.array)
+            return a.arr.items[cast(size_t) i];
+        if (a.kind == Kind.blob)
+            return read(StructureType.u8, a.i + i, StructureOrder.none);
+        return vint(cast(ubyte) a.s[cast(size_t) i]);
+    }
+
     /// Whether the bytes at the cursor match `p`, false past the end.
     bool peekMatch(ScriptPattern p)
     {
@@ -1080,9 +1152,14 @@ final class ScriptStructure : IStructure
             longest = max(longest, p.length);
         long from = b.at;
         long end = lim(env.limit);
+        if (end <= from) // at() past the end
+        {
+            b.examinedSize();
+            return 0;
+        }
         if (most < end - from)
             end = from + most;
-        ubyte[] buf = new ubyte[16 * 1024];
+        ubyte[] buf = new ubyte[cast(size_t) min(16 * 1024, end - from)];
         long pos = from;
         while (pos < end)
         {
@@ -1118,7 +1195,9 @@ final class ScriptStructure : IStructure
         final switch (e.kind)
         {
         case ExprKind.integer, ExprKind.boolean:
-            return vint(e.value);
+            Value v = vint(e.value);
+            v.def = e.type.enumDef;
+            return v;
         case ExprKind.floating:
             Value v;
             v.kind = Kind.floating;
@@ -1172,6 +1251,8 @@ final class ScriptStructure : IStructure
                     return vint(byteSum(a));
             }
             throw new Halt(format("no member '%s' here", e.text), true, e.line, e.col);
+        case ExprKind.index:
+            return elementOf(eval(e.a, env), integer(eval(e.b, env), e.b), e);
         case ExprKind.unary:
             Value a = eval(e.a, env);
             final switch (e.op)
@@ -1209,6 +1290,10 @@ final class ScriptStructure : IStructure
             if (env.last is null)
                 throw new Halt("no element yet", true, e.line, e.col);
             return *env.last;
+        case ExprKind.element:
+            if (element < 0)
+                throw new Halt("index() outside an array element", true, e.line, e.col);
+            return vint(element);
         case ExprKind.peek:
             if (e.pat !is null)
                 return vint(peekMatch(e.pat));
@@ -1223,7 +1308,9 @@ final class ScriptStructure : IStructure
                         true, e.a.line, e.a.col);
                 return v;
             }
-            return read(e.type.scalar, b.at, current());
+            Value v = read(e.type.scalar, b.at, current());
+            v.def = e.type.enumDef;
+            return v;
         case ExprKind.find:
             return vint(find(e.pats, e.a is null ? long.max : integer(eval(e.a, env), e.a), env));
         }

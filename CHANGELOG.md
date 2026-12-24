@@ -51,8 +51,13 @@ line up, with gaps where one has bytes the other lacks.
 - **Tools**: Hash... adds SHA-3, SHAKE128, SHAKE256, BLAKE2b, BLAKE2s and
   BLAKE3.
 - **Structure**: Scripts describe formats in `~/.config/vddhx/structures/*.vds`,
-  with ddhx patterns for byte literals. Examples for PNG, RIFF, BMP and ZIP in
-  `assets/structures`, guide in `docs/structure-scripts.md`.
+  with ddhx patterns for byte literals. Examples for PNG, JPEG, GIF, ZIP, RIFF,
+  BMP and ELF in `assets/structures`, guide in `docs/structure-scripts.md`.
+- **Structure**: ELF files, 32 and 64-bit in either byte order: header, segments,
+  and sections by name with their symbols, relocations and dynamic entries.
+- **Structure**: `at(offset)` on a script field reads its value anywhere in the
+  file. `x[i]` gets an array element or byte, `index()` is the current
+  element's number, and enum fields in `name =` and `~` give their member's name.
 - **Structure**: `import "common/x.vds";` shares structs and enums between
   scripts. Files without a header are libraries, skipped by detection.
 - **Structure**: Click a breadcrumb to list the fields or records beside it and

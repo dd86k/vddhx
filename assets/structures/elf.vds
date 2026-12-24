@@ -1,0 +1,214 @@
+// ELF: header, segment table, section contents, section table. The ident gives
+// the word size and byte order of the rest. Sections show under their names.
+structure "ELF" : le;
+detect `x:7f utf8:ELF`;
+
+enum Class : u8 { elf32 = 1, elf64 }
+enum Data : u8 { lsb = 1, msb }
+
+enum Abi : u8 {
+    sysv, hpux, netbsd, linux, solaris = 6, aix, irix, freebsd, tru64,
+    openbsd = 12, arm_eabi = 64, arm = 97, standalone = 255,
+}
+
+enum FileType : u16 { none, relocatable, executable, shared, core }
+
+enum Machine : u16 {
+    none = 0, sparc = 2, i386 = 3, m68k = 4, mips = 8, parisc = 15,
+    sparc32plus = 18, ppc = 20, ppc64 = 21, s390 = 22, arm = 40, alpha = 41,
+    superh = 42, sparcv9 = 43, ia64 = 50, x86_64 = 62, vax = 75, avr = 83,
+    xtensa = 94, msp430 = 105, aarch64 = 183, riscv = 243, bpf = 247,
+    loongarch = 258, alpha_gnu = 0x9026,
+}
+
+enum SegmentType : u32 {
+    null, load, dynamic, interp, note, shlib, phdr, tls,
+    gnu_eh_frame = 0x6474e550, gnu_stack, gnu_relro, gnu_property,
+}
+
+enum SectionType : u32 {
+    null, progbits, symtab, strtab, rela, hash, dynamic, note, nobits, rel,
+    shlib, dynsym, init_array = 14, fini_array, preinit_array, group,
+    symtab_shndx, relr,
+    gnu_attributes = 0x6ffffff5, gnu_hash, gnu_liblist,
+    gnu_verdef = 0x6ffffffd, gnu_verneed, gnu_versym,
+}
+
+struct Ident {
+    @magic u8[4] magic == `x:7f utf8:ELF`;
+    @flags Class word_size in [Class.elf32, Class.elf64];
+    @flags Data byte_order in [Data.lsb, Data.msb];
+    @version u8 version;
+    @flags Abi abi;
+    @version u8 abi_version;
+    @reserved u8[7] padding;
+}
+
+struct Header {
+    @flags FileType type;
+    @flags Machine machine;
+    @version u32 version;
+    if (ident.word_size == Class.elf64) {
+        @offset u64 entry_address;
+        @offset u64 segments_offset;
+        @offset u64 sections_offset;
+    } else {
+        @offset u32 entry_address;
+        @offset u32 segments_offset;
+        @offset u32 sections_offset;
+    }
+    @flags u32 flags;
+    @length u16 header_size;
+    @length u16 segment_entry_size;
+    @count u16 segment_count;
+    @length u16 section_entry_size;
+    @count u16 section_count;
+    u16 section_names_index;
+}
+
+struct Segment within(header.segment_entry_size) {
+    @flags SegmentType type;
+    name = type;
+    if (ident.word_size == Class.elf64) {
+        @flags u32 flags;
+        @offset u64 file_offset;
+        @offset u64 virtual_address;
+        @offset u64 physical_address;
+        @length u64 file_size;
+        @length u64 memory_size;
+        u64 alignment;
+    } else {
+        @offset u32 file_offset;
+        @offset u32 virtual_address;
+        @offset u32 physical_address;
+        @length u32 file_size;
+        @length u32 memory_size;
+        @flags u32 flags;
+        u32 alignment;
+    }
+}
+
+// Section table entry, inline so Section can add the name to it.
+inline struct Entry within(header.section_entry_size) {
+    @offset u32 name_offset;
+    @flags SectionType type;
+    if (ident.word_size == Class.elf64) {
+        @flags u64 flags;
+        @offset u64 address;
+        @offset u64 file_offset;
+        @length u64 size;
+        u32 link;
+        u32 info;
+        u64 alignment;
+        @length u64 entry_size;
+    } else {
+        @flags u32 flags;
+        @offset u32 address;
+        @offset u32 file_offset;
+        @length u32 size;
+        u32 link;
+        u32 info;
+        u32 alignment;
+        @length u32 entry_size;
+    }
+}
+
+struct Section {
+    Entry entry;
+    char[names.type == SectionType.strtab ? find(`x:00`, 256) : 0] label at(names.file_offset + entry.name_offset);
+    name = label.length ? label : entry.type;
+}
+
+struct Symbol {
+    @offset u32 name_offset;
+    if (ident.word_size == Class.elf64) {
+        @flags u8 info;
+        @flags u8 other;
+        u16 section_index;
+        @offset u64 value;
+        @length u64 size;
+    } else {
+        @offset u32 value;
+        @length u32 size;
+        @flags u8 info;
+        @flags u8 other;
+        u16 section_index;
+    }
+}
+
+struct Relocation {
+    if (ident.word_size == Class.elf64) {
+        @offset u64 offset;
+        @flags u64 info;
+        i64 addend;
+    } else {
+        @offset u32 offset;
+        @flags u32 info;
+        i32 addend;
+    }
+}
+
+struct DynamicEntry {
+    if (ident.word_size == Class.elf64) {
+        @flags u64 tag;
+        u64 value;
+    } else {
+        @flags u32 tag;
+        u32 value;
+    }
+}
+
+// Contents of the section Slot is on.
+struct Contents {
+    Section section at(header.sections_offset + index() * header.section_entry_size);
+    name = section.label.length ? section.label : section.entry.type;
+    switch (section.entry.type) {
+    case SectionType.symtab, SectionType.dynsym: Symbol[] symbols;
+    case SectionType.rela:                       Relocation[] relocations;
+    case SectionType.dynamic:                    DynamicEntry[] entries;
+    case SectionType.strtab:                     char[$] strings;
+    default:                                     u8[$] data;
+    }
+}
+
+// Section contents that are ahead and end before the section table, or before
+// the end of the file once past the table. The rest stay in a gap.
+inline struct Slot {
+    Entry entry at(header.sections_offset + index() * header.section_entry_size);
+    if (entry.type != SectionType.nobits && entry.size > 0 && entry.file_offset >= here() &&
+        entry.size <= (here() <= header.sections_offset ? header.sections_offset : here() + $) - entry.file_offset) {
+        u8[entry.file_offset - here()] gap;
+        Contents contents within(entry.size);
+    }
+}
+
+Ident ident;
+order = ident.byte_order == Data.msb ? be : le;
+Header header;
+
+// The tables may come in either order. An offset of 0 means no table, and one
+// behind the cursor can't be shown.
+if (header.segments_offset >= here() &&
+    (header.sections_offset == 0 || header.segments_offset < header.sections_offset)) {
+    u8[header.segments_offset - here()] before_segments;
+    Segment[header.segment_count] segments;
+}
+
+// Skipped in a cut file, where the table is usually gone.
+if (header.sections_offset >= here() && header.sections_offset <= here() + $ - header.section_entry_size) {
+    // Counts past 65279 and name indexes past 65534 are in the first entry.
+    Entry first at(header.sections_offset);
+    Entry names at(header.sections_offset + header.section_entry_size *
+        (header.section_names_index == 0xffff ? first.link : header.section_names_index));
+
+    Slot[header.section_count ? header.section_count : first.size] slots;
+    u8[header.sections_offset - here()] gap;
+    Section[header.section_count ? header.section_count : first.size] sections;
+
+    if (header.segments_offset >= here()) {
+        u8[header.segments_offset - here()] before_segments;
+        Segment[header.segment_count] segments;
+    }
+    Slot[header.section_count ? header.section_count : first.size] slots_after;
+}
+u8[$] trailing_data;
