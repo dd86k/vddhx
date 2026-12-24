@@ -425,11 +425,12 @@ private struct Parser
                 s.imports ~= ImportDecl(t.text, t.line, t.col);
                 expect(Tok.semicolon);
             }
-            else if (s.name is null && atWord("enum") == false && atWord("struct") == false &&
-                atWord("union") == false && atWord("inline") == false)
+            else if (s.name is null && atWord("enum") == false && atFlags() == false &&
+                atWord("struct") == false && atWord("union") == false && atWord("inline") == false)
                 fail(cur, atWord("structure")
                     ? "the structure header goes first"
-                    : "a script starts with: structure \"Name\" : le; (a library holds only import, enum, struct and union)");
+                    : "a script starts with: structure \"Name\" : le; " ~
+                        "(a library holds only import, enum, flags, struct and union)");
             else if (takeWord("detect"))
             {
                 do
@@ -437,7 +438,7 @@ private struct Parser
                 while (take(Tok.pipe));
                 expect(Tok.semicolon);
             }
-            else if (atWord("enum"))
+            else if (atWord("enum") || atFlags())
                 enumDecl(s);
             else if (atWord("struct") || atWord("union"))
                 structDecl(s, false);
@@ -484,15 +485,24 @@ private struct Parser
         return p;
     }
 
-    /// enum Name [: type] { a, b = 2, }
+    /// Whether a flags declaration is next. Fields may be named flags.
+    bool atFlags()
+    {
+        return atWord("flags") && ahead(1).kind == Tok.ident &&
+            (ahead(2).kind == Tok.colon || ahead(2).kind == Tok.lbrace);
+    }
+
+    /// enum Name [: type] { a, b = 2, } or flags Name [: type] { a = 1, b = 2, }
     void enumDecl(Script s)
     {
+        bool flags = atWord("flags");
         ++pos;
         Token nameTok = expect(Tok.ident);
         checkTypeName(s, nameTok);
 
         EnumDef e = new EnumDef;
         e.name = nameTok.text;
+        e.flags = flags;
         e.line = nameTok.line;
         e.col = nameTok.col;
         e.base = StructureType.u32;
@@ -501,7 +511,9 @@ private struct Parser
             Token t = expect(Tok.ident);
             e.base = scalarType(t.text);
             if (e.base == StructureType.none || e.base == StructureType.f32 || e.base == StructureType.f64)
-                fail(t, "an enum's base is an integer type");
+                fail(t, format("%s base is an integer type", flags ? "a flags" : "an enum's"));
+            if (flags && t.text[0] == 'i')
+                fail(t, format("flags are unsigned, use u%s", t.text[1 .. $]));
         }
 
         expect(Tok.lbrace);
@@ -511,7 +523,19 @@ private struct Parser
             Token m = expect(Tok.ident);
             if (m.text in e.members)
                 fail(m, format("'%s' is already in %s", m.text, e.name));
-            if (take(Tok.assign))
+            if (flags)
+            {
+                if (at(Tok.assign) == false)
+                    fail(cur, format("flags need their bits written out, like %s = 0x1", m.text));
+                ++pos;
+                Token v = expect(Tok.integer);
+                next = v.value;
+                size_t width = structure_type_size(e.base) * 8;
+                if (width < 64 && cast(ulong) next >> width)
+                    fail(v, format("doesn't fit in %s bits", width));
+                e.bits ~= next;
+            }
+            else if (take(Tok.assign))
             {
                 bool negative = take(Tok.minus);
                 Token v = expect(Tok.integer);
@@ -614,7 +638,7 @@ private struct Parser
 
         if (atWord("import"))
             fail(cur, "import goes at the top level of a script");
-        if (atWord("struct") || atWord("union") || atWord("inline") || atWord("enum"))
+        if (atWord("struct") || atWord("union") || atWord("inline") || atWord("enum") || atFlags())
             fail(cur, format("%s declarations go at the top level of a script",
                 atWord("inline") ? "inline " ~ (toks[pos + 1].text == "union" ? "union" : "struct") :
                 cur.text));
@@ -1307,10 +1331,11 @@ private bool fromParam(Expr e, ref Stmt[][string] own)
     return decls !is null && decls.length == 0;
 }
 
-/// Fail on a call to `name`, neither a built-in nor an enum taking one value.
+/// Fail on a call to `name`, neither a built-in nor an enum or flags taking one
+/// value.
 private noreturn failCall(uint line, uint col, string name)
 {
-    failAt(line, col, format("'%s' isn't an enum or a built-in, those are %-(%s %)", name,
+    failAt(line, col, format("'%s' isn't an enum, flags or a built-in, those are %-(%s %)", name,
         DSL_BUILTINS.map!(b => b.shown)));
 }
 
@@ -1327,7 +1352,7 @@ private void checkExpr(Script s, Expr e, ref Stmt[][string] own, Stmt[][string] 
         if (e.text in own || (outer !is null && e.text in outer))
             return;
         if (e.text in s.enums)
-            failAt(e.line, e.col, format("enum %s needs a member, like %s.name", e.text, e.text));
+            failAt(e.line, e.col, format("%s needs a member, like %s.name", e.text, e.text));
         if (s.imported && e.text in s.declared)
             failAt(e.line, e.col, format("'%s' is top-level, an imported struct can't read it", e.text));
         foreach (ref immutable DslBuiltin b; DSL_BUILTINS)
@@ -1632,7 +1657,24 @@ unittest
     assert(s.top[2].display == "trailing data");
     assert(s.structs["Ihdr"].body[1].type.kind == TypeKind.enum_);
 
+    Script f = dsl_compile(`
+        flags Perm : u8 { read = 4, write = 2, }
+        struct S { Perm flags; u8[flags & Perm.read] flags_data; }
+    `);
+    assert(f.enums["Perm"].flags && f.enums["Perm"].bits == [ 4, 2 ]);
+
     enum string H = "structure \"T\" : le; detect `x:00`;\n";
+    /// Message refusing `body`.
+    string refused(string body)
+    {
+        return collectException!ScriptError(dsl_compile(H ~ body)).msg;
+    }
+    assert(refused("flags F { a }") == "flags need their bits written out, like a = 0x1");
+    assert(refused("flags F : u8 { a = 0x100 }") == "doesn't fit in 8 bits");
+    assert(refused("flags F : i16 { a = 1 }") == "flags are unsigned, use u16");
+    assert(refused("flags F : f32 { a = 1 }") == "a flags base is an integer type");
+    assert(refused("struct S { flags F { a = 1 } }") == "flags declarations go at the top level of a script");
+    assert(dsl_compile(H ~ "flags F : u64 { top = 0x8000_0000_0000_0000 }").enums["F"].bits == [ long.min ]);
     assert(dsl_compile(`structure "T" : le;`).detect.length == 0);                // picked by hand
     assertThrown!ScriptError(dsl_compile("structure \"T\"; detect `x:00`;"));       // no order
     assertThrown!ScriptError(dsl_compile(H ~ "u32 x; u8 y == z;"));                // unknown name

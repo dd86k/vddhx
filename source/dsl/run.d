@@ -771,14 +771,33 @@ final class ScriptStructure : IStructure
         return v;
     }
 
-    /// Enum member `v` stands for, "N?" if none, or null if not an enum.
+    /// Enum member `v` stands for, "N?" if none, the flags it has set, or null
+    /// if neither.
     static string meaning(Value v)
     {
         if (v.def is null)
             return null;
         if (string* name = v.i in v.def.names)
             return *name;
-        return format("%s?", v.i);
+        return v.def.flags ? flagsText(v) : format("%s?", v.i);
+    }
+
+    /// Flags set in `v`, like "read | write | 0x100", bits no member has in hex.
+    static string flagsText(Value v)
+    {
+        string text;
+        long left = v.i;
+        foreach (long bits; v.def.bits)
+        {
+            // Only members naming a bit none before did.
+            if ((v.i & bits) != bits || (left & bits) == 0)
+                continue;
+            text ~= (text.length ? " | " : null) ~ v.def.names[bits];
+            left &= ~bits;
+        }
+        if (left)
+            text ~= format("%s%#x", text.length ? " | " : null, left);
+        return text.length ? text : "0";
     }
 
     /// Values field `st` gives its struct.

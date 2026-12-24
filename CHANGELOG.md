@@ -24,6 +24,8 @@ line up, with gaps where one has bytes the other lacks.
 
 - **Structure**: `peek!(char[8]) == "EFI PART"` and ``peek(`x:aa 55`)`` test the
   bytes at the cursor before reading them.
+- **Structure**: `flags` declarations name the bits of a field, shown as
+  "code | execute | read". Used by the PE, ELF and ZIP scripts.
 - **Structure**: Built-ins are written as calls, `here()` and `last()`, so
   fields may be named `here`, `last`, `find`, `peek`, `name`, `order`,
   `detect` or `import`.

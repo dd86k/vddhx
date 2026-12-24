@@ -108,7 +108,7 @@ struct TypeRef
     StructDef structDef;
 }
 
-/// enum declaration.
+/// enum or flags declaration.
 final class EnumDef
 {
     /// Name.
@@ -123,6 +123,10 @@ final class EnumDef
     long[string] members;
     /// Member names by value, the first declared wins.
     string[long] names;
+    /// Whether it is flags: values are bits, any number of them set.
+    bool flags;
+    /// Member values of flags, in declared order.
+    long[] bits;
 }
 
 /// struct or union declaration.

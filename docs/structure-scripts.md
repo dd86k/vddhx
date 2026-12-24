@@ -179,8 +179,8 @@ Subtracting `here()` from `find(...)` counts the cursor twice. Use
 - **Reserved words:** `at`, `be`, `case`, `default`, `else`, `enum`, `false`,
   `if`, `in`, `inline`, `le`, `structure`, `struct`, `switch`, `true`, `union`,
   `until`, `within`. They can't be used as field names. Built-ins are called
-  (`here()`, `find(...)`) and `name`, `order`, `detect` and `import` only
-  mean something at the start of a statement, so fields may take those names.
+  (`here()`, `find(...)`) and `name`, `order`, `detect`, `import` and `flags`
+  only mean something at the start of a statement, so fields may take those names.
 
 ## Header
 
@@ -223,6 +223,7 @@ detect `utf8:II x:2a 00` | `utf8:MM x:00 2a`;
 | `char` | 1 | one byte of text: a number, shown as text. `char[n]` is a single field |
 | `char16` `char32` | 2, 4 | same, for UTF-16 and UTF-32 text in the byte order in force |
 | enum name | its base type | a number with named constants |
+| flags name | its base type | a number with named bits. See [Flags](#flags) |
 | struct name | what it reads | a container of fields |
 
 `u8[n]` and `char[n]` are a single field of `n` bytes, `char16[n]` and
@@ -404,9 +405,13 @@ union Name {
 enum Name [: integer type] {
     member, member = value, ...
 }
+
+flags Name [: unsigned integer type] {
+    member = bits, ...
+}
 ```
 
-Structs, unions and enums can be declared anywhere at the top level of the
+Structs, unions, enums and flags can be declared anywhere at the top level of the
 script, before or after they are used.
 
 ### Structs
@@ -554,13 +559,38 @@ if (compression == Compression.bitfields)
 - Other number fields show their value in the tooltip and breadcrumb, read like
   the inspector does in the field's byte order ("IHDR / width (16)").
 
+### Flags
+
+```d
+flags Perm : u8 {
+    execute = 1, write = 2, read = 4,
+}
+
+@flags Perm perm;
+if (perm & Perm.write)
+    u32 owner;
+```
+
+- Flags are an enum whose members can be set together. The field shows every
+  member it has, in declared order: "perm (write | read)". `name =`, `~` and
+  `Perm(value)` give the same text.
+- Every member gives its bits, as the format's documentation or C header does.
+  `write = 2` is the value 2, not bit 2.
+- The base type defaults to `u32` and must be unsigned.
+- Set bits no member has are shown in hex: `write | 0x40`. Zero is `0`, or the
+  member declared as 0.
+- A member may have several bits. It shows when all of them are set, and
+  members after it whose bits are already named don't. Declare
+  `read_write = 6` before `read` and `write` to show it instead of both.
+- `flags` isn't reserved, fields may take that name.
+
 ## Imports and libraries
 
 ```
 import "path.vds";
 ```
 
-`import` brings in the structs and enums of another file, so formats can share
+`import` brings in the structs, enums and flags of another file, so formats can share
 them. It goes at the top level, anywhere after the header.
 
 ```d
@@ -585,14 +615,14 @@ Chunk[] chunks;
   extension is written out. A script not saved yet imports from the
   structures folder.
 - **Libraries** are files without a `structure` header. They hold only
-  `import`, `enum`, `struct` and `union`, and detection skips them. Keep them
+  `import`, `enum`, `flags`, `struct` and `union`, and detection skips them. Keep them
   in a subfolder such as `common/`, which detection doesn't look in either.
-- **Full scripts** can be imported too. Only their structs, unions and enums
+- **Full scripts** can be imported too. Only their structs, unions, enums and flags
   come along: their header, `detect` and top-level fields are left out. Their
   structs can't read their top-level fields, which don't run.
 - An imported struct sees only its own fields and [parameters](#parameters). It
   can't read fields of the script that imports it.
-- **Names:** a struct or enum declared in two files is an error naming both.
+- **Names:** a struct, enum or flags declared in two files is an error naming both.
   Importing the same file twice, directly or through other imports, counts
   once. An import cycle is an error.
 - **Errors** in an imported file show at its `import` line as
@@ -683,7 +713,7 @@ From lowest to highest precedence:
 | `==` `!=` `in [...]` `!in [...]` | see [checks](#checks) for what compares |
 | `<` `<=` `>` `>=` | numbers |
 | `<<` `>>` | `>>` is unsigned, and a shift of 64 or more gives 0 |
-| `+` `-` `~` | `~` joins text: bytes as is, `char16` and `char32` as UTF-8, enums by member name, other numbers in decimal |
+| `+` `-` `~` | `~` joins text: bytes as is, `char16` and `char32` as UTF-8, enums and flags by member name, other numbers in decimal |
 | `*` `/` `%` | division by zero is an error while running |
 | `!` `-` `~` (prefix) | not, negate, complement |
 | `.member` `[i]` | struct field, `.length`, `.last`, `.sum`, `Enum.member`, array element |
@@ -706,7 +736,7 @@ As in C, `&` binds looser than `==`, so write `(flags & 8) == 8`, not
 | `peek(PATTERN)` | whether the bytes at the cursor match the pattern, false at the end of the file. At most 8 bytes |
 | `find(PATTERN, ...)` | distance to the nearest match of any of the patterns, or to the region's end if there is none. Each pattern is at most 8 bytes. See [The cursor](#the-cursor) |
 | `find(PATTERN, ..., MAX)` | same, scanning at most `MAX` bytes. The whole match has to fit in them. Without a match, `MAX` or the distance to the region's end, whichever is less. A `MAX` of 0 or less is returned as is |
-| `Enum(value)` | `value` as a member of `Enum`. See [Enums](#enums) |
+| `Enum(value)` | `value` as a member of `Enum`. See [Enums](#enums). [Flags](#flags) too |
 | `last()` | newest element, only in `until (...)` |
 | `index()` | number of the current array element, from 0. See [Arrays](#arrays) |
 | `x.length` | element count of an array, byte count of a `char`/`u8` field, or character count of a `char16`/`char32` one |
@@ -950,14 +980,16 @@ char16[find(`u16:0`) + 1] name;    // NUL included
 ## Grammar
 
 ```
-script      = header { import | detect | enum | struct | statement }
-library     = { import | enum | struct }
+script      = header { import | detect | enum | flags | struct | statement }
+library     = { import | enum | flags | struct }
 header      = "structure" STRING ":" order ";"
 import      = "import" STRING ";"
 detect      = "detect" PATTERN { "|" PATTERN } ";"
 order       = "le" | "be"
 enum        = "enum" IDENT [ ":" IDENT ] "{" [ member { "," member } [ "," ] ] "}"
 member      = IDENT [ "=" [ "-" ] INTEGER ]
+flags       = "flags" IDENT [ ":" IDENT ] "{" [ bits { "," bits } [ "," ] ] "}"
+bits        = IDENT "=" INTEGER
 struct      = [ "inline" ] ( "struct" | "union" ) IDENT
               [ "(" IDENT { "," IDENT } ")" ]
               [ "within" "(" expr ")" ] "{" { statement } "}"

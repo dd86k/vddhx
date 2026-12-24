@@ -445,6 +445,8 @@ unittest
                     long segments = swapped ? sections + section * 4 : table;
                     assert(structure_level(c, segments, 0, s) && s.name == "load" && s.length == segment);
                     assert(structure_level(c, segments + segment, 0, s) && s.name == "gnu_stack");
+                    assert(structure_at(c, segments + (wide ? 4 : 24), s) && s.name == "flags" &&
+                        s.value == "read | execute");
                     assert(structure_level(c, doc.length - 2, 0, s) && s.name == ".b" && s.length == 1);
                     assert(structure_at(c, doc.length - 1, s) && s.name == "trailing data" && s.length == 1);
                 }
@@ -537,6 +539,37 @@ unittest
     }
 }
 
+// Flags: declared order, combinations, zero, leftover bits, text and masks.
+unittest
+{
+    Script s = dsl_compile("structure \"T\" : le;\n" ~ q{
+        flags Perm : u8 { rw = 6, execute = 1, write = 2, read = 4 }
+        flags Wide : u64 { none = 0, top = 0x8000_0000_0000_0000 }
+        struct Row {
+            Perm flags;
+            name = "p: " ~ flags;
+            if (flags & Perm.execute)
+                u8 extra;
+        }
+        Perm[6] list;
+        Row[2] rows;
+        Wide[2] wide;
+        Row named at(6);
+        u8 end == Perm(5);
+    });
+    ubyte[] doc = [ 0, 7, 4, 3, 0x86, 0x18, 5, 9, 2, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0x80, 5 ];
+    StructureCache c = run(s, doc);
+    assert(structure_test_tiles(c, doc));
+    StructureSpan sp;
+    foreach (size_t i, string text; [ "0", "rw | execute", "read", "execute | write", "rw | 0x80", "0x18" ])
+        assert(structure_at(c, i, sp) && sp.value == text, sp.value);
+    assert(structure_level(c, 6, 0, sp) && sp.name == "p: execute | read" && sp.length == 2);
+    assert(structure_level(c, 8, 0, sp) && sp.name == "p: write" && sp.length == 1);
+    assert(structure_at(c, 9, sp) && sp.value == "none");
+    assert(structure_at(c, 17, sp) && sp.value == "top | 0x1", sp.value);
+    assert(structure_at(c, 25, sp) && sp.name == "end");
+}
+
 // at() reads values without spans or moving the cursor, before and after it.
 // Indexing, index(), counted elements that read nothing, enum names.
 unittest
@@ -625,7 +658,7 @@ unittest
     assert(refused("u8 a == Kind(1);") is null);
     assert(refused("u8 a == Kind(\"x\");").canFind("Kind(...) takes a number, not bytes"));
     foreach (string call; [ "Kind()", "Kind(1, 2)", "Nope(1)" ])
-        assert(refused("u8 a == " ~ call ~ ";").canFind("isn't an enum or a built-in"));
+        assert(refused("u8 a == " ~ call ~ ";").canFind("isn't an enum, flags or a built-in"));
 
     // Elements reading nothing: endless without a count, bounded with one.
     s = dsl_compile(H ~ "struct S { if (0) u8 a; } S[] open; S[1 << 40] counted; u8 b == open.length;");

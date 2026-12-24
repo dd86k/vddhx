@@ -38,6 +38,31 @@ enum ResourceType : u32 {
     animated_icon, html, manifest,
 }
 
+flags FileFlags : u16 {
+    relocations_stripped = 1, executable = 2, line_numbers_stripped = 4,
+    symbols_stripped = 8, aggressive_trim = 0x10, large_address_aware = 0x20,
+    bytes_reversed_low = 0x80, machine_32bit = 0x100, debug_stripped = 0x200,
+    removable_run_from_swap = 0x400, net_run_from_swap = 0x800, system = 0x1000,
+    dll = 0x2000, uniprocessor_only = 0x4000, bytes_reversed_high = 0x8000,
+}
+
+flags DllFlags : u16 {
+    high_entropy_va = 0x20, dynamic_base = 0x40, force_integrity = 0x80,
+    nx_compat = 0x100, no_isolation = 0x200, no_seh = 0x400, no_bind = 0x800,
+    app_container = 0x1000, wdm_driver = 0x2000, guard_cf = 0x4000,
+    terminal_server_aware = 0x8000,
+}
+
+// Bits 20 to 23 are the alignment in object files.
+flags SectionFlags : u32 {
+    no_pad = 8, code = 0x20, initialized_data = 0x40, uninitialized_data = 0x80,
+    link_info = 0x200, link_remove = 0x800, comdat = 0x1000,
+    gp_relative = 0x8000, extended_relocations = 0x0100_0000,
+    discardable = 0x0200_0000, not_cached = 0x0400_0000,
+    not_paged = 0x0800_0000, shared = 0x1000_0000, execute = 0x2000_0000,
+    read = 0x4000_0000, write = 0x8000_0000,
+}
+
 struct DosHeader {
     @magic char[2] magic;
     @length u16 last_page_size;
@@ -67,7 +92,7 @@ struct FileHeader {
     @offset u32 symbols_offset;
     @count u32 symbol_count;
     @length u16 optional_header_size;
-    @flags u16 flags;
+    @flags FileFlags flags;
 }
 
 struct DataDirectory {
@@ -103,7 +128,7 @@ struct OptionalHeader {
     @length u32 headers_size;
     @checksum u32 checksum;
     @flags Subsystem subsystem;
-    @flags u16 dll_flags;
+    @flags DllFlags dll_flags;
     if (magic == Magic.pe32) {
         @length u32 stack_reserve;
         @length u32 stack_commit;
@@ -132,7 +157,7 @@ struct SectionHeader {
     @offset u32 line_numbers_offset;
     @count u16 relocation_count;
     @count u16 line_number_count;
-    @flags u32 flags;
+    @flags SectionFlags flags;
 }
 
 // In the structs below, `delta` turns a virtual address into a file offset, for

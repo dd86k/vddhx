@@ -43,7 +43,7 @@ TextSpan[] script_highlight(string line, ref uint state)
         o ~= TextSpan(0, i, Token.comment);
     }
 
-    string previous; // word before, for the name after struct or enum
+    string previous; // word before, for the name after struct, enum or flags
     bool lead = true; // at a statement's start
     while (i < line.length)
     {
@@ -90,7 +90,7 @@ TextSpan[] script_highlight(string line, ref uint state)
                 ++i;
             string word = line[from .. i];
             t = c == '@' ? Token.attribute : wordToken(word, previous, lead, line[i .. $]);
-            previous = word;
+            previous = word == "flags" && t != Token.keyword ? null : word;
         }
         else
         {
@@ -120,7 +120,10 @@ private Token wordToken(string word, string previous, bool lead, string rest)
     if (lead && (LEADS.canFind(word) ||
         (ASSIGNS.canFind(word) && ahead.startsWith("=") && ahead.startsWith("==") == false)))
         return Token.keyword;
-    if (TYPES.canFind(word) || previous == "struct" || previous == "union" || previous == "enum")
+    if (lead && word == "flags" && declaresFlags(ahead))
+        return Token.keyword;
+    if (TYPES.canFind(word) || previous == "struct" || previous == "union" || previous == "enum" ||
+        previous == "flags")
         return Token.type;
 
     // A field declaration: the type, its (values) and [count] if any, then the
@@ -148,6 +151,18 @@ private Token wordToken(string word, string previous, bool lead, string rest)
     // Not `x in [...]` or `x until (...)`.
     string after = field[0 .. end];
     return KEYWORDS.canFind(after) || CONSTANTS.canFind(after) ? Token.plain : Token.type;
+}
+
+/// Whether `ahead`, what follows a leading `flags`, is a name being declared.
+private bool declaresFlags(string ahead)
+{
+    size_t end;
+    while (end < ahead.length && (isAlphaNum(ahead[end]) || ahead[end] == '_'))
+        ++end;
+    if (end == 0 || isDigit(ahead[0]))
+        return false;
+    string after = ahead[end .. $].stripLeft;
+    return after.length == 0 || after[0] == ':' || after[0] == '{' || after[0] == '/';
 }
 
 /// Index past the bracket closing the one `text` starts with, or 0.
@@ -242,6 +257,10 @@ unittest
         assert(kinds("u8[here() + last] detect;", state) == [ type, operator, call, operator, operator, operator, operator ]);
         assert(kinds("Entry[n[1]] all at(t[index()].far);", state) ==
             [ type, operator, operator, number, operator, keyword, operator, operator, call, operator, operator ]);
+        assert(kinds("flags Perm : u8 { r = 4 }", state) ==
+            [ keyword, type, operator, type, operator, operator, number, operator ]);
+        assert(kinds("@flags Perm flags; name = flags & mask;", state) ==
+            [ attribute, type, operator, keyword, operator, operator, operator ]);
         assert(kinds("detect `x:00`;", state) == [ keyword, str, operator ]);
         assert(kinds("u8 a in [1, 2]; Kind k; Kind[2] ks;", state) ==
             [ type, keyword, operator, number, operator, number, operator, type, operator, type, operator,
