@@ -152,6 +152,7 @@ immutable Command[] BINDABLE = [
     Command("find-replace-all", CMD_FIND_REPLACE_ALL, ""),
     Command("toggle-inspector", CMD_INSPECT,        "alt+i",                true),
     Command("inspector-tab",    CMD_INSPECTOR,      ""),
+    Command("structure-tab",    CMD_STRUCTURE_TAB,  ""),
     Command("bookmark-toggle",  CMD_MARK,           "ctrl+b"),
     Command("bookmark-name",    CMD_MARK_NAME,      "ctrl+shift+b"),
     Command("bookmark-next",    CMD_MARK_NEXT,      "]"),

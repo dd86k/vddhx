@@ -32,6 +32,7 @@ import ui.host : host_paste, host_size;
 import ui.settings : settings_capture;
 import ui.shell : shell_close, shell_crumbs, shell_id, shell_tab_info;
 import ui.complete : complete_shown;
+import ui.fieldtree : fieldtree_busy, fieldtree_in_view, fieldtree_shown;
 import ui.inspector : inspector_shown;
 import ui.script : script_caret_line, script_shown_marks, script_shown_problem,
     script_shown_selection, script_wait;
@@ -79,6 +80,7 @@ int keys_run(Host h)
     keys_script(files);
     keys_hash();
     keys_inspector();
+    keys_fieldtree(files);
     keys_refresh(files);
     keys_reload(files);
     keys_diff(files);
@@ -112,7 +114,7 @@ void frame()
 {
     host.requestFrame();
     host.frame();
-    while (ui_jobs_busy() || ui_fields_busy())
+    while (ui_jobs_busy() || ui_fields_busy() || fieldtree_busy())
     {
         Thread.sleep(1.msecs);
         host.requestFrame();
@@ -1549,7 +1551,7 @@ void keys_inspector()
     p = ui_probe();
     expect(p.panes == panes + 1 && p.pane == pane && p.kind == ViewKind.hex,
         "the inspector opens in a pane beside, the hex view keeps the keyboard");
-    View* v = ui_inspector_of(&focusedDoc());
+    View* v = ui_side_of(&focusedDoc(), ViewKind.inspector);
     expect(v !is null && ui_view_title(v) == "Inspector: " ~ focusedDoc.title, "it names the document");
     if (v is null)
         return;
@@ -1589,12 +1591,94 @@ void keys_inspector()
     press('1' + cast(uint) pane, CTRL);
     run("Inspector");
     p = ui_probe();
-    expect(ui_inspector_of(&focusedDoc()) is null && p.pane == pane && p.kind == ViewKind.hex,
+    expect(ui_side_of(&focusedDoc(), ViewKind.inspector) is null && p.pane == pane && p.kind == ViewKind.hex,
         "the same command closes it, the keyboard stays");
     press('2' + cast(uint) pane, CTRL);
     press('w', CTRL);
     expect(ui_probe().panes == panes, "the scratch tab took its pane along");
     press('w', CTRL);
+}
+
+/// Structure tab: lists fields as a tree, follows the caret, moves it, and closes
+/// on the same command.
+void keys_fieldtree(ref const(Files) f)
+{
+    uiPickAuto = f.png;
+    press('o', CTRL);
+    size_t pane = ui_probe().pane;
+    goto_("0x10");
+    run("Structure");
+    frame();
+    View* v = ui_side_of(&focusedDoc(), ViewKind.fields);
+    Probe p = ui_probe();
+    expect(v !is null && p.pane == pane && p.kind == ViewKind.hex, "the hex view keeps the keyboard");
+    if (v is null)
+        return;
+    string[] rows = fieldtree_shown(v);
+    expect(rows.canFind(" >width (16)") && rows.canFind("IEND"), "the caret's field is open: " ~ format("%s", rows));
+
+    goto_("0x21");
+    frame();
+    rows = fieldtree_shown(v);
+    expect(rows.canFind("IHDR") && rows.canFind(" >length (0)") && rows.canFind(" width (16)") == false,
+        "leaving a chunk closes it: " ~ format("%s", rows));
+
+    // The arrows move the hex view.
+    press('2' + cast(uint) pane, CTRL);
+    expect(ui_probe().kind == ViewKind.fields, "Ctrl+N focuses the tree");
+    press(Key.left);
+    View* hex = ui_side_source(v);
+    expect(hex.hex.anchor == 0x21 && hex.hex.cursor == doc_end(hex), format("a chunk's row selects it: %#x", hex.hex.cursor));
+    rows = fieldtree_shown(v);
+    expect(rows.canFind(">IEND"), "and stays selected: " ~ format("%s", rows));
+    press(Key.up);
+    press(Key.right);
+    press(Key.right);
+    rows = fieldtree_shown(v);
+    expect(rows.canFind(" >length (13)"), "Right opens and enters: " ~ format("%s", rows));
+    press('c', CTRL);
+    expect(host_paste() == "13", "Ctrl+C copies the value: " ~ host_paste());
+    press(Key.enter);
+    p = ui_probe();
+    expect(p.kind == ViewKind.hex && p.pane == pane && min(p.cursor, p.anchor) == 8,
+        "Enter on a field goes to the bytes");
+
+    // An edit keeps what was opened by hand, and shows the new value.
+    press(Key.end, CTRL);
+    frame();
+    goto_("0x10");
+    type("00000020");
+    frame();
+    rows = fieldtree_shown(v);
+    expect(rows.canFind(" width (32)") || rows.canFind(" >width (32)"), "values follow edits: " ~ format("%s", rows));
+    expect(rows.canFind("IEND"), "later chunks are listed again");
+    press('z', CTRL);
+
+    run("Structure");
+    p = ui_probe();
+    expect(ui_side_of(&focusedDoc(), ViewKind.fields) is null && p.kind == ViewKind.hex, "the command closes it");
+    uiConfirmAuto = ConfirmAuto.discard;
+    press('w', CTRL);
+
+    // The last of thousands of chunks is listed, selected and scrolled to.
+    uiPickAuto = buildPath(tempDir, "vddhx-keys", "chunks.png"); // see keys_fields
+    press('o', CTRL);
+    press(Key.end, CTRL);
+    press(Key.left);
+    host.click(Role.button, "IEND");
+    host.click(Role.menuItem, "…"); // cut list, opens the tab
+    frame();
+    v = ui_side_of(&focusedDoc(), ViewKind.fields);
+    rows = fieldtree_shown(v);
+    expect(rows.length > 3000 && rows[$ - 1].canFind(">crc"), "follows to the last chunk: " ~ rows[$ - 1]);
+    expect(fieldtree_in_view(v), "and scrolls there");
+    press('w', CTRL);
+}
+
+/// Last byte of `v`'s document.
+size_t doc_end(View* v)
+{
+    return cast(size_t) v.doc.editor.size() - 1;
 }
 
 /// Refresh rereads bytes changed outside, keeping the edits.

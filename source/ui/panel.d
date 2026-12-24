@@ -137,8 +137,12 @@ const(char)[] structureLabel(Document* doc, long at, char[] buf)
 string fieldMeaning(Document* doc, long at)
 {
     StructureSpan span;
-    if (structure_at(doc.structure, at, span) == false)
-        return null;
+    return structure_at(doc.structure, at, span) ? spanMeaning(doc, span) : null;
+}
+
+/// Ditto for field `span`.
+string spanMeaning(Document* doc, ref const(StructureSpan) span)
+{
     if (span.value !is null || span.type == StructureType.none || doc.editor is null)
         return span.value;
     InspectorType type = structure_inspector_type(span.type);

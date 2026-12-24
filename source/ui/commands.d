@@ -54,6 +54,7 @@ public enum
     CMD_MINIMAP, CMD_MINIMAP_OFF, CMD_MINIMAP_CLASSES, CMD_MINIMAP_ENTROPY, CMD_CRUMBS, CMD_FIELD_TIPS, CMD_ENDIAN, CMD_ENDIAN_RECORD,
     CMD_COLUMNS, CMD_CHARSET, CMD_ADDRESS,
     CMD_HASH, CMD_STRUCTURE_SET, CMD_SCRIPT, CMD_SCRIPT_LOAD, CMD_SCRIPT_FOLDER, CMD_STRUCTURE_JUMP,
+    CMD_STRUCTURE_TAB,
     CMD_SETTINGS, CMD_KEYS, CMD_ABOUT, CMD_QUIT,
     // Key bindings only.
     CMD_LEFT, CMD_RIGHT, CMD_UP, CMD_DOWN, CMD_HOME, CMD_END, CMD_TOP, CMD_BOTTOM,
@@ -115,6 +116,8 @@ public immutable Entry[] COMMANDS = [
     Entry("Inspect Bytes...",       "", CMD_INSPECT,       "data types decode value integer float"),
     Entry("Inspector",              "", CMD_INSPECTOR,     "inspect data types decode value integer float tab "
         ~ "panel side live"),
+    Entry("Structure",              "", CMD_STRUCTURE_TAB, "structure tree outline fields browse tab panel side "
+        ~ "chunk record section header"),
     Entry("Go to Field...",         "", CMD_STRUCTURE,     "structure layout chunk record section symbol header"),
     Entry("Skip Forward",           "", CMD_SKIP_NEXT,     "run element next word"),
     Entry("Skip Back",              "", CMD_SKIP_PREV,     "run element previous word"),
@@ -269,6 +272,7 @@ public immutable MenuDef[] MENUS = [
     MenuDef("&View", [
         MenuRow("Inspect Bytes...", CMD_INSPECT),
         MenuRow("Inspector", CMD_INSPECTOR),
+        MenuRow("Structure", CMD_STRUCTURE_TAB),
         MenuRow("Big Endian", CMD_ENDIAN),
         MenuRow("Flip Record Byte Order", CMD_ENDIAN_RECORD),
         MenuRow("Columns...", CMD_COLUMNS),
@@ -313,7 +317,8 @@ public bool ui_menu_toggle(int id, out bool on)
     case CMD_MINIMAP_OFF: on = prefs.minimap == Minimap.off;        return true;
     case CMD_MINIMAP_CLASSES: on = prefs.minimap == Minimap.on;     return true;
     case CMD_MINIMAP_ENTROPY: on = prefs.minimap == Minimap.entropy; return true;
-    case CMD_INSPECTOR: on = ui_inspector_of(&focusedDoc()) !is null; return true;
+    case CMD_INSPECTOR: on = ui_side_of(&focusedDoc(), ViewKind.inspector) !is null; return true;
+    case CMD_STRUCTURE_TAB: on = ui_side_of(&focusedDoc(), ViewKind.fields) !is null; return true;
     case CMD_CRUMBS:    on = prefs.crumbs;                          return true;
     case CMD_FIELD_TIPS: on = prefs.fieldTips;                      return true;
     case CMD_DIFF_CARET: on = prefs.diffCaret;                      return true;
@@ -552,7 +557,8 @@ void runCommand(int id)
         return;
     case CMD_SETTINGS:  ui_settings_open();    break;
     case CMD_SCRIPT:    cast(void) ui_script_open(&focusedDoc()); break;
-    case CMD_INSPECTOR: ui_inspector_toggle(); return; // the keyboard stays put
+    case CMD_INSPECTOR: ui_side_toggle(ViewKind.inspector); return; // the keyboard stays put
+    case CMD_STRUCTURE_TAB: ui_side_toggle(ViewKind.fields); return; // ditto
     case CMD_ABOUT:
         host_about();
         return; // the dialog keeps the focus

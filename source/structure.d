@@ -966,7 +966,7 @@ void structure_resize(ref StructureCache c, long size)
 /// Sorted by start, children after parents: the last span starting at or
 /// before `at` is the candidate. If it ends too early, the answer is one of its
 /// ancestors.
-private ptrdiff_t structure_index(ref StructureCache c, long at)
+ptrdiff_t structure_index(ref StructureCache c, long at)
 {
     structure_ensure(c, at + 1);
 

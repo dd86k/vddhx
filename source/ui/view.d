@@ -86,9 +86,9 @@ struct Document
     /// Text lane charset. Find patterns specify their own encoding.
     immutable(Charset)* charset = &ASCII;
 
-    /// Hex view last focused, which the inspector tab reads. May be closed, see
-    /// ui_inspector_source.
-    View* inspectFrom;
+    /// Hex view last focused, which the inspector and structure tabs go with.
+    /// May be closed, see ui_side_source.
+    View* sideFrom;
 
     /// Hash results, oldest first. Shown by the hashes tab, kept after it closes.
     HashResult[] hashes;
@@ -102,6 +102,7 @@ enum ViewKind
     settings,   /// Settings page, over an empty read-only placeholder document.
     hashes,     /// Hash results of the document, see ui.hashes.
     inspector,  /// Values at the caret of a hex view of the document, see ui.inspector.
+    fields,     /// Structure of the document as a tree, see ui.fieldtree.
     script,     /// Structure script shown on the document, see ui.script.
 }
 
@@ -461,6 +462,8 @@ public string ui_view_title(const(View)* v)
         return "Hashes: " ~ v.doc.title;
     case ViewKind.inspector:
         return "Inspector: " ~ v.doc.title;
+    case ViewKind.fields:
+        return "Structure: " ~ v.doc.title;
     case ViewKind.script:
         string name = ui_script_name(v);
         foreach (const(View)* o; ui_script_views())

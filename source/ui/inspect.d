@@ -62,14 +62,14 @@ public void ui_endian_toggle(bool record = false)
         ? Endian.bigEndian : Endian.littleEndian;
 }
 
-/// Open the inspector tab of the focused tab's document beside it, bring it
-/// to front if behind another tab, or close it. The keyboard stays put.
-public void ui_inspector_toggle()
+/// Open the `kind` tab of the focused tab's document beside it, bring it to front
+/// if behind another tab, or close it. The keyboard stays put.
+public void ui_side_toggle(ViewKind kind)
 {
     View* from = &focusedView();
     if (from.kind == ViewKind.settings || from.doc.editor is null)
         return;
-    if (View* v = ui_inspector_of(from.doc))
+    if (View* v = ui_side_of(from.doc, kind))
     {
         size_t at;
         Pane* q = ui_pane_of(v, at);
@@ -87,7 +87,7 @@ public void ui_inspector_toggle()
     }
 
     View* v = newView(from.doc);
-    v.kind = ViewKind.inspector;
+    v.kind = kind;
     Pane* back = focused;
     size_t current = back.current;
     if (panes.length == 1)
@@ -101,32 +101,42 @@ public void ui_inspector_toggle()
     ui_select_tab_in(back, current);
 }
 
-/// Inspector tab of `d`, or null.
-View* ui_inspector_of(const(Document)* d)
+/// Open the `kind` tab of the focused tab's document, or bring it to front.
+void ui_side_show(ViewKind kind)
+{
+    size_t at;
+    View* v = ui_side_of(&focusedDoc(), kind);
+    Pane* p = v ? ui_pane_of(v, at) : null;
+    if (p is null || p.current != at)
+        ui_side_toggle(kind);
+}
+
+/// `kind` tab of `d`, or null.
+View* ui_side_of(const(Document)* d, ViewKind kind)
 {
     foreach (Pane* p; panes)
         foreach (View* v; p.views)
-            if (v.doc is d && v.kind == ViewKind.inspector)
+            if (v.doc is d && v.kind == kind)
                 return v;
     return null;
 }
 
-/// Hex view inspector tab `v` reads from: the last focused one of its document,
-/// else one shown, or null.
-View* ui_inspector_source(View* v)
+/// Hex view the inspector or structure tab `v` goes with: the last focused one
+/// of its document, else one shown, or null.
+View* ui_side_source(View* v)
 {
-    View* h = v.doc.inspectFrom;
+    View* h = v.doc.sideFrom;
     if (h && h.doc is v.doc && h.kind == ViewKind.hex && ui_view_pane(h))
         return h;
     return ui_hex_of(v.doc, false);
 }
 
-/// Note the focused hex view as the one its document's inspector reads.
-void ui_inspector_follow()
+/// Note the focused hex view as the one its document's side tabs go with.
+void ui_side_follow()
 {
     View* v = &focusedView();
     if (v.kind == ViewKind.hex)
-        v.doc.inspectFrom = v;
+        v.doc.sideFrom = v;
 }
 
 /// Offset the inspector of hex view `v` reads and writes at: the selection start.

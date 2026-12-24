@@ -72,7 +72,7 @@ package Node inspector_page(View* v, Signal!uint stamp, float em, out Node focus
 /// redraws its tab.
 package void inspector_frame()
 {
-    ui_inspector_follow();
+    ui_side_follow();
     foreach (Pane* p; panes)
     {
         View* v = p.views[p.current];
@@ -163,7 +163,7 @@ __gshared Reading*[const(View)*] readings;
 /// Read inspector tab `v` into `r`. Whether anything changed.
 bool inspector_read(View* v, ref Reading r)
 {
-    View* from = ui_inspector_source(v);
+    View* from = ui_side_source(v);
     bool changed = from !is r.from;
     r.from = from;
 

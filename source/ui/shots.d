@@ -29,6 +29,7 @@ import preferences : prefs;
 import theme : theme_color, theme_defaults, theme_use;
 import ui;
 import ui.elite : eliteSteps;
+import ui.fieldtree : fieldtree_busy;
 import ui.shell : shell_dirty, shell_grid;
 
 private __gshared Host host;
@@ -120,7 +121,7 @@ void frame()
 {
     shell_dirty();
     host.frame();
-    while (ui_jobs_busy() || ui_fields_busy())
+    while (ui_jobs_busy() || ui_fields_busy() || fieldtree_busy())
     {
         Thread.sleep(1.msecs);
         shell_dirty();
@@ -440,11 +441,16 @@ void shots_all()
     light("structure-png-light");
     // Inspector tab beside it, on IHDR width, its field row highlighted.
     hex_set_caret(focusedView.hex, 0x10);
-    ui_inspector_toggle();
+    ui_side_toggle(ViewKind.inspector);
     frame();
     frame();
     shot("inspector");
-    ui_inspector_toggle();
+    ui_side_toggle(ViewKind.inspector);
+    ui_side_toggle(ViewKind.fields);
+    frame();
+    frame();
+    shot("structure-tab");
+    ui_side_toggle(ViewKind.fields);
     hex_set_caret(focusedView.hex, 0);
     frame();
     // Hovering a byte names its field. Needs real time (tooltip delay).

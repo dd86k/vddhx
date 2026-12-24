@@ -12,6 +12,7 @@ import ddlogger;
 import hexview;
 import ui;
 import ui.hashes : hashes_selected;
+import ui.fieldtree : fieldtree_copy;
 import ui.inspector : inspector_copy, inspector_selected;
 import ui.host;
 
@@ -43,6 +44,7 @@ bool ui_selection(ref View v, out size_t low, out size_t high)
 /// de ad be ef ...
 /// ---
 /// ui_paste reads it back. On the hashes or inspector tab, the selected row.
+/// On the structure tab, the selected field's value.
 /// Returns: Whether it reached the clipboard (ui_cut only removes on success).
 public bool ui_copy()
 {
@@ -50,6 +52,8 @@ public bool ui_copy()
         return ui_hash_copy(&focusedDoc(), hashes_selected(&focusedView()));
     if (focusedView.kind == ViewKind.inspector)
         return inspector_copy(&focusedView(), inspector_selected(&focusedView()));
+    if (focusedView.kind == ViewKind.fields)
+        return fieldtree_copy(&focusedView());
     if (ui_on_hex() == false)
         return false;
     return copySelection(false);

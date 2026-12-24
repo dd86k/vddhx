@@ -40,6 +40,7 @@ import structure : StructureSpan, structure_siblings;
 import ui.crumbs : CrumbStyle, Crumbs;
 import ui.elite : ELITE_PANE, elite_close, elite_show;
 import ui.hashes : hashes_drop, hashes_page;
+import ui.fieldtree : fieldtree_drop, fieldtree_frame, fieldtree_page, fieldtree_pick;
 import ui.inspector : inspector_drop, inspector_frame, inspector_page;
 import ui.script : script_drop, script_page, script_poll;
 import ui.settings : settings_page;
@@ -353,6 +354,8 @@ void shell_frame()
     shell_sync();
     omnibox_frame(dock, dock.bounds);
     shell_marks();
+    if (fieldtree_pick())
+        dirty = true; // the hex view is in another pane
     foreach (Pane* p; panes)
         if (p.views[p.current].kind == ViewKind.hex)
             ui_view_prepare(p.views[p.current]);
@@ -375,6 +378,7 @@ void shell_frame()
                 first, first + crumbLevels(v, levels).length);
         }
     inspector_frame(); // after the queued caret moves
+    fieldtree_frame();
     if (host_watch_dispatch())
         dirty = true;
     if (script_poll())
@@ -472,6 +476,12 @@ Node shell_content(View* v)
         pages[v] = page;
         pageFocus[v] = focus;
         return page;
+    case ViewKind.fields:
+        Node focus;
+        Node page = fieldtree_page(v, stamp, focus);
+        pages[v] = page;
+        pageFocus[v] = focus;
+        return page;
     case ViewKind.script:
         Node focus;
         Node page = script_page(v, stamp, focus);
@@ -527,13 +537,13 @@ void shell_crumb_menu(View* v, Crumbs c, size_t part, Rect at)
 
     Node[] items;
     if (before)
-        items ~= menuItem(command("…", () {}, enabled: () => false));
+        items ~= menuItem(command("…", () { ui_side_show(ViewKind.fields); }));
     foreach (size_t i, ref const StructureSpan s; list)
         items ~= menuItem(command(s.name.length ? s.name.replace("&", "&&") : "(unnamed)",
             crumbJump(v, s.at), checked: i == self ? delegate bool() => true : null,
             keysLabel: format("%s", Offset(s.at, v.hex.offsetBase))));
     if (after)
-        items ~= menuItem(command("…", () {}, enabled: () => false));
+        items ~= menuItem(command("…", () { ui_side_show(ViewKind.fields); }));
 
     // NOTE: A fresh menu, Menu.setItems keeps the old list's height.
     if (crumbMenu !is null)
@@ -676,6 +686,7 @@ void shell_forget(View* v)
     pageFocus.remove(v);
     hashes_drop(v);
     inspector_drop(v);
+    fieldtree_drop(v);
     script_drop(v);
     if (string* id = v in ids)
         views.remove(*id);

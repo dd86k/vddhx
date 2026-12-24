@@ -27,6 +27,9 @@ line up, with gaps where one has bytes the other lacks.
 - **Structure**: Built-ins are written as calls, `here()` and `last()`, so
   fields may be named `here`, `last`, `find`, `peek`, `name`, `order`,
   `detect` or `import`.
+- **View**: Structure (`structure-tab`) shows the fields of the file as a tree
+  beside the hex view. It follows the caret, and picking a field selects its
+  bytes.
 - **Structure**: The tooltip and breadcrumb show a number field's value, as
   the inspector reads it ("IHDR / width (16)").
 - **File**: Open Project, Save Project and Save Project As. A `.vddhxproj`
