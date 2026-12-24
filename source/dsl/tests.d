@@ -213,6 +213,54 @@ ubyte[] elfFile(bool wide, bool big, bool swapped = false, bool extended = false
     return doc ~ (swapped ? rest ~ table : table ~ rest) ~ cast(ubyte[]) [ 0xaa, 0xbb ];
 }
 
+/// PE: DOS header, 8-byte stub, one section and a certificate. The section has
+/// one import library, by name and ordinal, and one export. 64-bit if `wide`.
+/// With `tableFirst`, the import addresses lead the section like MSVC's.
+ubyte[] peFile(bool wide, bool tableFirst)
+{
+    enum uint RAW = 0x200, VA = 0x1000;
+    ubyte[] addr(ulong v) { return nativeToLittleEndian(v)[0 .. wide ? 8 : 4].dup; }
+
+    uint width = wide ? 8 : 4;
+    ubyte[] sec;
+    uint names = 160; // "K.dll", hint and "Exit", "x.dll", "add"
+    ubyte[] thunks = addr(VA + names + 6) ~ addr((wide ? 1UL << 63 : 1UL << 31) | 5) ~ addr(0);
+    uint table = tableFirst ? 0 : 40 + 3 * width;
+    uint imports = tableFirst ? 3 * width : 0;
+    uint lookups = imports + 40;
+    ubyte[] libraries = le32(VA + lookups) ~ le32(0) ~ le32(0) ~ le32(VA + names) ~ le32(VA + table) ~ new ubyte[20];
+    sec = tableFirst ? thunks ~ libraries ~ thunks : libraries ~ thunks ~ thunks;
+    uint exports = cast(uint) sec.length;
+    uint tables = exports + 40;
+    sec ~= le32(0) ~ le32(0) ~ le32(0) ~ le32(VA + names + 13) ~ le32(1) ~ le32(1) ~ le32(1) ~
+        le32(VA + tables) ~ le32(VA + tables + 4) ~ le32(VA + tables + 8);
+    sec ~= le32(VA) ~ le32(VA + names + 19) ~ le16(0);
+    sec.length = names;
+    sec ~= cast(ubyte[]) "K.dll\0\1\0Exit\0x.dll\0add\0".dup;
+    sec.length = 0x100;
+
+    ubyte[] opt = le16(wide ? 0x20b : 0x10b) ~ new ubyte[wide ? 22 : 26] ~ addr(0x400000);
+    opt.length = wide ? 108 : 92;
+    opt ~= le32(16);
+    ubyte[] dirs = le32(VA + exports) ~ le32(50) ~ le32(VA + imports) ~ le32(40);
+    dirs.length = 4 * 8;
+    dirs ~= le32(RAW + 0x100) ~ le32(16);
+    dirs.length = 12 * 8;
+    dirs ~= le32(VA + table) ~ le32(3 * width);
+    dirs.length = 16 * 8;
+    opt ~= dirs;
+
+    ubyte[] doc = cast(ubyte[]) "MZ".dup;
+    doc.length = 60;
+    doc ~= le32(72) ~ new ubyte[8];
+    doc ~= cast(ubyte[]) "PE\0\0".dup ~ le16(wide ? 0x8664 : 0x14c) ~ le16(1) ~ new ubyte[12] ~
+        le16(cast(uint) opt.length) ~ le16(0) ~ opt;
+    doc ~= cast(ubyte[]) ".rdata\0\0".dup ~ le32(0x100) ~ le32(VA) ~ le32(0x100) ~ le32(RAW) ~ new ubyte[16];
+    assert(doc.length <= RAW && sec.length == 0x100);
+    doc.length = RAW;
+    return doc ~ sec ~ le32(13) ~ le16(0x200) ~ le16(2) ~ cast(ubyte[]) [ 1, 2, 3, 4, 5, 0, 0, 0, 0xaa ];
+}
+
 // Detection.
 unittest
 {
@@ -224,6 +272,7 @@ unittest
     assert(dsl_matches(example!"zip.vds", bmpFile()) == false);
     assert(dsl_matches(example!"gif.vds", gifFile()));
     assert(dsl_matches(example!"elf.vds", elfFile(true, false)));
+    assert(dsl_matches(example!"pe.vds", peFile(true, false)));
     assert(dsl_matches(example!"jpeg.vds", jpegFile()));
     assert(dsl_matches(example!"jpeg.vds", gifFile()) == false);
 }
@@ -558,6 +607,54 @@ unittest
     c = run(s, [ 1, 2, 3, 4 ]);
     assert(structure_at(c, 0, sp) && sp.name == "near");
     assert(structure_at(c, 3, sp) && sp.name == "trailing data");
+}
+
+// PE: both word sizes, imports and exports named through at(), certificates
+// past the sections, DOS programs.
+unittest
+{
+    Script pe = example!"pe.vds";
+    StructureSpan s;
+    foreach (bool wide; [ false, true ])
+        foreach (bool tableFirst; [ false, true ])
+        {
+            ubyte[] doc = peFile(wide, tableFirst);
+            ScriptStructure r = new ScriptStructure(pe);
+            StructureCache c = structure_test_bind(r, doc);
+            assert(structure_test_tiles(c, doc));
+            uint line, col;
+            assert(r.fault(line, col) is null, r.fault(line, col));
+
+            assert(structure_at(c, 76, s) && s.name == "machine" && s.value == (wide ? "amd64" : "i386"));
+            long width = wide ? 8 : 4;
+            long imports = 0x200 + (tableFirst ? 3 * width : 0);
+            long table = tableFirst ? 0x200 : imports + 40 + 3 * width;
+            assert(structure_level(c, 0x200, 0, s) && s.name == ".rdata" && s.length == 0x100);
+            assert(structure_level(c, imports, 1, s) && s.name == "imports" && s.length == 40 + 3 * width);
+            assert(structure_level(c, imports, 2, s) && s.name == "K.dll" && s.length == 20);
+            assert(structure_level(c, imports + 20, 2, s) && s.name == "end");
+            assert(structure_level(c, imports + 40, 2, s) && s.name == "K.dll" && s.length == 3 * width);
+            foreach (long at; [ imports + 40, table ])
+            {
+                int level = at == table ? 1 : 3;
+                assert(structure_level(c, at, level, s) && s.name == "Exit");
+                assert(structure_level(c, at + width, level, s) && s.name == "ordinal 5");
+                assert(structure_level(c, at + 2 * width, level, s) && s.name == "end");
+            }
+            long exports = 0x200 + 40 + 6 * width;
+            assert(structure_level(c, exports, 1, s) && s.name == "exports" && s.length == 50);
+            assert(structure_level(c, exports + 44, 2, s) && s.name == "add" && s.length == 4);
+            assert(structure_level(c, 0x300, 0, s) && s.name == "certificates" && s.length == 16);
+            assert(structure_at(c, 0x310, s) && s.name == "trailing data" && s.length == 1);
+            structure_test_fuzz(() => new ScriptStructure(pe), doc, 1000);
+        }
+
+    // No PE header where the DOS header points.
+    ubyte[] doc = peFile(true, false);
+    doc[72] = 'N';
+    StructureCache c = run(pe, doc);
+    assert(structure_level(c, 0, 0, s) && s.name == "dos" && s.length == 64);
+    assert(structure_at(c, 72, s) && s.name == "trailing data" && s.at == 64);
 }
 
 // Cut at the document end: what's there is shown, nothing past it.

@@ -1,0 +1,412 @@
+// PE: DOS header, COFF and optional headers, section table, section contents.
+// Imports, exports and the like are looked up in the section holding them. A
+// DOS program without a PE header shows its DOS header only.
+structure "PE" : le;
+detect `utf8:MZ`;
+
+enum Machine : u16 {
+    any = 0, i386 = 0x14c, arm = 0x1c0, thumb = 0x1c2, armnt = 0x1c4, ia64 = 0x200,
+    ebc = 0xebc, riscv32 = 0x5032, riscv64 = 0x5064, loongarch64 = 0x6264,
+    amd64 = 0x8664, arm64 = 0xaa64,
+}
+
+enum Magic : u16 { pe32 = 0x10b, pe32_plus = 0x20b }
+
+enum Subsystem : u16 {
+    unknown, native, windows_gui, windows_cui, os2_cui = 5, posix_cui = 7,
+    native_windows, windows_ce_gui, efi_application, efi_boot_service_driver,
+    efi_runtime_driver, efi_rom, xbox, windows_boot_application = 16,
+}
+
+// Data directories, by index.
+enum Directory : u8 {
+    exports, imports, resources, exceptions, certificates, relocations, debug,
+    architecture, global_pointer, tls, load_config, bound_imports,
+    import_addresses, delay_imports, clr_header, reserved,
+}
+
+enum DebugType : u32 {
+    unknown, coff, codeview, fpo, misc, exception, fixup, omap_to_source,
+    omap_from_source, borland, clsid = 11, vc_feature, pogo, iltcg, mpx, repro,
+    ex_dll_characteristics = 20,
+}
+
+enum ResourceType : u32 {
+    cursor = 1, bitmap, icon, menu, dialog, string, font_directory, font,
+    accelerator, raw_data, message_table, group_cursor, group_icon = 14,
+    version = 16, dialog_include, plug_and_play = 19, vxd, animated_cursor,
+    animated_icon, html, manifest,
+}
+
+struct DosHeader {
+    @magic char[2] magic;
+    @length u16 last_page_size;
+    @count u16 page_count;
+    @count u16 relocation_count;
+    @length u16 header_paragraphs;
+    u16 minimum_memory;
+    u16 maximum_memory;
+    u16 initial_ss;
+    u16 initial_sp;
+    @checksum u16 checksum;
+    u16 initial_ip;
+    u16 initial_cs;
+    @offset u16 relocations_offset;
+    u16 overlay;
+    @reserved u8[8] reserved;
+    u16 oem_id;
+    u16 oem_info;
+    @reserved u8[20] reserved_2;
+    @offset u32 pe_offset;
+}
+
+struct FileHeader {
+    @flags Machine machine;
+    @count u16 section_count;
+    @timestamp u32 timestamp;
+    @offset u32 symbols_offset;
+    @count u32 symbol_count;
+    @length u16 optional_header_size;
+    @flags u16 flags;
+}
+
+struct DataDirectory {
+    switch (index()) {
+    case Directory.exports:          name = "exports";
+    case Directory.imports:          name = "imports";
+    case Directory.resources:        name = "resources";
+    case Directory.exceptions:       name = "exceptions";
+    case Directory.certificates:     name = "certificates";
+    case Directory.relocations:      name = "relocations";
+    case Directory.debug:            name = "debug";
+    case Directory.architecture:     name = "architecture";
+    case Directory.global_pointer:   name = "global pointer";
+    case Directory.tls:              name = "tls";
+    case Directory.load_config:      name = "load config";
+    case Directory.bound_imports:    name = "bound imports";
+    case Directory.import_addresses: name = "import addresses";
+    case Directory.delay_imports:    name = "delay imports";
+    case Directory.clr_header:       name = "clr header";
+    default:                         name = "reserved";
+    }
+    @offset u32 address;
+    @length u32 size;
+}
+
+struct OptionalHeader {
+    @magic Magic magic in [Magic.pe32, Magic.pe32_plus];
+    @version u8 linker_major;
+    @version u8 linker_minor;
+    @length u32 code_size;
+    @length u32 initialized_data_size;
+    @length u32 uninitialized_data_size;
+    @offset u32 entry_point;
+    @offset u32 code_address;
+    if (magic == Magic.pe32) {
+        @offset u32 data_address;
+        @offset u32 image_base;
+    } else
+        @offset u64 image_base;
+    @length u32 section_alignment;
+    @length u32 file_alignment;
+    @version u16 system_major;
+    @version u16 system_minor;
+    @version u16 image_major;
+    @version u16 image_minor;
+    @version u16 subsystem_major;
+    @version u16 subsystem_minor;
+    @reserved u32 win32_version;
+    @length u32 image_size;
+    @length u32 headers_size;
+    @checksum u32 checksum;
+    @flags Subsystem subsystem;
+    @flags u16 dll_flags;
+    if (magic == Magic.pe32) {
+        @length u32 stack_reserve;
+        @length u32 stack_commit;
+        @length u32 heap_reserve;
+        @length u32 heap_commit;
+    } else {
+        @length u64 stack_reserve;
+        @length u64 stack_commit;
+        @length u64 heap_reserve;
+        @length u64 heap_commit;
+    }
+    @reserved u32 loader_flags;
+    @count u32 directory_count;
+    DataDirectory[directory_count] directories;
+}
+
+struct SectionHeader {
+    char[find(`x:00`, 8)] label at(here());
+    name = label;
+    char[8] name;
+    @length u32 virtual_size;
+    @offset u32 virtual_address;
+    @length u32 raw_size;
+    @offset u32 raw_offset;
+    @offset u32 relocations_offset;
+    @offset u32 line_numbers_offset;
+    @count u16 relocation_count;
+    @count u16 line_number_count;
+    @flags u32 flags;
+}
+
+// In the structs below, `delta` turns a virtual address into a file offset, for
+// addresses in the section being read.
+
+struct Export(delta) {
+    @offset u32 name_address;
+    char[find(`x:00`, 256)] label at(name_address + delta);
+    name = label;
+}
+
+struct Exports(delta) {
+    @flags u32 flags;
+    @timestamp u32 timestamp;
+    @version u16 major;
+    @version u16 minor;
+    @offset u32 name_address;
+    u32 ordinal_base;
+    @count u32 function_count;
+    @count u32 name_count;
+    @offset u32 functions_address;
+    @offset u32 names_address;
+    @offset u32 ordinals_address;
+    if (functions_address + delta >= here()) {
+        u8[functions_address + delta - here()] data;
+        @offset u32[function_count] functions;
+    }
+    if (names_address + delta >= here()) {
+        u8[names_address + delta - here()] data;
+        Export(delta)[name_count] names;
+    }
+    if (ordinals_address + delta >= here()) {
+        u8[ordinals_address + delta - here()] data;
+        u16[name_count] ordinals;
+    }
+    u8[$] data;
+}
+
+// One DLL, or the zeros ending the list.
+struct Import(delta) {
+    @offset u32 lookup_address;
+    @timestamp u32 timestamp;
+    u32 forwarder;
+    @offset u32 name_address;
+    @offset u32 table_address;
+    char[name_address ? find(`x:00`, 256) : 0] label at(name_address ? name_address + delta : 0);
+    name = name_address ? label : "end";
+}
+
+struct ImportedFunction(delta) {
+    if (optional.magic == Magic.pe32_plus)
+        @offset u64 value;
+    else
+        @offset i32 value;             // the top bit marks an ordinal
+    if (value > 0) {
+        char[find(`x:00`, 256)] label at(value + delta + 2);
+        name = label;
+    } else
+        name = value ? "ordinal " ~ (value & 0xffff) : "end";
+}
+
+struct Lookup(delta, label) {
+    name = label;
+    ImportedFunction(delta)[] functions until (last().value == 0);
+}
+
+// The lookup table starting here, past any padding. They follow each other, but
+// not always in the order of the libraries, and none is under 8 bytes.
+inline struct LookupSlot(delta, import) {
+    if (import.lookup_address != 0 && import.lookup_address + delta >= here() &&
+        import.lookup_address + delta < here() + 8) {
+        @reserved u8[import.lookup_address + delta - here()] padding;
+        Lookup(delta, import.label) functions;
+    }
+}
+
+inline struct LookupTry(delta, imports) {
+    LookupSlot(delta, imports[index() % imports.length]) lookup;
+}
+
+struct Imports(delta) {
+    Import(delta)[] libraries until (last().name_address == 0);
+    LookupTry(delta, libraries)[libraries.length * libraries.length] lookups;
+}
+
+struct ResourceEntry {
+    if (peek!u32 & 0x8000_0000)
+        @offset u32 name_offset;
+    else {
+        ResourceType type;
+        name = type;
+    }
+    @offset u32 offset;
+}
+
+struct Resources {
+    @flags u32 flags;
+    @timestamp u32 timestamp;
+    @version u16 major;
+    @version u16 minor;
+    @count u16 named_count;
+    @count u16 id_count;
+    ResourceEntry[named_count + id_count] entries;
+    u8[$] data;
+}
+
+struct RuntimeFunction {
+    @offset u32 start;
+    if (header.machine == Machine.amd64)
+        @offset u32 end;
+    @offset u32 unwind_info;
+}
+
+struct Exceptions {
+    if (header.machine == Machine.amd64 || header.machine == Machine.arm64)
+        RuntimeFunction[] functions;
+    else
+        u8[$] data;
+}
+
+struct RelocationBlock {
+    @offset u32 page_address;
+    @length u32 size;
+    @offset u16[size > 8 ? (size - 8) / 2 : 0] entries;
+}
+
+struct Relocations {
+    RelocationBlock[] blocks;
+}
+
+struct DebugEntry {
+    @flags u32 flags;
+    @timestamp u32 timestamp;
+    @version u16 major;
+    @version u16 minor;
+    @flags DebugType type;
+    @length u32 size;
+    @offset u32 address;
+    @offset u32 file_offset;
+    name = type;
+    if (type == DebugType.codeview && size > 24) {
+        char[find(`x:00`, size - 24)] path at(file_offset + 24);
+        if (path.length)
+            name = type ~ " " ~ path;
+    }
+}
+
+struct Debug {
+    DebugEntry[] entries;
+}
+
+// Directory `kind` if it's ahead, in this section.
+inline struct Placed(delta, kind, start, size) {
+    if (size > 0 && start >= here() && size <= here() + $ - start) {
+        u8[start - here()] data;
+        switch (kind) {
+        case Directory.exports:          Exports(delta) exports within(size);
+        case Directory.imports:          Imports(delta) imports;
+        case Directory.resources:        Resources resources within(size);
+        case Directory.exceptions:       Exceptions exceptions within(size);
+        case Directory.relocations:      Relocations relocations within(size);
+        case Directory.debug:            Debug debug within(size);
+        case Directory.tls:              u8[size] tls;
+        case Directory.load_config:      u8[size] load_config;
+        case Directory.delay_imports:    u8[size] delay_imports;
+        case Directory.clr_header:       u8[size] clr_header;
+        case Directory.import_addresses:
+            ImportedFunction(delta)[] import_addresses within(size);
+        }
+    }
+}
+
+inline struct Kind(delta, kind) {
+    Placed(delta, kind, optional.directories[kind].address + delta, optional.directories[kind].size) placed;
+}
+
+// Directories in the order linkers usually lay them out in a section, as only
+// those ahead can be shown: ones before the imports, the imports, the rest.
+inline struct Candidate(delta, kinds) {
+    if (index() >= 10 || optional.directories[kinds[index()]].address
+        < optional.directories[Directory.imports].address)
+        Kind(delta, kinds[index()]) kind;
+}
+
+struct Contents(section) {
+    name = section.label;
+    if (optional.directories.length == 16)
+        Candidate(section.raw_offset - section.virtual_address,
+            "\x0c\x0e\x0a\x09\x06\x00\x0d\x02\x03\x05" ~ "\x01" ~
+            "\x0c\x0e\x0a\x09\x06\x00\x0d\x02\x03\x05")[21] candidates;
+    u8[$] data;
+}
+
+inline struct Slot {
+    if (sections[index()].raw_size > 0 && sections[index()].raw_offset >= here() &&
+        sections[index()].raw_size <= here() + $ - sections[index()].raw_offset) {
+        u8[sections[index()].raw_offset - here()] gap;
+        Contents(sections[index()]) contents within(sections[index()].raw_size);
+    }
+}
+
+// `strings` is where the string table starts, for names over 8 characters.
+struct Symbol(strings) {
+    if (peek!u32 == 0) {
+        u32 zeros;
+        @offset u32 name_offset;
+        char[find(`x:00`, 256)] label at(strings + name_offset);
+    } else {
+        char[find(`x:00`, 8)] label at(here());
+        char[8] name;
+    }
+    name = label;
+    u32 value;
+    i16 section;
+    @flags u16 type;
+    @flags u8 storage_class;
+    @count u8 extra_count;
+    u8[extra_count * 18] extra;
+}
+
+struct Certificate {
+    @length u32 size;
+    @version u16 revision;
+    @flags u16 type;
+    u8[size > 8 ? size - 8 : 0] data;
+    @reserved u8[(0 - size) & 7] padding;
+}
+
+// Certificates at `where`, after what the sections leave.
+inline struct Signed(where) {
+    if (where.size > 0 && where.address >= here() && where.size <= here() + $ - where.address) {
+        u8[where.address - here()] overlay;
+        Certificate[] certificates within(where.size);
+    }
+}
+
+DosHeader dos;
+if (dos.pe_offset >= here() && dos.pe_offset <= here() + $ - 4) {
+    char[4] pe_signature at(dos.pe_offset);
+    if (pe_signature == `utf8:PE x:00 00`) {
+        u8[dos.pe_offset - here()] dos_stub;
+        @magic char[4] signature;
+        FileHeader header;
+        OptionalHeader optional within(header.optional_header_size);
+        SectionHeader[header.section_count] sections;
+        Slot[header.section_count] slots;
+
+        if (header.symbol_count > 0 && header.symbols_offset >= here() &&
+            header.symbols_offset + header.symbol_count * 18 <= here() + $ - 4) {
+            u8[header.symbols_offset - here()] gap;
+            Symbol(header.symbols_offset + header.symbol_count * 18)[] symbols within(header.symbol_count * 18);
+            char[peek!u32 > 4 ? peek!u32 : 4] symbol_names;
+        }
+
+        // The only directory with a file offset for an address.
+        if (optional.directories.length > Directory.certificates)
+            Signed(optional.directories[Directory.certificates]) signed;
+    }
+}
+u8[$] trailing_data;

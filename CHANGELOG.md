@@ -52,9 +52,11 @@ line up, with gaps where one has bytes the other lacks.
   BLAKE3.
 - **Structure**: Scripts describe formats in `~/.config/vddhx/structures/*.vds`,
   with ddhx patterns for byte literals. Examples for PNG, JPEG, GIF, ZIP, RIFF,
-  BMP and ELF in `assets/structures`, guide in `docs/structure-scripts.md`.
+  BMP, ELF and PE in `assets/structures`, guide in `docs/structure-scripts.md`.
 - **Structure**: ELF files, 32 and 64-bit in either byte order: header, segments,
   and sections by name with their symbols, relocations and dynamic entries.
+- **Structure**: PE files (EXE, DLL, EFI): headers, sections, imports and exports by
+  name, relocations, exception tables, debug entries, symbols and certificates.
 - **Structure**: `at(offset)` on a script field reads its value anywhere in the
   file. `x[i]` gets an array element or byte, `index()` is the current
   element's number, and enum fields in `name =` and `~` give their member's name.

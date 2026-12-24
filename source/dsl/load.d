@@ -21,7 +21,7 @@ import structure : IStructure;
 enum string DSL_EXT = ".vds";
 
 /// Scripts shipped with vddhx, by file name, in detection order.
-/// NOTE: BMP has the weakest signature and goes last.
+/// NOTE: PE and BMP have two-byte signatures and go last.
 immutable string[2][] DSL_EXAMPLES = [
     [ "png.vds",  import("png.vds") ],
     [ "jpeg.vds", import("jpeg.vds") ],
@@ -29,6 +29,7 @@ immutable string[2][] DSL_EXAMPLES = [
     [ "zip.vds",  import("zip.vds") ],
     [ "riff.vds", import("riff.vds") ],
     [ "elf.vds",  import("elf.vds") ],
+    [ "pe.vds",   import("pe.vds") ],
     [ "bmp.vds",  import("bmp.vds") ],
 ];
 
@@ -211,7 +212,7 @@ unittest
     assert(dsl_new_path(dir, "??") == buildPath(dir, "structure.vds"));
     assert(dsl_example("PNG").length);
     assert(dsl_example("nope") is null);
-    assert(dsl_formats() == "PNG, JPEG, GIF, ZIP, RIFF, ELF, BMP", dsl_formats());
+    assert(dsl_formats() == "PNG, JPEG, GIF, ZIP, RIFF, ELF, PE, BMP", dsl_formats());
     assert(dsl_detect_bundled(cast(const(ubyte)[]) "\x89PNG\r\n\x1a\n").name() == "PNG");
     assert(dsl_detect_bundled(cast(const(ubyte)[]) "\x7fELF").name() == "ELF");
     assert(dsl_detect_bundled(cast(const(ubyte)[]) "BM").name() == "BMP");
@@ -242,7 +243,7 @@ unittest
     foreach (Script c; dsl_choices(errors, user, dir))
         names ~= c.name ~ "/" ~ c.file ~ " ";
     assert(names == "A/a.vds B/b.vds C/c.vds Firmware/d.vds PNG/png.vds "
-        ~ "JPEG/jpeg.vds GIF/gif.vds ZIP/zip.vds RIFF/riff.vds ELF/elf.vds BMP/bmp.vds ", names);
+        ~ "JPEG/jpeg.vds GIF/gif.vds ZIP/zip.vds RIFF/riff.vds ELF/elf.vds PE/pe.vds BMP/bmp.vds ", names);
     assert(user == 5);
 }
 
