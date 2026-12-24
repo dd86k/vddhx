@@ -4,6 +4,7 @@ module dsl.tests;
 
 version (unittest):
 
+import std.algorithm : canFind;
 import std.bitmanip : nativeToBigEndian, nativeToLittleEndian;
 
 import dsl.ast : Script, Stmt;
@@ -594,6 +595,32 @@ unittest
     assert(fault("u8[] a at(100); char[find(`x:00`)] b at(100); u8 c == a.length + b.length + 1;") is null);
     assert(fault("u16[] a until (index() == 1); u8 b == a.length + 3;") is null);
 
+    // Enum(value) names a number, and compares like one.
+    s = dsl_compile(H ~ q{
+        struct Row { name = Kind(index() + 1); u8 v == Kind(v); }
+        Row[3] rows;
+        u8 last == Kind("\x02"[0]) + 0;
+        enum Kind : u8 { raw = 1, text }
+    });
+    c = run(s, [ 7, 8, 9, 2 ]);
+    assert(structure_level(c, 0, 0, sp) && sp.name == "raw");
+    assert(structure_level(c, 1, 0, sp) && sp.name == "text");
+    assert(structure_level(c, 2, 0, sp) && sp.name == "3?");
+    assert(structure_at(c, 3, sp) && sp.name == "last");
+
+    /// Compile error of `body`.
+    string refused(string body)
+    {
+        import std.exception : collectException;
+
+        Exception e = collectException(dsl_compile(H ~ "enum Kind { raw }\n" ~ body));
+        return e is null ? null : e.msg;
+    }
+    assert(refused("u8 a == Kind(1);") is null);
+    assert(refused("u8 a == Kind(\"x\");").canFind("Kind(...) takes a number, not bytes"));
+    foreach (string call; [ "Kind()", "Kind(1, 2)", "Nope(1)" ])
+        assert(refused("u8 a == " ~ call ~ ";").canFind("isn't an enum or a built-in"));
+
     // Elements reading nothing: endless without a count, bounded with one.
     s = dsl_compile(H ~ "struct S { if (0) u8 a; } S[] open; S[1 << 40] counted; u8 b == open.length;");
     c = run(s, [ 1, 2 ]);
@@ -627,6 +654,9 @@ unittest
 
             assert(structure_at(c, 76, s) && s.name == "machine" && s.value == (wide ? "amd64" : "i386"));
             long width = wide ? 8 : 4;
+            long directories = 72 + 24 + (wide ? 112 : 96);
+            assert(structure_level(c, directories + 8, 1, s) && s.name == "imports" && s.length == 8);
+            assert(structure_level(c, directories + 80, 1, s) && s.name == "load_config");
             long imports = 0x200 + (tableFirst ? 3 * width : 0);
             long table = tableFirst ? 0x200 : imports + 40 + 3 * width;
             assert(structure_level(c, 0x200, 0, s) && s.name == ".rdata" && s.length == 0x100);

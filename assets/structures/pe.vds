@@ -71,24 +71,7 @@ struct FileHeader {
 }
 
 struct DataDirectory {
-    switch (index()) {
-    case Directory.exports:          name = "exports";
-    case Directory.imports:          name = "imports";
-    case Directory.resources:        name = "resources";
-    case Directory.exceptions:       name = "exceptions";
-    case Directory.certificates:     name = "certificates";
-    case Directory.relocations:      name = "relocations";
-    case Directory.debug:            name = "debug";
-    case Directory.architecture:     name = "architecture";
-    case Directory.global_pointer:   name = "global pointer";
-    case Directory.tls:              name = "tls";
-    case Directory.load_config:      name = "load config";
-    case Directory.bound_imports:    name = "bound imports";
-    case Directory.import_addresses: name = "import addresses";
-    case Directory.delay_imports:    name = "delay imports";
-    case Directory.clr_header:       name = "clr header";
-    default:                         name = "reserved";
-    }
+    name = Directory(index());
     @offset u32 address;
     @length u32 size;
 }

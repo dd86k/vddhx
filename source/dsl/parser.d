@@ -1065,7 +1065,17 @@ private struct Parser
             expect(Tok.rparen);
             return e;
         default:
-            fail(t, format("'%s' isn't a built-in, those are %-(%s %)", t.text, DSL_BUILTINS.map!(b => b.shown)));
+            // Enums may be declared further down, see checkExpr.
+            Expr e = node(ExprKind.convert, t);
+            e.type.name = t.text;
+            expect(Tok.lparen);
+            if (at(Tok.rparen))
+                failCall(t.line, t.col, t.text);
+            e.a = expr();
+            if (at(Tok.comma))
+                failCall(t.line, t.col, t.text);
+            expect(Tok.rparen);
+            return e;
         }
     }
 }
@@ -1274,6 +1284,13 @@ private bool fromParam(Expr e, ref Stmt[][string] own)
     return decls !is null && decls.length == 0;
 }
 
+/// Fail on a call to `name`, neither a built-in nor an enum taking one value.
+private noreturn failCall(uint line, uint col, string name)
+{
+    failAt(line, col, format("'%s' isn't an enum or a built-in, those are %-(%s %)", name,
+        DSL_BUILTINS.map!(b => b.shown)));
+}
+
 /// Check names in `e`, folding `Enum.member` into integers. `last()` is allowed
 /// in the until condition of array `until` only.
 private void checkExpr(Script s, Expr e, ref Stmt[][string] own, Stmt[][string] outer, Stmt until)
@@ -1346,6 +1363,17 @@ private void checkExpr(Script s, Expr e, ref Stmt[][string] own, Stmt[][string] 
             checkExpr(s, x, own, outer, until);
     }
 
+    if (e.kind == ExprKind.convert)
+    {
+        EnumDef* d = e.type.name in s.enums;
+        if (d is null)
+            failCall(e.line, e.col, e.type.name);
+        Form form = staticOf(e.a, own, outer, until).form;
+        if (form != Form.unknown && form != Form.number)
+            failAt(e.a.line, e.a.col, format("%s(...) takes a number, not %s", d.name, formName(form)));
+        e.type.enumDef = *d;
+        return;
+    }
     if (e.kind != ExprKind.binary)
         return;
     switch (e.op)
@@ -1454,7 +1482,8 @@ private Static staticOf(Expr e, ref Stmt[][string] own, Stmt[][string] outer, St
     final switch (e.kind)
     {
     case ExprKind.integer, ExprKind.floating, ExprKind.boolean, ExprKind.unary,
-        ExprKind.here, ExprKind.dollar, ExprKind.find, ExprKind.element:
+        ExprKind.here, ExprKind.dollar, ExprKind.find, ExprKind.element,
+        ExprKind.convert:
         return Static(Form.number);
     case ExprKind.peek:
         if (e.a !is null)

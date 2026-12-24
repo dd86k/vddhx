@@ -38,6 +38,7 @@ enum ExprKind : ubyte
     element,   // index(), number of the current element
     peek,      // peek!T, peek!(T[N]), peek(PATTERN)
     find,      // find(pattern, ..., max)
+    convert,   // Enum(a)
 }
 
 /// ddhx pattern literal, encoded once per byte order.
@@ -75,7 +76,7 @@ final class Expr
     Expr a, b, c;
     /// Right side of `in`.
     Expr[] list;
-    /// Type read by peek, or the enum of a folded Enum.member.
+    /// Type read by peek, or the enum of Enum(a) or a folded Enum.member.
     TypeRef type;
     /// Order literal.
     StructureOrder order;

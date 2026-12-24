@@ -60,6 +60,7 @@ line up, with gaps where one has bytes the other lacks.
 - **Structure**: `at(offset)` on a script field reads its value anywhere in the
   file. `x[i]` gets an array element or byte, `index()` is the current
   element's number, and enum fields in `name =` and `~` give their member's name.
+  `Enum(value)` does the same for any number.
 - **Structure**: Script structs take values: `struct Symbol(strings) { ... }`,
   used as `Symbol(strings_offset)[] symbols;`.
 - **Structure**: `import "common/x.vds";` shares structs and enums between

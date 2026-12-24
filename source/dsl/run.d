@@ -1327,6 +1327,10 @@ final class ScriptStructure : IStructure
             Value v = read(e.type.scalar, b.at, current());
             v.def = e.type.enumDef;
             return v;
+        case ExprKind.convert:
+            Value v = vint(integer(eval(e.a, env), e.a));
+            v.def = e.type.enumDef;
+            return v;
         case ExprKind.find:
             return vint(find(e.pats, e.a is null ? long.max : integer(eval(e.a, env), e.a), env));
         }

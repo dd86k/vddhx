@@ -519,6 +519,9 @@ if (compression == Compression.bitfields)
 - `Enum.member` is an integer constant. An enum field reads like its base
   type, and gives its member's name in `name =` and `~`. Math on it gives a
   plain number, so `kind + 0` is the decimal.
+- `Enum(value)` turns a number into that enum's value, to name it:
+  `name = Directory(index());`. The number itself doesn't change, even if it
+  doesn't fit the base type.
 - The tooltip and breadcrumb name a field's member in parentheses
   ("info / compression (rgb)"), or show `7?` for a number no member has. With
   aliases, the first declared wins. The inspector's row for the field shows it
@@ -584,6 +587,7 @@ name = type;                      // "IHDR"
 name = id ~ " " ~ form;           // "LIST INFO"
 name = "local: " ~ file_name;     // "local: a.txt" in ZIP
 name = compression;               // "rgb", the member of an enum field
+name = Directory(index());        // "exports", the member with that number
 ```
 
 Bytes in the name are shown as ASCII, with other bytes as dots. The name is
@@ -676,6 +680,7 @@ As in C, `&` binds looser than `==`, so write `(flags & 8) == 8`, not
 | `peek(PATTERN)` | whether the bytes at the cursor match the pattern, false at the end of the file. At most 8 bytes |
 | `find(PATTERN, ...)` | distance to the nearest match of any of the patterns, or to the region's end if there is none. Each pattern is at most 8 bytes. See [The cursor](#the-cursor) |
 | `find(PATTERN, ..., MAX)` | same, scanning at most `MAX` bytes. The whole match has to fit in them. Without a match, `MAX` or the distance to the region's end, whichever is less. A `MAX` of 0 or less is returned as is |
+| `Enum(value)` | `value` as a member of `Enum`. See [Enums](#enums) |
 | `last()` | newest element, only in `until (...)` |
 | `index()` | number of the current array element, from 0. See [Arrays](#arrays) |
 | `x.length` | element count of an array, or byte count of a `char`/`u8` field |
@@ -960,5 +965,6 @@ primary     = INTEGER | FLOAT | STRING | CHAR | PATTERN | "$" | "(" expr ")"
             | "true" | "false" | "le" | "be" | "here" "(" ")" | "last" "(" ")"
             | "index" "(" ")"
             | "peek" "!" ( IDENT | "(" IDENT [ "[" expr "]" ] ")" )
-            | "peek" "(" PATTERN ")" | "find" "(" PATTERN { "," PATTERN } [ "," expr ] ")" | IDENT
+            | "peek" "(" PATTERN ")" | "find" "(" PATTERN { "," PATTERN } [ "," expr ] ")"
+            | IDENT "(" expr ")" | IDENT
 ```
