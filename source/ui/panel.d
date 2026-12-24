@@ -125,7 +125,11 @@ const(char)[] structureLabel(Document* doc, long at, char[] buf)
 
         size_t take = s.name.length;
         if (n + take > buf.length)
+        {
             take = buf.length - n;
+            while (take && (s.name[take] & 0xc0) == 0x80) // inside a UTF-8 sequence
+                --take;
+        }
         buf[n .. n + take] = s.name[0 .. take];
         n += take;
     }

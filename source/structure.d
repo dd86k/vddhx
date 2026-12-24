@@ -420,9 +420,9 @@ struct StructureBuilder
     }
 
     /// Register a leaf of `length` bytes at the cursor and advance past it.
-    void field(StructureRole role, string name, long length)
+    void field(StructureRole role, string name, long length, StructureOrder order = StructureOrder.none)
     {
-        leaf(role, name, length, StructureType.none, StructureOrder.none);
+        leaf(role, name, length, StructureType.none, order);
     }
 
     /// Register a number field of `type` at the cursor in the builder's order

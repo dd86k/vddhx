@@ -218,24 +218,33 @@ struct Imports(delta) {
     LookupTry(delta, libraries)[libraries.length * libraries.length] lookups;
 }
 
-struct ResourceEntry {
-    if (peek!u32 & 0x8000_0000)
+// Resources run from `base` to `end`, name offsets count from `base`. Named
+// entries have the high bit set.
+struct ResourceEntry(base, end) {
+    if (peek!u32 & 0x8000_0000) {
         @offset u32 name_offset;
-    else {
+        if (base + (name_offset & 0x7fff_ffff) + 2 <= end) {
+            u16 name_length at(base + (name_offset & 0x7fff_ffff));
+            if (base + (name_offset & 0x7fff_ffff) + 2 + name_length * 2 <= end) {
+                char16[name_length] label at(base + (name_offset & 0x7fff_ffff) + 2);
+                name = label;
+            }
+        }
+    } else {
         ResourceType type;
         name = type;
     }
     @offset u32 offset;
 }
 
-struct Resources {
+struct Resources(base, end) {
     @flags u32 flags;
     @timestamp u32 timestamp;
     @version u16 major;
     @version u16 minor;
     @count u16 named_count;
     @count u16 id_count;
-    ResourceEntry[named_count + id_count] entries;
+    ResourceEntry(base, end)[named_count + id_count] entries;
     u8[$] data;
 }
 
@@ -291,7 +300,7 @@ inline struct Placed(delta, kind, start, size) {
         switch (kind) {
         case Directory.exports:          Exports(delta) exports within(size);
         case Directory.imports:          Imports(delta) imports;
-        case Directory.resources:        Resources resources within(size);
+        case Directory.resources:        Resources(here(), here() + size) resources within(size);
         case Directory.exceptions:       Exceptions exceptions within(size);
         case Directory.relocations:      Relocations relocations within(size);
         case Directory.debug:            Debug debug within(size);

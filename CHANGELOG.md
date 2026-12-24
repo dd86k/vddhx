@@ -64,6 +64,9 @@ line up, with gaps where one has bytes the other lacks.
   file. `x[i]` gets an array element or byte, `index()` is the current
   element's number, and enum fields in `name =` and `~` give their member's name.
   `Enum(value)` does the same for any number.
+- **Structure**: `char16` and `char32` fields hold UTF-16 and UTF-32 text in
+  scripts: ``char16[find(`u16:0`)] title;``. Names taken from text show accents
+  and emoji. Named PE resources use it.
 - **Structure**: Script structs take values: `struct Symbol(strings) { ... }`,
   used as `Symbol(strings_offset)[] symbols;`.
 - **Structure**: `import "common/x.vds";` shares structs and enums between

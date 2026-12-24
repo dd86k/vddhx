@@ -165,8 +165,9 @@ Subtracting `here()` from `find(...)` counts the cursor twice. Use
 - **Integers:** `42`, `0x2A`, `0b101010`, with `_` as a separator
   (`0x8000_0000`). All integers are 64-bit signed.
 - **Floating:** `1.5`, `0.25`.
-- **Characters:** `'P'` is the integer 0x50. It compares with numbers, `u8`
-  fields and single `char` fields (see [checks](#checks)).
+- **Characters:** `'P'` is the integer 0x50, and `'é'` its code point, 0xE9. It
+  compares with numbers, `u8` fields and single character fields (see
+  [checks](#checks)).
 - **Strings:** `"IHDR"`, with the escapes `\n \t \r \0 \\ \" \' \xHH`. A string
   is a sequence of bytes.
 - **Patterns:** a ddhx pattern in backticks on one line, for example
@@ -219,12 +220,35 @@ detect `utf8:II x:2a 00` | `utf8:MM x:00 2a`;
 | `u8` `u16` `u32` `u64` | 1, 2, 4, 8 | unsigned. A `u64` of 2^63 or more reads as negative |
 | `i8` `i16` `i32` `i64` | 1, 2, 4, 8 | signed |
 | `f32` `f64` | 4, 8 | IEEE floating point |
-| `char` | 1 | one character: a number, shown as text. `char[n]` is bytes, a single field |
+| `char` | 1 | one byte of text: a number, shown as text. `char[n]` is a single field |
+| `char16` `char32` | 2, 4 | same, for UTF-16 and UTF-32 text in the byte order in force |
 | enum name | its base type | a number with named constants |
 | struct name | what it reads | a container of fields |
 
-`u8[n]` and `char[n]` are a single field of `n` bytes. Arrays of any other type
-are one span per element.
+`u8[n]` and `char[n]` are a single field of `n` bytes, `char16[n]` and
+`char32[n]` one of `n` characters. Arrays of any other type are one span per
+element.
+
+### Text
+
+```d
+char16[36] partition_name;                 // GPT: one field of 72 bytes
+char16[name_length] label;                 // sized by an earlier field
+char16[find(`u16:0`)] title;               // up to the NUL
+be char16[4] tag == "ABCD";                // big-endian, whatever the order in force
+```
+
+- Sizes, `x.length`, `x[i]` and `x.sum` count characters of the type: 2 bytes in
+  `char16`, 4 in `char32`. An emoji takes two in `char16`, as a surrogate pair.
+- `find` inside the brackets of a `char16` or `char32` array counts characters
+  too, its `MAX` included, and a match has to start on one. Its patterns must
+  be whole characters, like `` `u16:0` `` or `` `utf16:END` ``. Everywhere else
+  `find` counts bytes, as `$` always does: `char16[$ / 2] rest;`.
+- `char16[] text within(n);` takes the region. An odd byte left over becomes
+  `unparsed`.
+- `==`, `in`, `switch` and `~` use the text itself, so `"ABCD"` needs no prefix
+  and a `char16` field can equal a `char` one. Text with half a surrogate pair,
+  or anything else that isn't Unicode, never equals a string.
 
 ### Roles
 
@@ -245,7 +269,7 @@ The role decides the color and how the tooltip describes the field.
 | `@reserved` | padding and unused bytes |
 | `@data` | payload bytes |
 
-Without a role, numbers are `@scalar`, `char` fields are `@text`, and `u8`
+Without a role, numbers are `@scalar`, character fields are `@text`, and `u8`
 arrays are `@data`. A struct field takes no role, but its own fields do.
 
 ### Names
@@ -279,13 +303,14 @@ u8 kind != 0;
 The field is registered first, and then the check runs. A failed check stops
 the enclosing region (see [Errors and coverage](#errors-and-coverage)).
 
-- A single char is a code unit, a number. char[] and u8[]
-  are bytes. Bytes and numbers never convert between each other.
-- Numbers compare with numbers, including floats and single `char` fields:
+- A single `char`, `char16` or `char32` is a code unit, a number. Arrays of them
+  and `u8[]` are bytes. Bytes and numbers never convert between each other.
+- Numbers compare with numbers, including floats and single character fields:
   `char c == 'A'`, `u8 digit == c - '0'`. Signed types read as signed, so
   `i8 x == 0xFF` is false when the byte is FF, because `x` is -1.
 - `char` and `u8` arrays compare with strings byte for byte, so
-  `char[4] type == "IHDR"` works.
+  `char[4] type == "IHDR"` works. `char16` and `char32` arrays compare as
+  [text](#text).
 - Bytes compared with a number is a compile error.
 - Patterns compare with bytes of the same length, using `?` and ranges:
   ``u8[4] sig == `x:7f utf8:ELF` ``.
@@ -335,9 +360,9 @@ Record[] records;
 - `last()` is allowed only in an `until` condition. After the array, `x.last`
   is its newest element, `x.length` is its element count, and `x.sum` adds
   the elements of a number array.
-- `x[i]` is an element of an array, counting from 0. On a `char` or `u8` array
-  it is one byte, a number. An index outside the array is an error while
-  running.
+- `x[i]` is an element of an array, counting from 0. On a `char`, `char16`,
+  `char32` or `u8` array it is one character or byte, a number. An index outside
+  the array is an error while running.
 - `index()` is the number of the current element, from 0. It works in a struct
   that is an array element, in the structs inside it, and in `until`. The
   innermost array counts.
@@ -590,8 +615,9 @@ name = compression;               // "rgb", the member of an enum field
 name = Directory(index());        // "exports", the member with that number
 ```
 
-Bytes in the name are shown as ASCII, with other bytes as dots. The name is
-cut at 200 characters.
+Bytes in the name are read as UTF-8, and `char16` and `char32` fields as their
+own encoding. Control characters and bytes that aren't text show as dots. The
+name is cut at 200 characters.
 
 ### `order = expr;`
 
@@ -631,9 +657,9 @@ and fields are the variables.
 
 | Kind | From |
 |------|------|
-| integer | number fields, single `char` fields, enums, integer literals, `'c'`, comparisons (1 or 0) |
+| integer | number fields, single character fields, enums, integer literals, `'c'`, comparisons (1 or 0) |
 | floating | `f32`/`f64` fields, floating literals |
-| bytes | `char` and `u8` arrays, strings, `~` |
+| bytes | `char`, `char16`, `char32` and `u8` arrays, strings, `~` |
 | pattern | pattern literals |
 | order | `le`, `be` |
 | struct | struct fields, with `.field` |
@@ -657,7 +683,7 @@ From lowest to highest precedence:
 | `==` `!=` `in [...]` `!in [...]` | see [checks](#checks) for what compares |
 | `<` `<=` `>` `>=` | numbers |
 | `<<` `>>` | `>>` is unsigned, and a shift of 64 or more gives 0 |
-| `+` `-` `~` | `~` joins text: bytes as is, enums by member name, other numbers in decimal |
+| `+` `-` `~` | `~` joins text: bytes as is, `char16` and `char32` as UTF-8, enums by member name, other numbers in decimal |
 | `*` `/` `%` | division by zero is an error while running |
 | `!` `-` `~` (prefix) | not, negate, complement |
 | `.member` `[i]` | struct field, `.length`, `.last`, `.sum`, `Enum.member`, array element |
@@ -676,16 +702,16 @@ As in C, `&` binds looser than `==`, so write `(flags & 8) == 8`, not
 | `here()` | current offset in the file |
 | `$` | bytes left in the enclosing `within` region, or in the file |
 | `peek!T` | a number of type `T` read at the cursor without moving it, in the order in force. 0 past the end of the file |
-| `peek!(char[N])`, `peek!(u8[N])` | the next `N` bytes, without moving, to compare with a string or a pattern. At most 8 bytes, shorter at the end of the file |
+| `peek!(char[N])`, `peek!(u8[N])` | the next `N` bytes, without moving, to compare with a string or a pattern. At most 8 bytes, shorter at the end of the file. `char16` takes up to 4 characters, `char32` 2 |
 | `peek(PATTERN)` | whether the bytes at the cursor match the pattern, false at the end of the file. At most 8 bytes |
 | `find(PATTERN, ...)` | distance to the nearest match of any of the patterns, or to the region's end if there is none. Each pattern is at most 8 bytes. See [The cursor](#the-cursor) |
 | `find(PATTERN, ..., MAX)` | same, scanning at most `MAX` bytes. The whole match has to fit in them. Without a match, `MAX` or the distance to the region's end, whichever is less. A `MAX` of 0 or less is returned as is |
 | `Enum(value)` | `value` as a member of `Enum`. See [Enums](#enums) |
 | `last()` | newest element, only in `until (...)` |
 | `index()` | number of the current array element, from 0. See [Arrays](#arrays) |
-| `x.length` | element count of an array, or byte count of a `char`/`u8` field |
+| `x.length` | element count of an array, byte count of a `char`/`u8` field, or character count of a `char16`/`char32` one |
 | `x.last` | newest element of an array |
-| `x.sum` | sum of the bytes of a `char`/`u8` field, or of the elements of a number array |
+| `x.sum` | sum of the bytes of a `char`/`u8` field, the characters of a `char16`/`char32` one, or the elements of a number array |
 
 ```d
 InfoHeader info within(peek!u32);          // the header gives its own size
@@ -897,13 +923,14 @@ char[find(`x:00`, 8)] name;
 u8[8 - name.length] padding;    // none when name takes all 8
 ```
 
-`until` can't end a `char` or `u8` array, because those are one field. For
-UTF-16, `` find(`x:00 00`) `` can match across two characters at an odd offset.
-Read code units instead, one span each:
+UTF-16 works the same way with `char16`, where `find` counts characters and only
+matches on one:
 
 ```d
-u16[] name until (last() == 0);
+char16[find(`u16:0`) + 1] name;    // NUL included
 ```
+
+`until` can't end these arrays or a `u8` one, because each is one field.
 
 ## Limits
 

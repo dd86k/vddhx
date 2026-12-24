@@ -5,6 +5,8 @@ module dsl.lexer;
 import std.ascii : isAlpha, isAlphaNum, isDigit, isHexDigit;
 import std.conv : to;
 import std.format : format;
+import std.typecons : Yes;
+import std.utf : decode, replacementDchar;
 
 import address : address_digit;
 
@@ -373,19 +375,28 @@ private size_t lexString(string src, size_t i, ref Token t, void delegate(size_t
     return i + 1;
 }
 
-/// Lex a 'c' character at `i` into `t` as an integer, the index past it.
+/// Lex a 'c' character at `i` into `t` as an integer, its code point, the index
+/// past it.
 private size_t lexChar(string src, size_t i, ref Token t, void delegate(size_t, string) fail)
 {
     size_t from = i++;
-    string text;
+    bool found;
     if (i < src.length && src[i] == '\\')
+    {
+        string text;
         i = lexEscape(src, i, text, fail);
+        t.value = cast(ubyte) text[0];
+        found = true;
+    }
     else if (i < src.length && src[i] != '\'' && src[i] != '\n')
-        text ~= src[i++];
-    if (text.length != 1 || i >= src.length || src[i] != '\'')
+    {
+        dchar c = decode!(Yes.useReplacementDchar)(src, i);
+        t.value = c;
+        found = c != replacementDchar;
+    }
+    if (found == false || i >= src.length || src[i] != '\'')
         fail(from, "character literal needs one character");
     t.kind = Tok.integer;
-    t.value = cast(ubyte) text[0];
     return i + 1;
 }
 
@@ -403,7 +414,13 @@ unittest
     assert(t[10].kind == Tok.not && t[11].text == "in");
     assert(t[$ - 1].kind == Tok.end);
 
+    assert(dsl_lex("'é'")[0].value == 0xe9);
+    assert(dsl_lex(`'\xe9'`)[0].value == 0xe9);
+
     import std.exception : assertThrown;
+    assertThrown!ScriptError(dsl_lex("'ab'"));
+    assertThrown!ScriptError(dsl_lex("''"));
+    assertThrown!ScriptError(dsl_lex("'\xe9'"));
     assertThrown!ScriptError(dsl_lex("\"open"));
     assertThrown!ScriptError(dsl_lex("`open"));
     assertThrown!ScriptError(dsl_lex("0x"));

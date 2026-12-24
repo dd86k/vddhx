@@ -215,7 +215,8 @@ ubyte[] elfFile(bool wide, bool big, bool swapped = false, bool extended = false
 }
 
 /// PE: DOS header, 8-byte stub, one section and a certificate. The section has
-/// one import library, by name and ordinal, and one export. 64-bit if `wide`.
+/// one import library, by name and ordinal, one export, and a resource named MÜI
+/// before one of icons. 64-bit if `wide`.
 /// With `tableFirst`, the import addresses lead the section like MSVC's.
 ubyte[] peFile(bool wide, bool tableFirst)
 {
@@ -238,12 +239,17 @@ ubyte[] peFile(bool wide, bool tableFirst)
     sec ~= le32(VA) ~ le32(VA + names + 19) ~ le16(0);
     sec.length = names;
     sec ~= cast(ubyte[]) "K.dll\0\1\0Exit\0x.dll\0add\0".dup;
+    enum uint RESOURCES = 184;
+    sec.length = RESOURCES;
+    sec ~= new ubyte[12] ~ le16(1) ~ le16(1) ~ le32(0x8000_0020) ~ le32(0) ~ le32(3) ~ le32(0) ~
+        le16(3) ~ le16('M') ~ le16('Ü') ~ le16('I');
     sec.length = 0x100;
 
     ubyte[] opt = le16(wide ? 0x20b : 0x10b) ~ new ubyte[wide ? 22 : 26] ~ addr(0x400000);
     opt.length = wide ? 108 : 92;
     opt ~= le32(16);
-    ubyte[] dirs = le32(VA + exports) ~ le32(50) ~ le32(VA + imports) ~ le32(40);
+    ubyte[] dirs = le32(VA + exports) ~ le32(50) ~ le32(VA + imports) ~ le32(40) ~
+        le32(VA + RESOURCES) ~ le32(40);
     dirs.length = 4 * 8;
     dirs ~= le32(RAW + 0x100) ~ le32(16);
     dirs.length = 12 * 8;
@@ -674,10 +680,24 @@ unittest
             long exports = 0x200 + 40 + 6 * width;
             assert(structure_level(c, exports, 1, s) && s.name == "exports" && s.length == 50);
             assert(structure_level(c, exports + 44, 2, s) && s.name == "add" && s.length == 4);
+            long resources = 0x200 + 184;
+            assert(structure_level(c, resources, 1, s) && s.name == "resources" && s.length == 40);
+            assert(structure_level(c, resources + 16, 2, s) && s.name == "MÜI" && s.length == 8);
+            assert(structure_level(c, resources + 24, 2, s) && s.name == "icon");
             assert(structure_level(c, 0x300, 0, s) && s.name == "certificates" && s.length == 16);
             assert(structure_at(c, 0x310, s) && s.name == "trailing data" && s.length == 1);
             structure_test_fuzz(() => new ScriptStructure(pe), doc, 1000);
         }
+
+    // Resource name past the resources, then one too long for them.
+    foreach (size_t at; [ 0x200 + 184 + 17, 0x200 + 184 + 33 ])
+    {
+        ubyte[] bad = peFile(true, false);
+        bad[at] = 0x7f;
+        StructureCache c = run(pe, bad);
+        assert(structure_level(c, 0x200 + 184 + 16, 2, s) && s.name == "entries");
+        assert(structure_level(c, 0x200 + 184 + 24, 2, s) && s.name == "icon");
+    }
 
     // No PE header where the DOS header points.
     ubyte[] doc = peFile(true, false);
@@ -1108,5 +1128,125 @@ unittest
     {
         Script s = dsl_compile("structure \"T\" : le;\n" ~ body);
         structure_test_fuzz(() => new ScriptStructure(s), doc, 2000);
+    }
+}
+
+/// UTF-16 of `text`, big-endian if `big`.
+private ubyte[] utf16(string text, bool big = false)
+{
+    import std.utf : toUTF16;
+    ubyte[] raw;
+    foreach (wchar w; text.toUTF16)
+        raw ~= big ? nativeToBigEndian(cast(ushort) w)[] : nativeToLittleEndian(cast(ushort) w)[];
+    return raw;
+}
+
+/// Name of the container a struct of `body` makes over `doc`, big-endian if `big`.
+private string named(string body, ubyte[] doc, bool big = false)
+{
+    Script s = dsl_compile("structure \"T\" : " ~ (big ? "be" : "le") ~ ";\n" ~
+        "struct S {\n" ~ body ~ "\n}\nS s;\nu8[$] rest;");
+    ScriptStructure r = new ScriptStructure(s);
+    StructureCache c = structure_test_bind(r, doc);
+    uint line, col;
+    assert(r.fault(line, col) is null, r.fault(line, col));
+    assert(structure_test_tiles(c, doc));
+    StructureSpan sp;
+    assert(structure_at(c, 0, sp));
+    return structure_level(c, 0, 0, sp) ? sp.name : null;
+}
+
+// char16 and char32: size and find in characters, text compared decoded.
+unittest
+{
+    foreach (bool big; [ false, true ])
+    {
+        ubyte[] doc = utf16("Aé😀\0zz", big);
+        // One field, 2 units for the emoji.
+        assert(named("char16[find(`u16:0`)] t; name = t;", doc, big) == "Aé😀");
+        assert(named("char16[find(`u16:0`)] t; name = t.length;", doc, big) == "4");
+        assert(named("char16[find(`u16:0`) + 1] t; name = t.length ~ \" \" ~ here();", doc, big) == "5 10");
+        assert(named("char16[find(`u16:0`, 2)] t; name = t;", doc, big) == "Aé");
+        assert(named("char16[find(`u16:9`)] t; name = t.length;", doc, big) == "7");
+        assert(named("char16[4] t; name = t == \"Aé😀\" ? \"same\" : \"other\";", doc, big) == "same");
+        assert(named("char16[4] t; name = t in [\"x\", \"Aé😀\"] ? \"in\" : \"out\";", doc, big) == "in");
+        assert(named("char16[2] t; name = t == `utf16:Aé` ? \"same\" : \"other\";", doc, big) == "same");
+        assert(named("char16[2] t; name = t[1] ~ \" \" ~ t.sum;", doc, big) == "233 298");
+        assert(named("char16 a == 'A'; char16 e == 'é'; name = e;", doc, big) == "233");
+        assert(named("char16[2] t; char16[2] e; name = \"<\" ~ t ~ e ~ \">\";", doc, big) == "<Aé😀>");
+        assert(named("name = peek!char16 ~ \" \" ~ (peek!(char16[4]) == \"Aé😀\"); u8 a;", doc, big) == "65 1");
+        // The other order by prefix, find reading its patterns in it.
+        assert(named((big ? "be" : "le") ~ " char16[find(`x16:7a`)] t; name = t.length;", doc, big == false) == "5");
+        // A half pair isn't text.
+        assert(named("char16[3] t; name = t;", doc, big) == "Aé.");
+        assert(named("char16[3] t; name = t == \"Aé\xef\xbf\xbd\";", doc, big) == "0");
+        assert(named("char16[3] t; char16[3] u at(0); name = t == u;", doc, big) == "1");
+        // Open, the odd byte left as unparsed.
+        assert(named("char16[] t within(5); name = t ~ here();", doc, big) == "Aé5");
+    }
+
+    ubyte[] wide = le32('A') ~ le32(0x1f600) ~ le32(0x11_0000) ~ le32(0);
+    assert(named("char32[2] t == \"A😀\"; name = t;", wide) == "A😀");
+    assert(named("char32[find(`u32:0`)] t; name = t;", wide) == "A😀.");
+    assert(named("char32 c == 'A'; char32 d == '😀'; name = d;", wide) == "128512");
+
+    // An odd offset isn't a match: bytes 1 and 2 are both 0.
+    assert(named("char16[find(`u16:0`)] t; name = t.length;", [ 'A', 0, 0, 'B', 0, 0 ]) == "2");
+
+    // char holds UTF-8, dots for the rest and for what doesn't show.
+    assert(named("char[$] t; name = t;", cast(ubyte[]) "é😀\t\xe9\xff\u202e.".dup) == "é😀.....");
+    assert(named("char[2] t; name = t == \"é\";", cast(ubyte[]) "é".dup) == "1");
+    char[] long_ = new char[300];
+    long_[] = 'x';
+    assert(named("char[$] t; name = t;", cast(ubyte[]) ("é" ~ long_)).length == 201);
+
+    // A script read across its blocks: the match is past the first one.
+    ubyte[] far = new ubyte[40_000];
+    far[] = 1;
+    far[33_001 .. 33_004] = 0;
+    assert(named("char16[find(`u16:0`)] t; name = t.length;", far) == "16501");
+}
+
+// char16 spans, and scripts using it wrong.
+unittest
+{
+    import std.exception : collectException;
+    import dsl.lexer : ScriptError;
+
+    Script s = dsl_compile("structure \"T\" : le;\nbe char16[2] a;\nchar16 b;\nchar[1] c;\nu8[$] d;");
+    StructureCache c = run(s, new ubyte[8]);
+    StructureSpan sp;
+    assert(structure_at(c, 0, sp) && sp.length == 4 && sp.role == StructureRole.text);
+    assert(sp.type == StructureType.none && sp.order == StructureOrder.big);
+    assert(structure_at(c, 4, sp) && sp.type == StructureType.u16 && sp.role == StructureRole.text);
+    assert(structure_at(c, 6, sp) && sp.length == 1 && sp.order == StructureOrder.none);
+
+    /// Message compiling `body` fails with.
+    string fails(string body)
+    {
+        ScriptError e = collectException!ScriptError(dsl_compile("structure \"T\" : le;\n" ~ body));
+        assert(e, body);
+        return e.msg;
+    }
+    assert(fails("char16[find(`x:00`)] t;").canFind("whole characters"));
+    assert(fails("char32[find(`u16:0`)] t;").canFind("whole characters"));
+    assert(fails("char16[] t until (last() == 0);").canFind("char16 array is one field"));
+    assert(fails("char16[4] t == 5;").canFind("compare it with a string"));
+    assert(fails("char16 t == \"A\";").canFind("one character"));
+    assert(fails("struct char16 { u8 a; }").canFind("built-in type"));
+    assert(fails("if (peek!(char16[5]) == \"abcde\") u8 a;").canFind("at most 8 bytes"));
+
+    ubyte[] doc = utf16("ab\0é😀\0\0x");
+    static immutable string[] BODIES = [
+        "struct N { char16[find(`u16:0`) + 1] t; name = t; } N[] n;",
+        "be char16[find(`u16:0`, 3)] t; char16 k; u8[$] rest;",
+        "char16[$ / 4] t; if (t == \"ab\\0é\") char16[] rest; else u8[$] other;",
+        "u8 a; char16[] t within(5); char32 w; u8[$] rest;",
+        "if (peek!(char16[2]) == \"ab\") char16[2] tag; u8[$] rest;",
+    ];
+    foreach (string body; BODIES)
+    {
+        Script f = dsl_compile("structure \"T\" : le;\n" ~ body);
+        structure_test_fuzz(() => new ScriptStructure(f), doc, 2000);
     }
 }

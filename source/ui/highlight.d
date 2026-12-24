@@ -28,7 +28,7 @@ private immutable string[] ASSIGNS = [ "name", "order" ];
 
 /// Built-in types.
 private immutable string[] TYPES = [
-    "char", "f32", "f64", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64",
+    "char", "char16", "char32", "f32", "f64", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64",
 ];
 
 /// Spans of structure script `line`. `state` carries a block comment over

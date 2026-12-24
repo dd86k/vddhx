@@ -18,6 +18,9 @@ module dsl.run;
 import std.algorithm.comparison : max, min;
 import std.format : format;
 import std.system : Endian;
+import std.typecons : Yes;
+import std.uni : isGraphical;
+import std.utf : decode, isValidDchar, replacementDchar;
 
 import ddlogger;
 import patterns : Pattern, matchPattern;
@@ -66,15 +69,17 @@ struct Value
     Kind kind;
     /// Integer, or blob offset.
     long i;
-    /// Blob length.
+    /// Blob length, in bytes.
     long len;
+    /// Bytes per character of a blob, in `order` past 1.
+    ubyte width = 1;
     /// Floating value.
     double f = 0;
     /// Bytes.
     string s;
     /// Pattern.
     ScriptPattern pat;
-    /// Order.
+    /// Order, or the one a blob's characters are in.
     StructureOrder order;
     /// Record.
     Record rec;
@@ -96,8 +101,59 @@ private Value vint(long i)
 /// Longest blob read into memory, for comparisons and names.
 private enum long BLOB_MAX = 64 * 1024;
 
-/// Longest span name taken from file contents.
+/// Longest span name taken from file contents, in characters.
 private enum size_t NAME_MAX = 200;
+
+/// Most bytes a character of a name takes, in any encoding.
+private enum size_t CHAR_MAX = 4;
+
+/// Text of UTF-16 or, past 2 bytes a character, UTF-32 `units`. What isn't a
+/// character becomes U+FFFD, and `valid` false.
+private string decodeUnits(const(uint)[] units, uint width, out bool valid)
+{
+    string text;
+    valid = true;
+    for (size_t i; i < units.length; ++i)
+    {
+        uint c = units[i];
+        if (width == 2 && c >= 0xd800 && c < 0xdc00 && i + 1 < units.length &&
+            units[i + 1] >= 0xdc00 && units[i + 1] < 0xe000)
+            c = 0x10000 + ((c - 0xd800) << 10) + (units[++i] - 0xdc00);
+        if (isValidDchar(c) == false)
+        {
+            c = replacementDchar;
+            valid = false;
+        }
+        text ~= cast(dchar) c;
+    }
+    return text;
+}
+
+/// `text` as a span name: UTF-8, with dots for control and other invisible
+/// characters and for each byte that isn't UTF-8, cut to NAME_MAX.
+private string displayName(string text)
+{
+    string shown;
+    size_t count;
+    for (size_t i; i < text.length && count < NAME_MAX; ++count)
+    {
+        size_t from = i;
+        dchar c = decode!(Yes.useReplacementDchar)(text, i);
+        if (c == replacementDchar)
+        {
+            // Decoding may skip several bytes, each one gets a dot.
+            if (text[from .. i] != "\uFFFD")
+                i = from + 1;
+            shown ~= '.';
+        }
+        else
+            shown ~= isGraphical(c) || c == ZWJ ? c : '.';
+    }
+    return shown;
+}
+
+/// Zero-width joiner, invisible but holding emoji together.
+private enum dchar ZWJ = '\u200D';
 
 /// Elements reading nothing in a row that end a counted array.
 private enum long EMPTY_MAX = 64 * 1024;
@@ -537,7 +593,7 @@ final class ScriptStructure : IStructure
         return recs.length ? recs[$ - 1].order : order;
     }
 
-    /// Whether field `st` is one span of bytes (u8 or char).
+    /// Whether field `st` is one span, characters or a u8 array.
     static bool isBytes(Stmt st)
     {
         return st.type.kind == TypeKind.char_ ||
@@ -663,24 +719,37 @@ final class ScriptStructure : IStructure
             long end = st.within ? region(st.within, env) : -1;
             v = runStruct(st.type.structDef, arguments(st, env), st.display, end, env, st.id);
         }
-        else if (isBytes(st) || st.type.kind == TypeKind.char_)
+        else if (isBytes(st))
         {
-            long n = 1;
-            if (st.array)
-                n = st.count ? count(st.count, env) :
-                    st.within ? region(st.within, env) - b.at : max(lim(env.limit) - b.at, 0);
+            long width = structure_type_size(st.type.scalar);
+            StructureOrder o = width == 1 ? StructureOrder.none :
+                st.order != StructureOrder.none ? st.order : current();
             StructureRole role = st.role != StructureRole.none ? st.role :
                 st.type.kind == TypeKind.char_ ? StructureRole.text : StructureRole.data;
+            long n = width;
+            long rest; // bytes of within() too few for a character
+            StructureType type;
             if (st.array)
             {
-                v.kind = Kind.blob;
-                v.i = b.at;
-                v.len = n;
+                if (st.count)
+                    n = scaled(count(st.count, env), width);
+                else
+                {
+                    long room = st.within ? region(st.within, env) - b.at : max(lim(env.limit) - b.at, 0);
+                    n = room - room % width;
+                    rest = st.within ? room - n : 0;
+                }
+                v = characters(b.at, n, width, o);
             }
-            else // one char is a code unit, a number
-                v = read(StructureType.u8, b.at, StructureOrder.none);
+            else // one character is a code unit, a number
+            {
+                v = read(st.type.scalar, b.at, o);
+                type = width == 1 ? StructureType.none : st.type.scalar;
+            }
             (*env.vars)[st.name] = v;
-            leaf(role, st.display, n, StructureType.none, StructureOrder.none, env.limit, st.id);
+            leaf(role, st.display, n, type, o, env.limit, st.id);
+            if (rest > 0)
+                leaf(StructureRole.data, "unparsed", rest, StructureType.none, StructureOrder.none, env.limit, -1);
         }
         else
             v = runScalar(st, st.display, env);
@@ -920,7 +989,7 @@ final class ScriptStructure : IStructure
             if (type != StructureType.none)
                 b.scalar(role, name, type, value);
             else
-                b.field(role, name, n);
+                b.field(role, name, n, o);
         }
         if (cut)
             throw new Halt(format("%s: cut", name), false);
@@ -968,6 +1037,24 @@ final class ScriptStructure : IStructure
         return v;
     }
 
+    /// `n` characters of `width` bytes, in bytes.
+    static long scaled(long n, long width)
+    {
+        return n > long.max / width ? long.max : n * width;
+    }
+
+    /// Blob of `len` bytes at `at`, characters of `width` bytes in order `o`.
+    static Value characters(long at, long len, long width, StructureOrder o)
+    {
+        Value v;
+        v.kind = Kind.blob;
+        v.i = at;
+        v.len = len;
+        v.width = cast(ubyte) width;
+        v.order = o;
+        return v;
+    }
+
     /// Bytes of `v` (bytes or blob). Throws Halt for other kinds.
     string bytesOf(Value v, Expr at)
     {
@@ -982,7 +1069,45 @@ final class ScriptStructure : IStructure
         return cast(string) got;
     }
 
-    /// Sum of the bytes of `v` (bytes or blob), read in steps.
+    /// Code units in `raw`, characters of `width` bytes in order `o`.
+    static uint[] unitsOf(const(ubyte)[] raw, uint width, StructureOrder o)
+    {
+        uint[] units = new uint[raw.length / width];
+        foreach (size_t i, ref uint unit; units)
+            foreach (size_t j; 0 .. width)
+            {
+                size_t shift = o == StructureOrder.big ? width - 1 - j : j;
+                unit |= raw[i * width + j] << (shift * 8);
+            }
+        return units;
+    }
+
+    /// UTF-8 text of `v` (bytes or blob), `valid` false if some of its char16
+    /// or char32 characters aren't Unicode. Throws Halt for other kinds.
+    string decoded(Value v, Expr at, out bool valid)
+    {
+        string raw = bytesOf(v, at);
+        valid = true;
+        if (v.width == 1)
+            return raw;
+        return decodeUnits(unitsOf(cast(const(ubyte)[]) raw, v.width, v.order), v.width, valid);
+    }
+
+    /// Whether `a` and `c` (bytes or blobs) are the same text.
+    bool sameText(Value a, Value c, Expr at)
+    {
+        if (a.width == 1 && c.width == 1)
+            return bytesOf(a, at) == bytesOf(c, at);
+        if (a.width == c.width)
+            return unitsOf(cast(const(ubyte)[]) bytesOf(a, at), a.width, a.order) ==
+                unitsOf(cast(const(ubyte)[]) bytesOf(c, at), c.width, c.order);
+        bool validA, validC;
+        string x = decoded(a, at, validA);
+        string y = decoded(c, at, validC);
+        return validA && validC && x == y;
+    }
+
+    /// Sum of the bytes or characters of `v` (bytes or blob), read in steps.
     long byteSum(Value v)
     {
         long sum;
@@ -998,8 +1123,12 @@ final class ScriptStructure : IStructure
             ubyte[] got = b.read(at, buf[0 .. cast(size_t) min(cast(long) buf.length, end - at)]);
             if (got.length == 0)
                 break;
-            foreach (ubyte c; got)
-                sum += c;
+            if (v.width == 1)
+                foreach (ubyte c; got)
+                    sum += c;
+            else
+                foreach (uint unit; unitsOf(got, v.width, v.order))
+                    sum += unit;
             at += cast(long) got.length;
         }
         return sum;
@@ -1046,36 +1175,30 @@ final class ScriptStructure : IStructure
         case Kind.integer:  return v.def ? meaning(v) : format("%s", v.i);
         case Kind.floating: return format("%g", v.f);
         case Kind.bytes, Kind.blob:
-            return bytesOf(v, at);
+            bool valid;
+            return decoded(v, at, valid);
         case Kind.order:    return v.order == StructureOrder.big ? "be" : "le";
         case Kind.none, Kind.pattern, Kind.record, Kind.array:
             throw new Halt("expected text or a number", true, at.line, at.col);
         }
     }
 
-    /// Span name from `v`: printable ASCII, others as dots, cut to NAME_MAX.
+    /// Span name from `v`, see displayName.
     string nameOf(Value v)
     {
-        string text;
-        if (v.kind == Kind.blob && v.len > NAME_MAX)
-            v.len = NAME_MAX;
+        if (v.kind == Kind.blob && v.len > NAME_MAX * CHAR_MAX)
+            v.len = NAME_MAX * CHAR_MAX;
         final switch (v.kind)
         {
         case Kind.integer:  return v.def ? meaning(v) : format("%s", v.i);
         case Kind.floating: return format("%g", v.f);
         case Kind.bytes, Kind.blob:
-            text = bytesOf(v, null);
-            break;
+            bool valid;
+            return displayName(decoded(v, null, valid));
         case Kind.order:    return v.order == StructureOrder.big ? "be" : "le";
         case Kind.none, Kind.pattern, Kind.record, Kind.array:
             return "?";
         }
-        if (text.length > NAME_MAX)
-            text = text[0 .. NAME_MAX];
-        char[] out_ = new char[text.length];
-        foreach (size_t i, char c; text)
-            out_[i] = c >= 0x20 && c < 0x7f ? c : '.';
-        return cast(string) out_;
     }
 
     /// Whether `a` equals `b`: values, bytes, or bytes matching a pattern.
@@ -1093,7 +1216,8 @@ final class ScriptStructure : IStructure
                 throw new Halt("a pattern compares with bytes or text", true, at.line, at.col);
             if ((b.kind == Kind.blob ? b.len : cast(long) b.s.length) != cast(long) a.pat.length)
                 return false;
-            Pattern pat = current() == StructureOrder.big ? a.pat.big : a.pat.little;
+            StructureOrder o = b.width > 1 ? b.order : current();
+            Pattern pat = o == StructureOrder.big ? a.pat.big : a.pat.little;
             ubyte[] hay = cast(ubyte[]) bytesOf(b, at).dup;
             return hay.length == a.pat.length && matchPattern(hay, pat, 0, 0) >= 0;
         }
@@ -1101,7 +1225,7 @@ final class ScriptStructure : IStructure
         bool aBytes = a.kind == Kind.bytes || a.kind == Kind.blob;
         bool bBytes = b.kind == Kind.bytes || b.kind == Kind.blob;
         if (aBytes && bBytes)
-            return bytesOf(a, at) == bytesOf(b, at);
+            return sameText(a, b, at);
         if (a.kind == Kind.order && b.kind == Kind.order)
             return a.order == b.order;
         if (a.kind == Kind.integer && b.kind == Kind.integer)
@@ -1129,10 +1253,12 @@ final class ScriptStructure : IStructure
         throw new Halt(format("%s isn't read yet here", name), true, at.line, at.col);
     }
 
-    /// Element `i` of array `a`, or byte `i` of a u8 or char field or string.
+    /// Element `i` of array `a`, or character `i` of a text field, u8 array or
+    /// string.
     Value elementOf(Value a, long i, Expr at)
     {
-        long length = a.kind == Kind.array ? a.arr.length : a.kind == Kind.blob ? a.len : cast(long) a.s.length;
+        long length = a.kind == Kind.array ? a.arr.length :
+            a.kind == Kind.blob ? a.len / a.width : cast(long) a.s.length;
         if (a.kind != Kind.array && a.kind != Kind.blob && a.kind != Kind.bytes)
             throw new Halt("expected an array or bytes", true, at.line, at.col);
         if (i < 0 || i >= length)
@@ -1142,7 +1268,7 @@ final class ScriptStructure : IStructure
         if (a.kind == Kind.array)
             return a.arr.items[cast(size_t) i];
         if (a.kind == Kind.blob)
-            return read(StructureType.u8, a.i + i, StructureOrder.none);
+            return read(structure_unsigned(a.width), a.i + i * a.width, a.order);
         return vint(cast(ubyte) a.s[cast(size_t) i]);
     }
 
@@ -1157,12 +1283,15 @@ final class ScriptStructure : IStructure
 
     /// Distance from the cursor to the nearest match of any of `pats` in the
     /// region, or to the region's end. Matches fit in `most` bytes, which is the
-    /// distance without one. 0 or less comes back as is.
-    long find(ScriptPattern[] pats, long most, ref Env env)
+    /// distance without one. 0 or less comes back as is. Past a `width` of 1,
+    /// all of these count characters of `width` bytes, and matches start on one.
+    /// Patterns are read in order `o`, or the one in force if none.
+    long find(ScriptPattern[] pats, long most, uint width, StructureOrder o, ref Env env)
     {
         if (most <= 0)
             return most;
-        bool big = current() == StructureOrder.big;
+        most = scaled(most, width);
+        bool big = (o != StructureOrder.none ? o : current()) == StructureOrder.big;
         size_t longest;
         foreach (ScriptPattern p; pats)
             longest = max(longest, p.length);
@@ -1184,7 +1313,8 @@ final class ScriptStructure : IStructure
             bool last = got.length < want || pos + cast(long) got.length >= end;
             // Starts past this go to the next read, where every pattern fits.
             size_t stop = last ? got.length : got.length - longest + 1;
-            foreach (size_t h; 0 .. stop)
+            stop = (stop + width - 1) / width * width;
+            for (size_t h; h < stop; h += width)
                 foreach (ScriptPattern p; pats)
                     if (h + p.length <= got.length && matchPattern(got, big ? p.big : p.little, h, 0) >= 0)
                     {
@@ -1193,7 +1323,7 @@ final class ScriptStructure : IStructure
                         b.examined(hit + cast(long) longest);
                         if (hit + cast(long) longest > b.size)
                             b.examinedSize();
-                        return hit - from;
+                        return (hit - from) / width;
                     }
             if (last)
                 break;
@@ -1202,7 +1332,7 @@ final class ScriptStructure : IStructure
         b.examined(end);
         if (end == b.size)
             b.examinedSize();
-        return end - from;
+        return (end - from) / width;
     }
 
     /// Value of `e` in `env`.
@@ -1249,7 +1379,7 @@ final class ScriptStructure : IStructure
                 if (a.kind == Kind.array)
                     return vint(a.arr.length);
                 if (a.kind == Kind.blob)
-                    return vint(a.len);
+                    return vint(a.len / a.width);
                 if (a.kind == Kind.bytes)
                     return vint(cast(long) a.s.length);
             }
@@ -1315,14 +1445,12 @@ final class ScriptStructure : IStructure
                 return vint(peekMatch(e.pat));
             if (e.a !is null)
             {
-                Value v;
-                v.kind = Kind.blob;
-                v.i = b.at;
-                v.len = count(e.a, env);
-                if (v.len > STRUCTURE_LOOKAHEAD)
-                    throw new Halt(format("peek reads at most %s bytes, not %s", STRUCTURE_LOOKAHEAD, v.len),
+                long width = structure_type_size(e.type.scalar);
+                long n = scaled(count(e.a, env), width);
+                if (n > STRUCTURE_LOOKAHEAD)
+                    throw new Halt(format("peek reads at most %s bytes, not %s", STRUCTURE_LOOKAHEAD, n),
                         true, e.a.line, e.a.col);
-                return v;
+                return characters(b.at, n, width, current());
             }
             Value v = read(e.type.scalar, b.at, current());
             v.def = e.type.enumDef;
@@ -1332,7 +1460,8 @@ final class ScriptStructure : IStructure
             v.def = e.type.enumDef;
             return v;
         case ExprKind.find:
-            return vint(find(e.pats, e.a is null ? long.max : integer(eval(e.a, env), e.a), env));
+            uint width = cast(uint) max(structure_type_size(e.type.scalar), 1);
+            return vint(find(e.pats, e.a is null ? long.max : integer(eval(e.a, env), e.a), width, e.order, env));
         }
     }
 

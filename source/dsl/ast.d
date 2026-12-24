@@ -76,9 +76,11 @@ final class Expr
     Expr a, b, c;
     /// Right side of `in`.
     Expr[] list;
-    /// Type read by peek, or the enum of Enum(a) or a folded Enum.member.
+    /// Type read by peek, the enum of Enum(a) or a folded Enum.member, or the
+    /// character type find counts in, inside `char16[...]`.
     TypeRef type;
-    /// Order literal.
+    /// Order literal, or for find the one its patterns are read in, none for
+    /// the order in force.
     StructureOrder order;
 }
 
@@ -96,7 +98,7 @@ struct TypeRef
 {
     /// Kind.
     TypeKind kind;
-    /// Number type, or the enum's base.
+    /// Number type, the enum's base, or the character's unsigned number.
     StructureType scalar;
     /// Name as written.
     string name;

@@ -9,6 +9,7 @@
 /// Authors: dd86k <dd@dax.moe>
 module dsl.parser;
 
+import std.algorithm.comparison : max;
 import std.algorithm.iteration : map;
 import std.algorithm.searching : canFind;
 import std.algorithm.sorting : sort;
@@ -21,7 +22,7 @@ import std.system : Endian;
 import dsl.ast;
 import dsl.lexer;
 import search : Needle, search_parse, search_pattern, SEARCH_RUN;
-import structure : StructureOrder, StructureRole, StructureType, STRUCTURE_LOOKAHEAD;
+import structure : structure_type_size, StructureOrder, StructureRole, StructureType, STRUCTURE_LOOKAHEAD;
 
 /// Compile script `src` read from `file` in folder `dir`, which imports are
 /// relative to. A file without a structure header compiles as a library, with
@@ -224,6 +225,28 @@ private StructureType scalarType(string name)
     }
 }
 
+/// Number a character of type `name` is stored as, or none.
+private StructureType charType(string name)
+{
+    switch (name)
+    {
+    case "char":   return StructureType.u8;
+    case "char16": return StructureType.u16;
+    case "char32": return StructureType.u32;
+    default:       return StructureType.none;
+    }
+}
+
+/// Built-in type named `name`, or one of kind `other` to resolve later.
+private TypeRef builtinType(string name, TypeKind other)
+{
+    StructureType number = scalarType(name);
+    if (number != StructureType.none)
+        return TypeRef(TypeKind.scalar, number, name);
+    StructureType character = charType(name);
+    return TypeRef(character != StructureType.none ? TypeKind.char_ : other, character, name);
+}
+
 /// Field role a script names after `@`, with what it is for.
 struct DslRole
 {
@@ -297,6 +320,8 @@ private struct Parser
     Token[] toks;
     size_t pos;
     bool elements; // in a struct or an until condition, where index() works
+    TypeRef counted; // type of the char array whose size is being read
+    StructureOrder countedOrder; // its le or be prefix
 
     /// Current token.
     ref Token cur() return
@@ -561,7 +586,7 @@ private struct Parser
     /// Fail if `t` can't name a new type.
     void checkTypeName(Script s, ref const(Token) t)
     {
-        if (scalarType(t.text) != StructureType.none || t.text == "char")
+        if (scalarType(t.text) != StructureType.none || charType(t.text) != StructureType.none)
             fail(t, format("'%s' is a built-in type", t.text));
         if (t.text in s.enums || t.text in s.structs)
             fail(t, format("'%s' is already declared", t.text));
@@ -683,14 +708,7 @@ private struct Parser
             st.order = orderWord();
 
         Token typeTok = expect(Tok.ident);
-        st.type.name = typeTok.text;
-        st.type.scalar = scalarType(typeTok.text);
-        if (st.type.scalar != StructureType.none)
-            st.type.kind = TypeKind.scalar;
-        else if (typeTok.text == "char")
-            st.type.kind = TypeKind.char_;
-        else
-            st.type.kind = TypeKind.struct_; // or enum, see resolve
+        st.type = builtinType(typeTok.text, TypeKind.struct_); // or enum, see resolve
 
         if (take(Tok.lparen))
         {
@@ -704,7 +722,14 @@ private struct Parser
             st.array = true;
             if (take(Tok.rbracket) == false)
             {
+                if (st.type.kind == TypeKind.char_)
+                {
+                    counted = st.type;
+                    countedOrder = st.order;
+                }
                 st.count = expr();
+                counted = TypeRef.init;
+                countedOrder = StructureOrder.none;
                 expect(Tok.rbracket);
             }
         }
@@ -762,7 +787,7 @@ private struct Parser
         if (st.until && st.array == false)
             fail(typeTok, "until needs an array, like T[] name until (...)");
         if (st.until && st.array && bytes)
-            fail(typeTok, "u8 and char arrays are one field, until can't end them");
+            fail(typeTok, format("a %s array is one field, until can't end it", typeTok.text));
         if (st.within && st.array == false && st.type.kind != TypeKind.struct_)
             fail(typeTok, "within limits a struct or an array");
         if (st.check && st.array && bytes == false)
@@ -1027,15 +1052,7 @@ private struct Parser
             expect(Tok.not);
             bool paren = take(Tok.lparen);
             Token ty = expect(Tok.ident);
-            e.type.name = ty.text;
-            e.type.scalar = scalarType(ty.text);
-            if (ty.text == "char")
-            {
-                e.type.kind = TypeKind.char_;
-                e.type.scalar = StructureType.u8;
-            }
-            else
-                e.type.kind = e.type.scalar != StructureType.none ? TypeKind.scalar : TypeKind.enum_;
+            e.type = builtinType(ty.text, TypeKind.enum_);
             if (paren && take(Tok.lbracket))
             {
                 if (e.type.kind != TypeKind.char_ && e.type.scalar != StructureType.u8)
@@ -1048,6 +1065,9 @@ private struct Parser
             return e;
         case "find":
             Expr e = node(ExprKind.find, t);
+            e.type = counted;
+            e.order = countedOrder;
+            size_t width = max(structure_type_size(counted.scalar), 1);
             expect(Tok.lparen);
             do
             {
@@ -1060,6 +1080,9 @@ private struct Parser
                 e.pats ~= pattern(p);
                 if (e.pats[$ - 1].length > STRUCTURE_LOOKAHEAD)
                     fail(p, format("find patterns are at most %s bytes", STRUCTURE_LOOKAHEAD));
+                if (e.pats[$ - 1].length % width)
+                    fail(p, format("%s[...] looks for whole characters, %s bytes each, like `u%s:0`",
+                        counted.name, width, width * 8));
             }
             while (take(Tok.comma));
             expect(Tok.rparen);
@@ -1344,7 +1367,8 @@ private void checkExpr(Script s, Expr e, ref Stmt[][string] own, Stmt[][string] 
         return;
     case ExprKind.peek:
         checkExpr(s, e.a, own, outer, until);
-        if (e.a !is null && e.a.kind == ExprKind.integer && e.a.value > STRUCTURE_LOOKAHEAD)
+        if (e.a !is null && e.a.kind == ExprKind.integer &&
+            e.a.value > cast(long)(STRUCTURE_LOOKAHEAD / structure_type_size(e.type.scalar)))
             failAt(e.a.line, e.a.col, format("peek reads at most %s bytes", STRUCTURE_LOOKAHEAD));
         if (e.type.kind == TypeKind.enum_)
         {
@@ -1433,7 +1457,7 @@ private struct Static
     Form form;
     /// Struct of a record, or of an array's elements.
     StructDef def;
-    /// Whether a number is one `char`.
+    /// Whether a number is one character.
     bool character;
 }
 
