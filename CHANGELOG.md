@@ -26,6 +26,8 @@ line up, with gaps where one has bytes the other lacks.
   bytes at the cursor before reading them.
 - **Structure**: `flags` declarations name the bits of a field, shown as
   "code | execute | read". Used by the PE, ELF and ZIP scripts.
+- **Structure**: A field may size its enum or flags, `SectionFlags : u64 flags;`,
+  for formats with 32 and 64-bit variants. ELF dynamic entries show their tag.
 - **Structure**: Built-ins are written as calls, `here()` and `last()`, so
   fields may be named `here`, `last`, `find`, `peek`, `name`, `order`,
   `detect` or `import`.

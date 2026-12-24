@@ -126,6 +126,17 @@ private Token wordToken(string word, string previous, bool lead, string rest)
         previous == "flags")
         return Token.type;
 
+    // An enum or flags with the field's own type, `Kind : u8 kind`.
+    if ((lead || previous.startsWith("@") || previous == "le" || previous == "be") && ahead.startsWith(":"))
+    {
+        string type = ahead[1 .. $].stripLeft;
+        size_t n;
+        while (n < type.length && isAlphaNum(type[n]))
+            ++n;
+        if (TYPES.canFind(type[0 .. n]))
+            return Token.type;
+    }
+
     // A field declaration: the type, its (values) and [count] if any, then the
     // field name.
     string field = rest.stripLeft(" \t");
@@ -259,6 +270,10 @@ unittest
             [ type, operator, operator, number, operator, keyword, operator, operator, call, operator, operator ]);
         assert(kinds("flags Perm : u8 { r = 4 }", state) ==
             [ keyword, type, operator, type, operator, operator, number, operator ]);
+        assert(kinds("be Kind : u8 k; case Kind.a: u8 b;", state) ==
+            [ constant, type, operator, type, operator, keyword, operator, operator, type, operator ]);
+        assert(kinds("@flags Perm : u16[2] flags;", state) ==
+            [ attribute, type, operator, type, operator, number, operator, operator ]);
         assert(kinds("@flags Perm flags; name = flags & mask;", state) ==
             [ attribute, type, operator, keyword, operator, operator, operator ]);
         assert(kinds("detect `x:00`;", state) == [ keyword, str, operator ]);

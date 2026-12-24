@@ -36,19 +36,24 @@ enum SectionType : u32 {
 
 flags SegmentFlags : u32 { read = 4, write = 2, execute = 1 }
 
-// The same bits, in a field as wide as the file's words.
-flags SectionFlags32 : u32 {
+// As wide as the file's words, so the fields say u32 or u64.
+flags SectionFlags : u32 {
     write = 1, alloc = 2, execute = 4, merge = 0x10, strings = 0x20,
     info_link = 0x40, link_order = 0x80, os_nonconforming = 0x100,
     group = 0x200, tls = 0x400, compressed = 0x800, gnu_retain = 0x20_0000,
     exclude = 0x8000_0000,
 }
 
-flags SectionFlags64 : u64 {
-    write = 1, alloc = 2, execute = 4, merge = 0x10, strings = 0x20,
-    info_link = 0x40, link_order = 0x80, os_nonconforming = 0x100,
-    group = 0x200, tls = 0x400, compressed = 0x800, gnu_retain = 0x20_0000,
-    exclude = 0x8000_0000,
+// Sized like SectionFlags.
+enum DynamicTag : u32 {
+    null, needed, plt_rel_size, plt_got, hash, strtab, symtab, rela, rela_size,
+    rela_entry_size, strtab_size, symbol_entry_size, init, fini, soname, rpath,
+    symbolic, rel, rel_size, rel_entry_size, plt_rel, debug, text_rel, jump_rel,
+    bind_now, init_array, fini_array, init_array_size, fini_array_size, runpath,
+    flags, preinit_array = 32, preinit_array_size, symtab_shndx, relr_size,
+    relr, relr_entry_size,
+    gnu_hash = 0x6ffffef5, versym = 0x6ffffff0, rela_count = 0x6ffffff9,
+    rel_count, flags_1, verdef, verdef_count, verneed, verneed_count,
 }
 
 struct Ident {
@@ -110,7 +115,7 @@ inline struct Entry within(header.section_entry_size) {
     @offset u32 name_offset;
     @flags SectionType type;
     if (ident.word_size == Class.elf64) {
-        @flags SectionFlags64 flags;
+        @flags SectionFlags : u64 flags;
         @offset u64 address;
         @offset u64 file_offset;
         @length u64 size;
@@ -119,7 +124,7 @@ inline struct Entry within(header.section_entry_size) {
         u64 alignment;
         @length u64 entry_size;
     } else {
-        @flags SectionFlags32 flags;
+        @flags SectionFlags : u32 flags;
         @offset u32 address;
         @offset u32 file_offset;
         @length u32 size;
@@ -171,12 +176,13 @@ struct Relocation {
 
 struct DynamicEntry {
     if (ident.word_size == Class.elf64) {
-        @flags u64 tag;
+        @flags DynamicTag : u64 tag;
         u64 value;
     } else {
-        @flags u32 tag;
+        @flags DynamicTag : u32 tag;
         u32 value;
     }
+    name = tag;
 }
 
 // Contents of the section Slot is on.

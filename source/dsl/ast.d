@@ -106,6 +106,8 @@ struct TypeRef
     EnumDef enumDef;
     /// Ditto.
     StructDef structDef;
+    /// Number type the field gives its enum, as in `Kind : u8 k;`, or none.
+    StructureType width;
 }
 
 /// enum or flags declaration.

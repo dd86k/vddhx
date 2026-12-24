@@ -209,8 +209,8 @@ detect `utf8:II x:2a 00` | `utf8:MM x:00 2a`;
 ## Fields
 
 ```
-[@role] [le | be] Type(values)[count] name [check] [within(size)]
-    [until (condition)] [at(offset)];
+[@role] [le | be] Type[: integer type](values)[count] name [check]
+    [within(size)] [until (condition)] [at(offset)];
 ```
 
 ### Types
@@ -552,6 +552,16 @@ if (compression == Compression.bitfields)
 - `Enum(value)` turns a number into that enum's value, to name it:
   `name = Directory(index());`. The number itself doesn't change, even if it
   doesn't fit the base type.
+- A field can give its own integer type, for formats that store the same values
+  in different sizes. Flags take one too, unsigned:
+
+  ```d
+  if (wide)
+      Compression : u16 compression;
+  else
+      Compression : u8 compression;
+  ```
+
 - The tooltip and breadcrumb name a field's member in parentheses
   ("info / compression (rgb)"), or show `7?` for a number no member has. With
   aliases, the first declared wins. The inspector's row for the field shows it
@@ -1000,7 +1010,7 @@ if          = "if" "(" expr ")" statement [ "else" statement ]
 switch      = "switch" "(" expr ")" "{" { case } "}"
 case        = ( "case" expr { "," expr } | "default" ) ":" { statement }
 assign      = ( "name" | "order" ) "=" expr ";"
-field       = { "@" IDENT } [ order ] IDENT [ "(" expr { "," expr } ")" ]
+field       = { "@" IDENT } [ order ] IDENT [ ":" IDENT ] [ "(" expr { "," expr } ")" ]
               [ "[" [ expr ] "]" ] IDENT [ check ]
               { "within" "(" expr ")" | "until" "(" expr ")"
               | "at" "(" expr ")" } ";"

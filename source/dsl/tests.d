@@ -571,6 +571,32 @@ unittest
 }
 
 // at() reads values without spans or moving the cursor, before and after it.
+// A field's own width for its enum or flags, alone, in arrays, after a case.
+unittest
+{
+    Script s = dsl_compile("structure \"T\" : le;\n" ~ q{
+        enum Kind { raw = 1, text }
+        flags Perm : u32 { read = 4, write = 2 }
+        be Kind : u16 kind == Kind.text;
+        Perm : u8[2] perms;
+        switch (kind) {
+        case Kind.raw: u8 a;
+        case Kind.text: Perm : u64 flags;
+        }
+        Kind : i8[] kinds until (last() == Kind.raw);
+        Perm rest;
+    });
+    ubyte[] doc = [ 0, 2, 4, 6, 2, 0, 0, 0, 1, 0, 0, 0, 0xff, 1, 4, 0, 0, 0 ];
+    StructureCache c = run(s, doc);
+    assert(structure_test_tiles(c, doc));
+    StructureSpan sp;
+    assert(structure_at(c, 0, sp) && sp.length == 2 && sp.value == "text");
+    assert(structure_at(c, 3, sp) && sp.at == 3 && sp.length == 1 && sp.value == "read | write");
+    assert(structure_at(c, 4, sp) && sp.length == 8 && sp.value == "write | 0x100000000", sp.value);
+    assert(structure_at(c, 12, sp) && sp.length == 1 && sp.value == "-1?");
+    assert(structure_at(c, 14, sp) && sp.length == 4 && sp.value == "read");
+}
+
 // Indexing, index(), counted elements that read nothing, enum names.
 unittest
 {

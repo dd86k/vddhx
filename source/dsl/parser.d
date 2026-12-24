@@ -225,6 +225,13 @@ private StructureType scalarType(string name)
     }
 }
 
+/// Integer type named `name`, or none.
+private StructureType integerType(string name)
+{
+    StructureType type = scalarType(name);
+    return type == StructureType.f32 || type == StructureType.f64 ? StructureType.none : type;
+}
+
 /// Number a character of type `name` is stored as, or none.
 private StructureType charType(string name)
 {
@@ -509,8 +516,8 @@ private struct Parser
         if (take(Tok.colon))
         {
             Token t = expect(Tok.ident);
-            e.base = scalarType(t.text);
-            if (e.base == StructureType.none || e.base == StructureType.f32 || e.base == StructureType.f64)
+            e.base = integerType(t.text);
+            if (e.base == StructureType.none)
                 fail(t, format("%s base is an integer type", flags ? "a flags" : "an enum's"));
             if (flags && t.text[0] == 'i')
                 fail(t, format("flags are unsigned, use u%s", t.text[1 .. $]));
@@ -704,7 +711,8 @@ private struct Parser
         }
 
         if (at(Tok.at) || (cur.kind == Tok.ident &&
-            (ahead(1).kind == Tok.ident || ahead(1).kind == Tok.lbracket || ahead(1).kind == Tok.lparen)))
+            (ahead(1).kind == Tok.ident || ahead(1).kind == Tok.lbracket || ahead(1).kind == Tok.lparen ||
+            ahead(1).kind == Tok.colon)))
             return field(st);
 
         if (cur.kind == Tok.ident && ahead(1).kind == Tok.assign)
@@ -733,6 +741,15 @@ private struct Parser
 
         Token typeTok = expect(Tok.ident);
         st.type = builtinType(typeTok.text, TypeKind.struct_); // or enum, see resolve
+        if (take(Tok.colon))
+        {
+            Token t = expect(Tok.ident);
+            st.type.width = integerType(t.text);
+            if (st.type.width == StructureType.none)
+                fail(t, format("expected an integer type, got '%s'", t.text));
+            if (st.type.kind != TypeKind.struct_)
+                fail(t, format("only an enum or flags takes a type, '%s' has its own", typeTok.text));
+        }
 
         if (take(Tok.lparen))
         {
@@ -1192,12 +1209,20 @@ private void collect(Script s, Stmt st, ref Stmt[][string] names)
         if (st.type.kind == TypeKind.struct_)
         {
             if (StructDef* d = st.type.name in s.structs)
+            {
+                if (st.type.width != StructureType.none)
+                    failAt(st.line, st.col, format("only an enum or flags takes a type, '%s' is a %s", d.name,
+                        d.union_ ? "union" : "struct"));
                 st.type.structDef = *d;
+            }
             else if (EnumDef* e = st.type.name in s.enums)
             {
                 st.type.kind = TypeKind.enum_;
                 st.type.enumDef = *e;
-                st.type.scalar = e.base;
+                st.type.scalar = st.type.width != StructureType.none ? st.type.width : e.base;
+                if (e.flags && [ StructureType.i8, StructureType.i16, StructureType.i32,
+                    StructureType.i64 ].canFind(st.type.scalar))
+                    failAt(st.line, st.col, "flags are unsigned, use a u type");
             }
             else
                 failAt(st.line, st.col, format("unknown type '%s'", st.type.name));
@@ -1669,6 +1694,11 @@ unittest
     {
         return collectException!ScriptError(dsl_compile(H ~ body)).msg;
     }
+    enum string F = "flags F { a = 1 } struct S { u8 a; } ";
+    assert(refused(F ~ "F : i64 x;") == "flags are unsigned, use a u type");
+    assert(refused(F ~ "F : f32 x;") == "expected an integer type, got 'f32'");
+    assert(refused(F ~ "S : u8 x;") == "only an enum or flags takes a type, 'S' is a struct");
+    assert(refused(F ~ "u8 : u16 x;") == "only an enum or flags takes a type, 'u8' has its own");
     assert(refused("flags F { a }") == "flags need their bits written out, like a = 0x1");
     assert(refused("flags F : u8 { a = 0x100 }") == "doesn't fit in 8 bits");
     assert(refused("flags F : i16 { a = 1 }") == "flags are unsigned, use u16");
