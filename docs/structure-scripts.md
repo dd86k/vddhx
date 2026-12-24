@@ -680,12 +680,16 @@ inline struct Record {
     case 0x04034b50: Local local;
     case 0x02014b50: Central central;
     case 0x06054b50: End end;
-    default:         u8[find(`x:50 4b`)] unknown;
+    default:         u8[find(`x:50 4b 03 04`, `x:50 4b 01 02`, `x:50 4b 05 06`)] unknown;
     }
 }
 
 Record[] records;
 ```
+
+`default` searches for the same signatures the cases handle. With a shorter
+`` find(`x:50 4b`) ``, an unknown `PK` record matches at the cursor, `find` gives
+0, and an element reading nothing ends the array.
 
 `Record` only picks what comes next, so it's inline: the overlay shows each
 `Local`, `Central` or `End` at the top level, with no `Record` container
@@ -838,5 +842,5 @@ postfix     = primary { "." IDENT }
 primary     = INTEGER | FLOAT | STRING | CHAR | PATTERN | "$" | "(" expr ")"
             | "true" | "false" | "le" | "be" | "here" "(" ")" | "last" "(" ")"
             | "peek" "!" ( IDENT | "(" IDENT [ "[" expr "]" ] ")" )
-            | "peek" "(" PATTERN ")" | "find" "(" PATTERN { "," PATTERN } ")" | IDENT
+            | "peek" "(" PATTERN ")" | "find" "(" PATTERN { "," PATTERN } [ "," expr ] ")" | IDENT
 ```

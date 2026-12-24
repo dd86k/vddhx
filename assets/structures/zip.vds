@@ -82,13 +82,43 @@ struct End {
     char[comment_length] comment;
 }
 
+struct End64 {
+    @magic u8[4] signature;
+    @length u64 size;
+    Body64 body within(size);
+}
+
+struct Body64 {
+    u16 version_made_by;
+    u16 version_needed;
+    u32 disk;
+    u32 central_disk;
+    @count u64 disk_entries;
+    @count u64 total_entries;
+    @length u64 central_size;
+    @offset u64 central_offset;
+    u8[$] extensible_data;
+}
+
+struct Locator64 {
+    @magic u8[4] signature;
+    u32 end64_disk;
+    @offset u64 end64_offset;
+    @count u32 disks;
+}
+
+// Signatures in default are the ones with a case, so find() never gives 0.
 inline struct Record {
     switch (peek!u32) {
     case 0x04034b50: Local local;
     case 0x02014b50: Central central;
     case 0x06054b50: End end;
+    case 0x06064b50: End64 zip64_end;
+    case 0x07064b50: Locator64 zip64_locator;
     case 0x08074b50: @magic u8[4] spanning_marker;
-    default:         u8[find(`x:50 4b`)] unknown;
+    default:
+        u8[find(`x:50 4b 03 04`, `x:50 4b 01 02`, `x:50 4b 05 06`,
+            `x:50 4b 06 06`, `x:50 4b 06 07`, `x:50 4b 07 08`)] unknown;
     }
 }
 

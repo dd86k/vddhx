@@ -328,6 +328,8 @@ final class ScriptStructure : IStructure
         if (checks.length == 0 || checks[$ - 1].at < b.at)
             checks ~= Checkpoint(b.at, frames.dup, globals.dup, order, done);
         b.joinFrom = b.at; // inline structs may emit several top-level spans
+        scope (exit)
+            b.endStep();
 
         if (done)
         {
@@ -832,8 +834,13 @@ final class ScriptStructure : IStructure
             type = StructureType.none;
             o = StructureOrder.none;
         }
-        if (quiet)
+        if (quiet) // no span covers what it used
+        {
             b.at += n;
+            b.examined(b.at);
+            if (cut && limit > b.size)
+                b.examinedSize();
+        }
         else if (n > 0)
         {
             flush();
@@ -1089,7 +1096,10 @@ final class ScriptStructure : IStructure
                     if (h + p.length <= got.length && matchPattern(got, big ? p.big : p.little, h, 0) >= 0)
                     {
                         long hit = pos + cast(long) h;
-                        b.examined(hit + cast(long) p.length);
+                        // A longer pattern may start before the hit and end later.
+                        b.examined(hit + cast(long) longest);
+                        if (hit + cast(long) longest > b.size)
+                            b.examinedSize();
                         return hit - from;
                     }
             if (last)
@@ -1097,6 +1107,8 @@ final class ScriptStructure : IStructure
             pos += cast(long) stop;
         }
         b.examined(end);
+        if (end == b.size)
+            b.examinedSize();
         return end - from;
     }
 
@@ -1187,6 +1199,10 @@ final class ScriptStructure : IStructure
         case ExprKind.here:
             return vint(b.at);
         case ExprKind.dollar:
+            if (env.limit > b.size)
+                b.examinedSize();
+            else
+                b.examined(env.limit);
             long left = lim(env.limit) - b.at;
             return vint(max(left, 0));
         case ExprKind.last:

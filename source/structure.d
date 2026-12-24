@@ -12,6 +12,7 @@
 /// Authors: dd86k <dd@dax.moe>
 module structure;
 
+import std.algorithm.comparison : min;
 import std.algorithm.searching : canFind;
 import std.algorithm.mutation : remove, reverse;
 import std.conv : to;
@@ -259,7 +260,8 @@ alias StructureReadFn = ubyte[] delegate(long at, ubyte[] buf);
 /// The builder keeps the resume position between calls.
 ///
 /// A span may depend on bytes before it and up to STRUCTURE_LOOKAHEAD bytes
-/// past its end, no further, so an edit only reparses spans near it.
+/// past its end, so an edit only reparses spans near it. Parsers setting
+/// StructureBuilder.joinFrom may look further, see StructureDep.
 interface IStructure
 {
     /// Format name, for the status bar and tab.
@@ -280,6 +282,18 @@ enum STRUCTURE_LOOKAHEAD = 8;
 
 /// Max nesting depth. Deeper open() calls are dropped.
 private enum STRUCTURE_MAX_DEPTH = 8;
+
+/// Parse step decided by bytes past the look-ahead, or by the document size.
+/// Edits touching either reparse from the step.
+private struct StructureDep
+{
+    /// Offset the step started at.
+    long at;
+    /// End of the furthest byte it examined.
+    long reach;
+    /// Whether it used the document size.
+    bool sized;
+}
 
 /// Parser output: a cursor, the reader, and the spans.
 /// `at` is the only state kept between parse calls.
@@ -318,11 +332,27 @@ struct StructureBuilder
     }
 
     /// Note bytes up to `end` were used to decide the current top-level span,
-    /// which must end at most STRUCTURE_LOOKAHEAD bytes before it.
+    /// which must end at most STRUCTURE_LOOKAHEAD bytes before it, unless the
+    /// parser sets joinFrom.
     void examined(long end)
     {
         if (end > reach)
             reach = end;
+    }
+
+    /// Note the document size was used to decide the current step.
+    /// For parsers setting joinFrom.
+    void examinedSize()
+    in (joinFrom != long.max, "no step to reparse from")
+    {
+        depend(0, true);
+    }
+
+    /// End a step, keeping what it examined past the cursor.
+    /// For parsers setting joinFrom.
+    void endStep()
+    {
+        reached(at);
     }
 
     /// Unsigned scalar of `width` bytes at the cursor, without advancing, in
@@ -494,13 +524,31 @@ struct StructureBuilder
     /// End of the furthest byte examined since the last top-level span.
     long reach;
 
-    /// Check a top-level span ending at `end` didn't depend on bytes past the
-    /// look-ahead, then start over for the next one.
+    /// Steps to reparse for edits further than the look-ahead, by offset.
+    StructureDep[] deps;
+
+    /// Keep the step if the top-level span ending at `end` depended on bytes
+    /// past the look-ahead, then start over for the next one.
     void reached(long end)
     {
-        assert(reach <= end + STRUCTURE_LOOKAHEAD,
-            format("span ending at %s decided by bytes up to %s, past STRUCTURE_LOOKAHEAD", end, reach));
+        if (reach > end + STRUCTURE_LOOKAHEAD)
+        {
+            assert(joinFrom != long.max,
+                format("span ending at %s decided by bytes up to %s, past STRUCTURE_LOOKAHEAD", end, reach));
+            depend(reach, false);
+        }
         reach = 0;
+    }
+
+    /// Add to what the current step depends on.
+    void depend(long end, bool sized)
+    {
+        if (deps.length == 0 || deps[$ - 1].at != joinFrom)
+            deps ~= StructureDep(joinFrom);
+        StructureDep* d = &deps[$ - 1];
+        if (end > d.reach)
+            d.reach = end;
+        d.sized = d.sized || sized;
     }
 
     // Last leaf, for shading.
@@ -572,6 +620,7 @@ struct StructureCache
     StructureSpan[] spans;
     StructureBuilder builder;
     bool exhausted;
+    bool resized; // since the last structure_invalidate
 
     // Last answer, so in-order walks skip the search. See structure_index.
     size_t hint;
@@ -816,13 +865,19 @@ private bool structure_step(ref StructureCache c)
 /// it, whose registration may depend on changed bytes. Spans are dropped, not
 /// shifted like bookmarks. Spans ending up to STRUCTURE_LOOKAHEAD bytes before
 /// `from` are reparsed too, as they may have read it, or been cut short by
-/// the end of the document. Flips on dropped spans go with them.
+/// the end of the document. So are steps depending on more, see StructureDep.
+/// Flips on dropped spans go with them.
 void structure_invalidate(ref StructureCache c, long from)
 {
-    long resume = from;
+    // Not past the cursor, an earlier edit may still wait for its reparse.
+    long resume = min(from, c.builder.at);
     foreach (ref const(StructureSpan) s; c.spans)
         if (s.at + s.length + STRUCTURE_LOOKAHEAD > from && s.at < resume)
             resume = s.at;
+    foreach (ref const(StructureDep) d; c.builder.deps)
+        if ((d.reach > from || (d.sized && c.resized)) && d.at < resume)
+            resume = d.at;
+    c.resized = false;
 
     // A joined span resumes from the top-level span its run starts with.
     bool back;
@@ -846,6 +901,7 @@ void structure_invalidate(ref StructureCache c, long from)
     c.spans.length = keep;
     c.spans.assumeSafeAppend();
     c.flips = c.flips.remove!(f => f >= keep);
+    c.builder.deps = c.builder.deps.remove!(d => d.at >= resume);
     if (c.impl)
         c.impl.forget();
     c.builder.at = resume;
@@ -873,9 +929,10 @@ void structure_invalidate(ref StructureCache c, long from)
     c.hint = 0;
 }
 
-/// Update the document size after an edit.
+/// Update the document size after an edit, before structure_invalidate.
 void structure_resize(ref StructureCache c, long size)
 {
+    c.resized = c.resized || size != c.builder.size;
     c.builder.size = size;
 }
 
@@ -1252,6 +1309,11 @@ unittest
     // Edit past the parsed range: nothing dropped.
     structure_invalidate(c, long.max);
     assert(c.spans.length > 0);
+
+    // Two edits before a reparse, the later one leaves no hole.
+    structure_invalidate(c, 4 + 8 + 5);
+    structure_invalidate(c, 4 + 8 * 3 + 5);
+    assert(structure_at(c, 4 + 8 + 5, s) && s.at == 4 + 8 + 4);
 }
 
 /// peek.

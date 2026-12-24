@@ -89,7 +89,7 @@ ubyte[] bmpFile()
 }
 
 /// ZIP: a stored entry, one with a data descriptor and no size, the central
-/// directory for both, the end record.
+/// directory for both, the ZIP64 end record and locator, the end record.
 ubyte[] zipFile()
 {
     ubyte[] local(string name, const(ubyte)[] data, bool descriptor)
@@ -115,6 +115,10 @@ ubyte[] zipFile()
     uint dir = cast(uint) doc.length;
     doc ~= central("a.txt", 0) ~ central("b.txt", second);
     uint size = cast(uint) doc.length - dir;
+    uint end64 = cast(uint) doc.length;
+    doc ~= le32(0x06064b50) ~ le32(44) ~ le32(0) ~ le16(45) ~ le16(45) ~ le32(0) ~ le32(0) ~
+        le32(2) ~ le32(0) ~ le32(2) ~ le32(0) ~ le32(size) ~ le32(0) ~ le32(dir) ~ le32(0);
+    doc ~= le32(0x07064b50) ~ le32(0) ~ le32(end64) ~ le32(0) ~ le32(1);
     doc ~= le32(0x06054b50) ~ le16(0) ~ le16(0) ~ le16(2) ~ le16(2) ~ le32(size) ~ le32(dir) ~ le16(0);
     return doc;
 }
@@ -250,6 +254,14 @@ unittest
     assert(structure_at(c, second + 38, s) && s.name == "signature");
     assert(structure_level(c, second + 54, 0, s) && s.name == "central: a.txt");
     assert(structure_level(c, doc.length - 1, 0, s) && s.name == "end");
+    assert(structure_level(c, doc.length - 22 - 1, 0, s) && s.name == "zip64 locator" && s.length == 20);
+    assert(structure_level(c, doc.length - 22 - 20 - 1, 0, s) && s.name == "zip64 end" && s.length == 56);
+
+    // An unknown PK record doesn't end the parse.
+    doc = cast(ubyte[]) "PK\x01\x01??".dup ~ doc;
+    c = run(example!"zip.vds", doc);
+    assert(structure_at(c, 0, s) && s.name == "unknown" && s.length == 6);
+    assert(structure_level(c, 6, 0, s) && s.name == "local: a.txt");
 }
 
 // GIF: enum label, sub-block chains, color tables from flags.
@@ -686,4 +698,30 @@ unittest
     c = run(s, doc);
     assert(structure_at(c, 2, sp) && sp.name == "rest");
     structure_test_fuzz(() => new ScriptStructure(s), cast(ubyte[]) "MBEFI PARTxx".dup, 2000);
+}
+
+// Statements decided by bytes far ahead or by the document size reparse when
+// those change, from checks and until conditions as well.
+unittest
+{
+    static immutable string[] BODIES = [
+        "if ($ > 20) u8 big; else u8 small; u8[$] rest;",
+        "u8[$ - 4] body; u32 crc;",
+        "if (find(`x:aa`) < 12) u8 near; else u8 far; u8[$] rest;",
+        "u8[find(`x:aa bb`) / 2] half; u8[$] rest;",
+        "u8 a; u8 k != find(`x:aa`); u8 b; u8[$] rest;",
+        "u8[find(`x:aa bb 6b 6c 6d 6e`, `x:bb`) / 4] part; u8[$] rest;",
+        "u8[] skip within(2); u16[] w until (find(`x:aa`) < 6); u8[$] rest;",
+        "struct S { u8 a; if ($ > 4) u8 b; } S[] s within(12); u8[$] rest;",
+        "inline struct P { u8 a; if (find(`x:bb`) > 9) u8 b; } P[] p;",
+        "union U { u8 a; u8[16] b != \"\\x03abc\\0defghij\\xaa\\xbbklm\"; } U u; u8[$] rest;",
+        "inline union V { u8 a; { u8[14] skip; u8 k == 0x6b; } } V v; u8[$] rest;",
+        "order = find(`x:bb`) > 9 ? be : le; u16[4] w; u8[$] rest;",
+    ];
+    ubyte[] doc = cast(ubyte[]) "\x03abc\0defghij\xaa\xbbklmnop\x01\x02\x03\x04".dup;
+    foreach (string body; BODIES)
+    {
+        Script s = dsl_compile("structure \"T\" : le;\n" ~ body);
+        structure_test_fuzz(() => new ScriptStructure(s), doc, 2000);
+    }
 }
