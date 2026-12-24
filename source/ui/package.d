@@ -7,6 +7,7 @@ public import
     ui.diff,
     ui.display,
     ui.exporting,
+    ui.fields,
     ui.files,
     ui.find,
     ui.hashing,

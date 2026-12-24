@@ -75,6 +75,7 @@ int keys_run(Host h)
     keys_inspect();
     keys_structure_order(files);
     keys_crumbs(files);
+    keys_fields();
     keys_script(files);
     keys_hash();
     keys_inspector();
@@ -106,12 +107,12 @@ void expect(bool ok, string what, size_t line = __LINE__)
     ++failures;
 }
 
-/// One frame, then more until background jobs finish.
+/// One frame, then more until background jobs and field searches finish.
 void frame()
 {
     host.requestFrame();
     host.frame();
-    while (ui_jobs_busy())
+    while (ui_jobs_busy() || ui_fields_busy())
     {
         Thread.sleep(1.msecs);
         host.requestFrame();
@@ -1091,6 +1092,42 @@ void keys_crumbs(ref const(Files) f)
     host.click(Role.menuItem, "height");
     frame();
     expect(ui_probe().cursor == 0x14, format("width lists IHDR's fields: %#x", ui_probe().cursor));
+    press('w', CTRL);
+}
+
+/// '#' list: top-level entries, then a search reaching the end of a file with
+/// more fields than it lists.
+void keys_fields()
+{
+    enum size_t CHUNKS = 3000;
+    immutable(ubyte)[] doc = PNG_FILE[0 .. 0x21];
+    foreach (size_t _; 0 .. CHUNKS)
+        doc ~= [ 0, 0, 0, 1, 't', 'e', 'S', 't', 0xaa, 0, 0, 0, 0 ];
+    size_t end = doc.length;
+    doc ~= PNG_FILE[0x21 .. $];
+    string path = buildPath(tempDir, "vddhx-keys", "chunks.png");
+    write(path, doc);
+    uiPickAuto = path;
+    press('o', CTRL);
+
+    run("Go to Field...");
+    const(OmniItem)[] rows = ui_omni_items();
+    expect(rows[1].label == "IHDR" && rows[2].label == "teSt", "lists the top level: " ~ rows[1].label);
+    expect(rows[$ - 1].id == -1 && rows[$ - 1].label.canFind("type to search"), "a cut list says so");
+
+    type("iend");
+    rows = ui_omni_items();
+    expect(rows[0].label == "IEND", "a search reaches the last chunk: " ~ rows[0].label);
+    press(Key.enter);
+    Probe p = ui_probe();
+    expect(p.omni == false && min(p.cursor, p.anchor) == end, format("Enter goes to it: %#x", p.cursor));
+
+    run("Go to Field...");
+    type("test crc");
+    rows = ui_omni_items();
+    expect(rows[$ - 1].id == -1 && rows[$ - 1].label.canFind("more"), "matches past the list are counted");
+    press(Key.escape);
+    expect(ui_probe().cursor == p.cursor, "Esc puts the caret back");
     press('w', CTRL);
 }
 

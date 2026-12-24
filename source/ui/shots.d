@@ -115,12 +115,12 @@ Fixtures fixtures()
     return f;
 }
 
-/// One frame after model changes, then more until background jobs finish.
+/// One frame after model changes, then more until background jobs and field searches finish.
 void frame()
 {
     shell_dirty();
     host.frame();
-    while (ui_jobs_busy())
+    while (ui_jobs_busy() || ui_fields_busy())
     {
         Thread.sleep(1.msecs);
         shell_dirty();

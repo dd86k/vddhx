@@ -58,11 +58,14 @@ void omnibox_frame(Node owner, Rect area)
     }
     box.placeholder = omni_hint(omni);
 
+    bool searching = mode == OmniMode.structure;
     mode = omni_mode(omni);
     omni_tag(omni, mode == OmniMode.find ? FIND_TAG[findGoal] : null);
     box.tag = omni_tag_text(omni);
     const(OmniItem)[] items = ui_omni_active() ? ui_omni_items() : null;
     const(OmniItem)[] matched = omni_filter(omni, items);
+    if (searching && mode == OmniMode.structure)
+        omni_follow(omni, rows, matched);
     // Own copies: row text may live in buffers the next frame reuses.
     rows.length = matched.length;
     foreach (size_t i, ref const(OmniItem) it; matched)

@@ -263,34 +263,7 @@ const(OmniItem)[] ui_omni_items()
         }
         break;
     case OmniMode.structure:
-        bool whole;
-        const(StructureSpan)[] spans = structure_spans(focusedDoc.structure, STRUCT_ROWS, whole);
-        if (spans.length == 0)
-        {
-            put(structure_name(focusedDoc.structure).length ?
-                    "nothing parsed in this document" : "no structure for this document",
-                "reads " ~ dsl_formats(), -1, false, true);
-            break;
-        }
-        // Role as a hidden keyword ("#checksum" finds CRC). The color already shows
-        // it.
-        foreach (size_t i, ref const(StructureSpan) s; spans)
-        {
-            char[128] path = void;
-            char[64] where = void;
-            put(ui_row_text(spanLabel(spans, i, path)),
-                ui_row_text(sformat(where, "%s  %d byte%s", ui_offset(s.at, true), s.length,
-                    s.length == 1 ? "" : "s")),
-                cast(int) i, false, false, structure_role_name(s.role));
-        }
-        // Truncated: say so. Unpinned, so it sorts last and filters out with typing.
-        if (whole == false)
-        {
-            const(StructureSpan) last = spans[$ - 1];
-            char[64] far = void;
-            put(ui_row_text(sformat(far, "%d fields, and more past %s",
-                    spans.length, ui_offset(last.at + last.length, true))), null, -1);
-        }
+        ui_field_rows(&put);
         break;
     case OmniMode.prompt:
         // Rows by prompt kind.
@@ -346,6 +319,59 @@ const(OmniItem)[] ui_omni_items()
     return omniItems[0 .. n];
 }
 
+/// Search behind the '#' rows. Row ids are its span indices.
+__gshared FieldSearch fieldSearch;
+
+/// Whether the '#' list is still searching.
+public bool ui_fields_busy()
+{
+    return omni_shown(omni) && omni_mode(omni) == OmniMode.structure && fieldSearch.done == false;
+}
+
+/// '#' rows: the matches so far, then what is missing from them. Pinned, being
+/// ranked already.
+void ui_field_rows(scope void delegate(string, string, int, bool, bool, string) put)
+{
+    StructureCache* c = &focusedDoc.structure;
+    const(char)[] query = omni_query(omni);
+    fields_step(fieldSearch, *c, query, focusedView.hex.offsetBase, FIELD_SLICE);
+    if (fieldSearch.done == false)
+        ui_wakeup(); // search on next frame
+
+    bool whole;
+    const(StructureSpan)[] spans = structure_spans(*c, fieldSearch.scanned, whole);
+    if (spans.length == 0)
+    {
+        put(structure_name(*c).length ? "nothing parsed in this document" : "no structure for this document",
+            "reads " ~ dsl_formats(), -1, false, true, null);
+        return;
+    }
+
+    char[128] buf = void;
+    foreach (size_t i; fieldSearch.rows)
+    {
+        const(StructureSpan) s = spans[i];
+        string label = ui_row_text(field_trail(spans, i, buf));
+        put(label, ui_row_text(sformat(buf, "%s  %d byte%s", ui_offset(s.at, true), s.length,
+            s.length == 1 ? "" : "s")), cast(int) i, false, true, null);
+    }
+
+    long end = spans[$ - 1].at;
+    if (fieldSearch.done == false)
+    {
+        long size = focusedDoc.editor.size();
+        put(ui_row_text(sformat(buf, "searching, %d%%", size > 0 ? end * 100 / size : 0)), null, -1, false, true, null);
+        return;
+    }
+    size_t listed = fieldSearch.rows.length;
+    if (query.length && fieldSearch.matched > listed)
+        put(ui_row_text(sformat(buf, "%d more, type more to narrow it down", fieldSearch.matched - listed)),
+            null, -1, false, true, null);
+    if (fieldSearch.cut)
+        put(ui_row_text(sformat(buf, query.length ? "fields past %s not searched" : "more past %s, type to search",
+            ui_offset(end, true))), null, -1, false, true, null);
+}
+
 /// Caret state before a '#' browse, restored if it's canceled. One at a time
 /// (the box has the keyboard).
 struct Preview
@@ -383,13 +409,12 @@ void ui_struct_preview(OmniMode mode)
     }
 
     int id = omni_current(omni);
-    bool whole;
-    const(StructureSpan)[] spans = structure_spans(focusedDoc.structure, STRUCT_ROWS, whole);
-    if (id < 0 || id >= spans.length || spans[id].length <= 0)
+    StructureSpan s;
+    if (id < 0 || structure_span(focusedDoc.structure, id, s) == false || s.length <= 0)
         return;
 
-    ui_select_range(focusedView, cast(size_t) spans[id].at, cast(size_t) spans[id].length);
-    hex_center(focusedView.hex, cast(size_t) spans[id].at, omniBottom);
+    ui_select_range(focusedView, cast(size_t) s.at, cast(size_t) s.length);
+    hex_center(focusedView.hex, cast(size_t) s.at, omniBottom);
     preview.setCursor = focusedView.hex.cursor;
     preview.setAnchor = focusedView.hex.anchor;
 }
@@ -561,13 +586,12 @@ void ui_omni_accept(OmniMode mode, int id, bool transfer = false)
         break;
     case OmniMode.structure:
         // Id indexes the cached spans. No edits happened since the list was built.
-        bool whole;
-        const(StructureSpan)[] spans = structure_spans(focusedDoc.structure, STRUCT_ROWS, whole);
-        if (id >= 0 && id < spans.length && spans[id].length > 0)
+        StructureSpan s;
+        if (id >= 0 && structure_span(focusedDoc.structure, id, s) && s.length > 0)
         {
             // Select the field, so the status bar shows its length.
-            ui_select_range(focusedView, cast(size_t) spans[id].at, cast(size_t) spans[id].length);
-            logDebug("went to %s at %#x", spans[id].name, spans[id].at);
+            ui_select_range(focusedView, cast(size_t) s.at, cast(size_t) s.length);
+            logDebug("went to %s at %#x", s.name, s.at);
         }
         focusedView.hex.takeFocus = true;
         break;

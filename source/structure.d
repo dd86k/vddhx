@@ -622,11 +622,24 @@ struct StructureCache
     bool exhausted;
     bool resized; // since the last structure_invalidate
 
+    // Changes when the spans are bound or dropped. See structure_stamp.
+    uint stamp;
+
     // Last answer, so in-order walks skip the search. See structure_index.
     size_t hint;
 
     // Indices of spans whose byte order the user flipped. See structure_flip.
     size_t[] flips;
+}
+
+/// Last stamp given out, see structure_stamp.
+private __gshared uint structureStamps;
+
+/// Number unique to this cache and its spans, new after each bind and edit, so
+/// callers know when span indices are stale. 0 if never bound.
+uint structure_stamp(ref const(StructureCache) c)
+{
+    return c.stamp;
 }
 
 /// Bind a structure and document to a cache, clearing it.
@@ -639,6 +652,7 @@ StructureCache structure_bind(IStructure impl, StructureReadFn readFn, long size
     c.builder.readFn = readFn;
     c.builder.size = size;
     c.builder.spans = &c.spans;
+    c.stamp = ++structureStamps;
     return c;
 }
 
@@ -750,6 +764,16 @@ const(StructureSpan)[] structure_spans(ref StructureCache c, size_t budget, out 
 
     whole = c.exhausted && c.spans.length <= budget;
     return c.spans.length > budget ? c.spans[0 .. budget] : c.spans;
+}
+
+/// Span `i` of structure_spans, without parsing on.
+/// Returns: false if there is none yet.
+bool structure_span(ref const(StructureCache) c, size_t i, out StructureSpan span)
+{
+    if (i >= c.spans.length)
+        return false;
+    span = c.spans[i];
+    return true;
 }
 
 /// Most spans structure_find_origin parses past the frontier looking for one.
@@ -927,6 +951,7 @@ void structure_invalidate(ref StructureCache c, long from)
 
     c.exhausted = false;
     c.hint = 0;
+    c.stamp = ++structureStamps;
 }
 
 /// Update the document size after an edit, before structure_invalidate.

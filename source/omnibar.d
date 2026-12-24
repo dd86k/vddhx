@@ -290,6 +290,22 @@ void omni_move(ref Omnibar o, int count, int delta, bool wrap, int visible)
         o.scroll = at - visible + 1;
 }
 
+/// Keep the highlight on the same row while results come in: `was` listed
+/// before, `rows` now. The first row stays first, to follow the best match.
+void omni_follow(ref Omnibar o, const(OmniItem)[] was, const(OmniItem)[] rows)
+{
+    if (o.selected <= 0 || o.selected >= was.length || was[o.selected].id < 0)
+        return;
+    int id = was[o.selected].id;
+    foreach (size_t i, ref const(OmniItem) it; rows)
+        if (it.id == id)
+        {
+            o.scroll += cast(int) i - o.selected;
+            o.selected = cast(int) i;
+            return;
+        }
+}
+
 /// Highlight row `index`, as for a click.
 void omni_pick(ref Omnibar o, int index)
 {
@@ -405,7 +421,7 @@ public const(OmniItem)[] omni_filter(ref Omnibar o, const(OmniItem)[] items)
 ///
 /// Adjacent runs and word starts score highest ("sa" ranks "Save As..." above
 /// "Close Tab"). ASCII case folding only.
-int omni_score(const(char)[] text, const(char)[] query)
+public int omni_score(const(char)[] text, const(char)[] query)
 {
     if (query.length == 0)
         return 0;
@@ -461,6 +477,21 @@ unittest
     assert(omni_score("readme", "rea") > omni_score("readme", "rdm"));
     assert(omni_score("Save As...", "sa") > omni_score("Close Tab", "sa"));
     assert(omni_score("save.bin", "s") > omni_score("class", "s"));
+}
+
+/// The highlight follows its row, not its place. The first row holds its place.
+unittest
+{
+    static immutable OmniItem[] was = [ OmniItem("a", "", "", 1), OmniItem("b", "", "", 2) ];
+    static immutable OmniItem[] now = [ OmniItem("c", "", "", 3), OmniItem("a", "", "", 1), OmniItem("b", "", "", 2) ];
+    Omnibar o;
+    omni_follow(o, was, now);
+    assert(o.selected == 0);
+    o.selected = 1;
+    omni_follow(o, was, now);
+    assert(o.selected == 2);
+    omni_follow(o, now, was[0 .. 1]); // row gone
+    assert(o.selected == 2);
 }
 
 /// Aliases find rows but don't outrank rows named for the query.

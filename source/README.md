@@ -17,6 +17,7 @@ this is the map and the handful of things that span modules.
 | `ui/panel.d` | hex panel hooks: reads, colors, edits |
 | `ui/diff.d` | comparing two views |
 | `ui/omni.d` | omnibar rows, previews and answers per mode |
+| `ui/fields.d` | field search behind the omnibar's `#` list |
 | `ui/find.d`, `ui/jobs.d` | find, replace, skip, and their background jobs |
 | `ui/navigate.d` | caret commands, go to, range selection |
 | `ui/clipboard.d` | copy, cut, paste, undo |

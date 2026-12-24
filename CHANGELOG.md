@@ -85,6 +85,8 @@ line up, with gaps where one has bytes the other lacks.
 
 ### Changed
 
+- **Omnibar**: `#` lists the top-level records, and typing searches every field
+  in the file instead of the first 2048. Exact names come first.
 - **Structure**: Fields carry their own byte order. The inspector, `=` writes
   and the status bar follow the field at the caret, and Toggle Byte Order flips
   that field, else the document.

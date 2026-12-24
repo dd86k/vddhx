@@ -164,40 +164,6 @@ string fieldTip(Document* doc, long at)
 
 immutable string SEP = " / ";
 
-/// Max '#' list rows. Listing forces an eager parse, so cap it rather than
-/// parse a large container end to end.
-enum size_t STRUCT_ROWS = 2048;
-
-/// Trail for `spans[i]` ("IDAT / length") via parent links.
-const(char)[] spanLabel(const(StructureSpan)[] spans, size_t i, char[] buf)
-{
-    ptrdiff_t[16] chain = void; // deeper than STRUCTURE_MAX_DEPTH
-    size_t depth;
-    for (ptrdiff_t at = i; at >= 0 && depth < chain.length; at = spans[at].parent)
-        chain[depth++] = at;
-
-    size_t n;
-    foreach_reverse (ptrdiff_t at; chain[0 .. depth])
-    {
-        string name = spans[at].name;
-        if (name.length == 0)
-            continue;
-
-        if (n && n + SEP.length <= buf.length)
-        {
-            buf[n .. n + SEP.length] = SEP;
-            n += SEP.length;
-        }
-
-        size_t take = name.length;
-        if (n + take > buf.length)
-            take = buf.length - n;
-        buf[n .. n + take] = name[0 .. take];
-        n += take;
-    }
-    return buf[0 .. n];
-}
-
 /// Breadcrumb trail: format, then the caret's span path ("PNG / IDAT /
 /// length"). Uncovered bytes end with their class ("PNG / control", or
 /// "control" without a structure). The format stays at the root so the strip
