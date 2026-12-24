@@ -10,6 +10,7 @@
 module dsl.parser;
 
 import std.algorithm.iteration : map;
+import std.algorithm.searching : canFind;
 import std.algorithm.sorting : sort;
 import std.array : replace;
 import std.file : exists, readText;
@@ -517,6 +518,19 @@ private struct Parser
         d.union_ = kind == "union";
         d.line = nameTok.line;
         d.col = nameTok.col;
+        if (take(Tok.lparen))
+        {
+            do
+            {
+                Token p = expect(Tok.ident);
+                checkFieldName(p);
+                if (d.params.canFind(p.text))
+                    fail(p, format("second parameter '%s'", p.text));
+                d.params ~= p.text;
+            }
+            while (take(Tok.comma));
+            expect(Tok.rparen);
+        }
         elements = true;
         scope (exit)
             elements = false;
@@ -534,6 +548,14 @@ private struct Parser
             d.body ~= statement();
         }
         s.structs[d.name] = d;
+    }
+
+    /// Fail if `t` can't name a field or parameter.
+    void checkFieldName(ref const(Token) t)
+    {
+        foreach (string word; DSL_RESERVED)
+            if (t.text == word)
+                fail(t, format("'%s' is reserved, pick another name", word));
     }
 
     /// Fail if `t` can't name a new type.
@@ -633,7 +655,7 @@ private struct Parser
         }
 
         if (at(Tok.at) || (cur.kind == Tok.ident &&
-            (ahead(1).kind == Tok.ident || ahead(1).kind == Tok.lbracket)))
+            (ahead(1).kind == Tok.ident || ahead(1).kind == Tok.lbracket || ahead(1).kind == Tok.lparen)))
             return field(st);
 
         if (cur.kind == Tok.ident && ahead(1).kind == Tok.assign)
@@ -670,6 +692,13 @@ private struct Parser
         else
             st.type.kind = TypeKind.struct_; // or enum, see resolve
 
+        if (take(Tok.lparen))
+        {
+            do
+                st.args ~= expr();
+            while (take(Tok.comma));
+            expect(Tok.rparen);
+        }
         if (take(Tok.lbracket))
         {
             st.array = true;
@@ -681,9 +710,7 @@ private struct Parser
         }
 
         Token nameTok = expect(Tok.ident);
-        foreach (string word; DSL_RESERVED)
-            if (nameTok.text == word)
-                fail(nameTok, format("'%s' is reserved, pick another field name", word));
+        checkFieldName(nameTok);
         st.name = nameTok.text;
         st.display = nameTok.text.replace("_", " ");
 
@@ -1053,6 +1080,13 @@ private void resolve(Script s, StructDef[] own)
     foreach (StructDef d; own)
         foreach (Stmt st; d.body)
             collect(s, st, d.declared);
+    foreach (StructDef d; own)
+        foreach (string p; d.params)
+        {
+            if (Stmt[]* same = p in d.declared)
+                failAt((*same)[0].line, (*same)[0].col, format("'%s' is a parameter of %s already", p, d.name));
+            d.declared[p] = null;
+        }
 
     foreach (Stmt st; s.top)
         check(s, st, s.declared, null, null);
@@ -1061,9 +1095,11 @@ private void resolve(Script s, StructDef[] own)
             check(s, st, d.declared, s.imported ? null : s.declared, d);
     foreach (StructDef d; own)
     {
-        Stmt[][string] none;
+        Stmt[][string] params;
+        foreach (string p; d.params)
+            params[p] = null;
         unread(d.within, d);
-        checkExpr(s, d.within, none, s.imported ? null : s.declared, null);
+        checkExpr(s, d.within, params, s.imported ? null : s.declared, null);
     }
 }
 
@@ -1073,7 +1109,7 @@ private void unread(Expr e, StructDef d)
 {
     if (e is null)
         return;
-    if (e.kind == ExprKind.ident && e.text in d.declared)
+    if (e.kind == ExprKind.ident && e.text in d.declared && d.params.canFind(e.text) == false)
         failAt(e.line, e.col, format("'%s' isn't read yet, %s's within runs before its fields",
             e.text, d.name));
     unread(e.a, d);
@@ -1143,6 +1179,7 @@ private void check(Script s, Stmt st, ref Stmt[][string] own, Stmt[][string] out
             failAt(st.line, st.col, "a struct field can't be checked, check its fields");
         if (st.type.kind != TypeKind.struct_ && st.array == false && st.within)
             failAt(st.line, st.col, "within limits a struct or an array");
+        checkArgs(s, st, own, outer);
         checkExpr(s, st.count, own, outer, null);
         checkExpr(s, st.check, own, outer, null);
         checkExpr(s, st.within, own, outer, null);
@@ -1185,6 +1222,56 @@ private void check(Script s, Stmt st, ref Stmt[][string] own, Stmt[][string] out
             check(s, inner, own, outer, d);
         break;
     }
+}
+
+/// Check the values field `st` gives its struct. Arrays in them keep their
+/// elements, as the struct may index them.
+private void checkArgs(Script s, Stmt st, ref Stmt[][string] own, Stmt[][string] outer)
+{
+    if (st.type.kind != TypeKind.struct_)
+    {
+        if (st.args.length)
+            failAt(st.line, st.col, format("only structs take values, not %s", st.type.name));
+        return;
+    }
+    StructDef d = st.type.structDef;
+    if (st.args.length != d.params.length)
+        failAt(st.line, st.col, d.params.length
+            ? format("%s takes (%-(%s, %)), %s given", d.name, d.params, st.args.length)
+            : format("%s takes no values", d.name));
+    foreach (Expr e; st.args)
+    {
+        checkExpr(s, e, own, outer, null);
+        keep(e, own, outer, null);
+        bool[StructDef] seen;
+        keepAll(staticOf(e, own, outer, null).def, seen);
+    }
+}
+
+/// Have every array in struct `d` and the structs in it keep its elements,
+/// `seen` being those done.
+private void keepAll(StructDef d, ref bool[StructDef] seen)
+{
+    if (d is null || d in seen)
+        return;
+    seen[d] = true;
+    foreach (Stmt[] decls; d.declared)
+        foreach (Stmt st; decls)
+        {
+            st.indexed = true;
+            keepAll(st.type.structDef, seen);
+        }
+}
+
+/// Whether `e` is a parameter or something in one, unknown until it runs.
+private bool fromParam(Expr e, ref Stmt[][string] own)
+{
+    while (e.kind == ExprKind.member || e.kind == ExprKind.index)
+        e = e.a;
+    if (e.kind != ExprKind.ident)
+        return false;
+    Stmt[]* decls = e.text in own;
+    return decls !is null && decls.length == 0;
 }
 
 /// Check names in `e`, folding `Enum.member` into integers. `last()` is allowed
@@ -1276,9 +1363,11 @@ private void checkExpr(Script s, Expr e, ref Stmt[][string] own, Stmt[][string] 
 }
 
 /// Have the arrays `e` may stand for keep their elements. False if none is
-/// known.
+/// known. A parameter's arrays are kept where they are passed.
 private bool keep(Expr e, ref Stmt[][string] own, Stmt[][string] outer, Stmt until)
 {
+    if (fromParam(e, own))
+        return true;
     Stmt[] decls;
     if (e.kind == ExprKind.cond)
     {
@@ -1342,9 +1431,12 @@ private Static elementStatic(Stmt st)
     return st.type.kind == TypeKind.struct_ ? Static(Form.record, st.type.structDef) : Static(Form.number);
 }
 
-/// Form shared by every declaration in `decls`, or unknown.
+/// Form shared by every declaration in `decls`, or unknown. Parameters have
+/// none.
 private Static declStatic(Stmt[] decls)
 {
+    if (decls.length == 0)
+        return Static.init;
     Static first = fieldStatic(decls[0]);
     foreach (Stmt st; decls[1 .. $])
     {

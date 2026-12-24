@@ -123,8 +123,16 @@ private Token wordToken(string word, string previous, bool lead, string rest)
     if (TYPES.canFind(word) || previous == "struct" || previous == "union" || previous == "enum")
         return Token.type;
 
-    // A field declaration: the type, its [count] if any, then the field name.
+    // A field declaration: the type, its (values) and [count] if any, then the
+    // field name.
     string field = rest.stripLeft(" \t");
+    if (lead && field.startsWith("("))
+    {
+        size_t close = bracketEnd(field);
+        if (close == 0) // still typing it
+            return Token.type;
+        field = field[close .. $].stripLeft(" \t");
+    }
     if (field.startsWith("["))
     {
         size_t close = bracketEnd(field);
@@ -148,9 +156,9 @@ private size_t bracketEnd(string text)
     int depth;
     foreach (size_t i, char c; text)
     {
-        if (c == '[')
+        if (c == '[' || c == '(')
             ++depth;
-        else if (c == ']' && --depth == 0)
+        else if ((c == ']' || c == ')') && --depth == 0)
             return i + 1;
     }
     return 0;
@@ -226,6 +234,9 @@ unittest
             [ keyword, operator, operator, operator, number, operator, type, operator ]);
         assert(kinds("u8[find(`x:00`)] name; peek!u32", state) ==
             [ type, operator, call, operator, str, operator, operator, call, operator, type ]);
+        assert(kinds("struct S(a) { T(a, b[1])[2] t; }", state) ==
+            [ keyword, type, operator, operator, operator, type, operator, operator, operator, number, operator,
+            number, operator, operator, operator ]);
         // Built-in and statement words used as fields stay plain.
         assert(kinds("u8 here; name = here;", state) == [ type, operator, keyword, operator, operator ]);
         assert(kinds("u8[here() + last] detect;", state) == [ type, operator, call, operator, operator, operator, operator ]);

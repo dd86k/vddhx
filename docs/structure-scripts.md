@@ -208,7 +208,7 @@ detect `utf8:II x:2a 00` | `utf8:MM x:00 2a`;
 ## Fields
 
 ```
-[@role] [le | be] Type[count] name [check] [within(size)]
+[@role] [le | be] Type(values)[count] name [check] [within(size)]
     [until (condition)] [at(offset)];
 ```
 
@@ -364,6 +364,10 @@ struct Name within(size) {
     statements
 }
 
+struct Name(parameter, ...) {
+    statements
+}
+
 inline struct Name {
     statements
 }
@@ -404,9 +408,38 @@ script, before or after they are used.
   through the field: `file.pixels`.
 - Inside a struct, the names in scope are its own fields, then the top-level
   fields read so far. A struct can't see the fields of the struct that
-  contains it.
+  contains it, but can be [given values](#parameters).
 - A field declared in any branch is a known name. Using it when its branch
   didn't run is an error while running ("x isn't read yet here").
+
+### Parameters
+
+A struct can take values from where it is used. Name them after the struct's
+name, and give one for each after the type:
+
+```d
+struct Symbol(strings) {
+    u32 name_offset;
+    char[find(`x:00`)] label at(strings + name_offset);
+    name = label;
+}
+
+struct Table {
+    u32 strings_offset;
+    Symbol(strings_offset)[] symbols;
+}
+```
+
+- A parameter reads like a field that was already read. It takes no bytes and
+  has no color.
+- It can be any value: a number, bytes, a byte order, a struct or an array.
+- The values are worked out once, before the first element of an array.
+- `within` on the struct can use them:
+  `struct Row(width) within(width) { ... }`.
+- Unions and inline structs take them too. So do imported structs, which have no
+  other way to see the script's fields.
+- Giving too many or too few values is a compile error. What a parameter holds
+  is only known while running, so using a number as a struct is an error then.
 
 ### Inline structs
 
@@ -529,8 +562,8 @@ Chunk[] chunks;
 - **Full scripts** can be imported too. Only their structs, unions and enums
   come along: their header, `detect` and top-level fields are left out. Their
   structs can't read their top-level fields, which don't run.
-- An imported struct sees only its own fields. It can't read fields of the
-  script that imports it.
+- An imported struct sees only its own fields and [parameters](#parameters). It
+  can't read fields of the script that imports it.
 - **Names:** a struct or enum declared in two files is an error naming both.
   Importing the same file twice, directly or through other imports, counts
   once. An import cycle is an error.
@@ -874,8 +907,6 @@ u16[] name until (last() == 0);
   table lists out of file order can't all be shown.
 - **Edits** reparse from the first field that read past the edited byte. A table
   read with `at` near the end of the file makes most edits reparse from there.
-- A struct can't see the array element or struct holding it, only the top level
-  and `index()`.
 - `find` patterns are at most 8 bytes, the look-ahead the incremental parser
   allows. A search scans at most to the end of the enclosing region,
   or `MAX` bytes when given.
@@ -896,6 +927,7 @@ order       = "le" | "be"
 enum        = "enum" IDENT [ ":" IDENT ] "{" [ member { "," member } [ "," ] ] "}"
 member      = IDENT [ "=" [ "-" ] INTEGER ]
 struct      = [ "inline" ] ( "struct" | "union" ) IDENT
+              [ "(" IDENT { "," IDENT } ")" ]
               [ "within" "(" expr ")" ] "{" { statement } "}"
 
 statement   = field | block | if | switch | assign
@@ -904,8 +936,9 @@ if          = "if" "(" expr ")" statement [ "else" statement ]
 switch      = "switch" "(" expr ")" "{" { case } "}"
 case        = ( "case" expr { "," expr } | "default" ) ":" { statement }
 assign      = ( "name" | "order" ) "=" expr ";"
-field       = { "@" IDENT } [ order ] IDENT [ "[" [ expr ] "]" ] IDENT
-              [ check ] { "within" "(" expr ")" | "until" "(" expr ")"
+field       = { "@" IDENT } [ order ] IDENT [ "(" expr { "," expr } ")" ]
+              [ "[" [ expr ] "]" ] IDENT [ check ]
+              { "within" "(" expr ")" | "until" "(" expr ")"
               | "at" "(" expr ")" } ";"
 check       = ( "==" | "!=" ) expr | [ "!" ] "in" "[" expr { "," expr } "]"
 

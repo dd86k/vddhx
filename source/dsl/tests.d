@@ -382,7 +382,7 @@ unittest
                     assert(structure_at(c, body, s) && s.name == "gap" && s.length == 1);
                     assert(structure_level(c, body + 1, 0, s) && s.name == ".a" && s.length == 2);
                     assert(structure_level(c, body + 3, 0, s) && s.name == ".names" && s.length == 14);
-                    assert(structure_at(c, body + 3, s) && s.name == "strings");
+                    assert(structure_at(c, body + 3, s) && s.name == "text");
                     long sections = body + 17;
                     assert(structure_level(c, sections, 0, s) && s.name == "null" && s.length == section);
                     assert(structure_level(c, sections + section * 2, 0, s) && s.name == ".names");
@@ -404,6 +404,81 @@ unittest
     assert(structure_test_tiles(c, doc));
     assert(structure_level(c, 64, 0, s) && s.name == "load");
     assert(structure_at(c, doc.length - 1, s) && s.name == "trailing data" && s.length == 10);
+}
+
+// Struct parameters: numbers, records, arrays, orders, in within(), through
+// other structs and over arrays, and an ELF symbol named from its table.
+unittest
+{
+    enum string H = "structure \"T\" : le;\n";
+    Script s = dsl_compile(H ~ q{
+        struct Info { u8 size; u8[2] codes; u16[2] bases; }
+        inline struct Inner(info, i) { u8 v == info.bases[i] + info.codes[i]; }
+        struct Item(info, sizes, o) within(info.size + sizes[index()]) {
+            order = o;
+            name = "item " ~ info.codes[index()];
+            u16 n;
+            Inner(info, index()) inner;
+        }
+        Info info;
+        u8[2] sizes;
+        Item(info, sizes, be)[2] items;
+        struct Sum(total) { u8 a == total; }
+        struct Box(n) { Sum(n + here())[2] sums; }
+        Box(0) box;
+    });
+    ubyte[] doc = [ 3, 5, 6, 1, 0, 2, 0, 0, 1, 0, 9, 6, 0, 9, 8, 0x55, 16, 16 ];
+    ScriptStructure r = new ScriptStructure(s);
+    StructureCache c = structure_test_bind(r, doc);
+    assert(structure_test_tiles(c, doc));
+    StructureSpan sp;
+    uint line, col;
+    assert(r.fault(line, col) is null, r.fault(line, col));
+    assert(structure_level(c, 9, 0, sp) && sp.name == "item 5" && sp.length == 3);
+    assert(structure_at(c, 9, sp) && sp.name == "n" && sp.order == StructureOrder.big);
+    assert(structure_level(c, 12, 0, sp) && sp.name == "item 6" && sp.length == 4);
+    assert(structure_at(c, 15, sp) && sp.name == "unparsed");
+    assert(structure_level(c, 17, 1, sp) && sp.name == "sums" && sp.at == 17); // once per array
+    structure_test_fuzz(() => new ScriptStructure(s), doc, 3000);
+
+    /// Compile error of `body`, or null.
+    string error(string body)
+    {
+        import std.exception : collectException;
+        import dsl.lexer : ScriptError;
+
+        ScriptError e = collectException!ScriptError(dsl_compile(H ~ body));
+        return e ? e.msg : null;
+    }
+    assert(error("struct S(a, b) { u8 x; } S(1) s;") == "S takes (a, b), 1 given");
+    assert(error("struct S(a) { u8 x; } S s;") == "S takes (a), 0 given");
+    assert(error("struct S { u8 x; } S(1) s;") == "S takes no values");
+    assert(error("u8(1) s;") == "only structs take values, not u8");
+    assert(error("struct S(a) { u8 a; } S(1) s;") == "'a' is a parameter of S already");
+    assert(error("struct S(a, a) { u8 x; }") == "second parameter 'a'");
+    assert(error("struct S(le) { u8 x; }") == "'le' is reserved, pick another name");
+    assert(error("struct S(a) { u8 x; } S(nope) s;") == "unknown name 'nope'");
+    assert(error("struct S() { u8 x; }") !is null);
+
+    // A symbol table of one after the section names, linked to them.
+    foreach (bool big; [ false, true ])
+    {
+        ubyte[] num(uint v, size_t n)
+        {
+            return big ? nativeToBigEndian(v)[4 - n .. 4].dup : nativeToLittleEndian(v)[0 .. n].dup;
+        }
+        doc = elfFile(false, big);
+        size_t entry = 52 + 64 + 17 + 3 * 40; // .b, one byte near the end
+        doc = doc[0 .. $ - 2] ~ num(4, 4) ~ new ubyte[12];
+        doc[entry + 4 .. entry + 8] = num(2, 4);
+        doc[entry + 20 .. entry + 24] = num(16, 4);
+        doc[entry + 24 .. entry + 28] = num(2, 4);
+        c = run(example!"elf.vds", doc);
+        assert(structure_test_tiles(c, doc));
+        assert(structure_level(c, doc.length - 16, 0, sp) && sp.name == ".b");
+        assert(structure_level(c, doc.length - 16, 1, sp) && sp.name == ".names" && sp.length == 16);
+        structure_test_fuzz(() => new ScriptStructure(example!"elf.vds"), doc, 1000);
+    }
 }
 
 // at() reads values without spans or moving the cursor, before and after it.

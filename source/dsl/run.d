@@ -170,6 +170,7 @@ private struct Frame
     size_t index;
     // array
     Stmt decl;
+    Value[] args; // for its struct
     long count; // -1: open
     long i;
     long empty; // elements in a row that read nothing
@@ -411,6 +412,7 @@ final class ScriptStructure : IStructure
                 Frame f;
                 f.kind = FrameKind.array;
                 f.decl = st;
+                f.args = arguments(st, env);
                 f.count = st.count ? count(st.count, env) : -1;
                 f.end = st.within ? region(st.within, env) : end;
                 frames ~= f;
@@ -463,7 +465,7 @@ final class ScriptStructure : IStructure
         long was = b.at;
         long i = frames[fi].i++;
         Value v = globals[st.name];
-        Value last = runElement(st, i, env);
+        Value last = runElement(st, i, frames[fi].args, env);
         v.arr = append(v.arr, last, st.indexed);
         globals[st.name] = v;
         frames[fi].empty = b.at == was ? frames[fi].empty + 1 : 0;
@@ -659,7 +661,7 @@ final class ScriptStructure : IStructure
         if (st.type.kind == TypeKind.struct_)
         {
             long end = st.within ? region(st.within, env) : -1;
-            v = runStruct(st.type.structDef, st.display, end, env, st.id);
+            v = runStruct(st.type.structDef, arguments(st, env), st.display, end, env, st.id);
         }
         else if (isBytes(st) || st.type.kind == TypeKind.char_)
         {
@@ -710,8 +712,17 @@ final class ScriptStructure : IStructure
         return format("%s?", v.i);
     }
 
-    /// Element `i` of array `st`.
-    Value runElement(Stmt st, long i, ref Env env)
+    /// Values field `st` gives its struct.
+    Value[] arguments(Stmt st, ref Env env)
+    {
+        Value[] args;
+        foreach (Expr e; st.args)
+            args ~= eval(e, env);
+        return args;
+    }
+
+    /// Element `i` of array `st`, its struct given `args`.
+    Value runElement(Stmt st, long i, Value[] args, ref Env env)
     {
         if (st.type.kind != TypeKind.struct_)
             return runScalar(st, format("%s[%s]", st.display, i), env);
@@ -719,12 +730,13 @@ final class ScriptStructure : IStructure
         element = i;
         scope (exit)
             element = outer;
-        return runStruct(st.type.structDef, st.display, -1, env, st.id);
+        return runStruct(st.type.structDef, args, st.display, -1, env, st.id);
     }
 
     /// Run array `st` of structs or scalars inside a struct.
     void runArray(Stmt st, ref Env env)
     {
+        Value[] args = arguments(st, env);
         long n = st.count ? count(st.count, env) : -1;
         Env inner = env;
         if (st.within)
@@ -741,7 +753,7 @@ final class ScriptStructure : IStructure
             for (long i; n >= 0 ? i < n : b.at < lim(inner.limit); ++i)
             {
                 long was = b.at;
-                Value last = runElement(st, i, inner);
+                Value last = runElement(st, i, args, inner);
                 v.arr = append(v.arr, last, st.indexed);
                 (*env.vars)[st.name] = v;
                 empty = b.at == was ? empty + 1 : 0;
@@ -761,9 +773,9 @@ final class ScriptStructure : IStructure
                 StructureOrder.none, inner.limit, -1);
     }
 
-    /// Run struct `d` as container `name` declared by field `origin`, or into
+    /// Run struct `d` given `args` as container `name` declared by field `origin`, or into
     /// the open one if inline, limited to `end` if not -1, else to its within.
-    Value runStruct(StructDef d, string name, long end, ref Env outer, int origin)
+    Value runStruct(StructDef d, Value[] args, string name, long end, ref Env outer, int origin)
     {
         if (depth >= DEPTH_MAX)
         {
@@ -777,11 +789,14 @@ final class ScriptStructure : IStructure
             --depth;
 
         long start = b.at;
+        Record rec = new Record;
+        foreach (size_t i, string param; d.params)
+            rec.fields[param] = args[i];
         if (end < 0 && d.within)
         {
-            Env top = topEnv(outer.limit);
+            Env given = Env(&rec.fields, false, outer.limit, null);
             try
-                end = region(d.within, top);
+                end = region(d.within, given);
             catch (Halt h)
             {
                 h.file = d.file;
@@ -789,7 +804,6 @@ final class ScriptStructure : IStructure
                 throw h;
             }
         }
-        Record rec = new Record;
         Env env = Env(&rec.fields, false, end >= 0 ? end : outer.limit, null);
         recs ~= Rec(name, d.file, origin, end >= 0 ? lim(end) - start : -1, false, d.inline, current());
         scope (exit)
@@ -1123,6 +1137,8 @@ final class ScriptStructure : IStructure
             throw new Halt("expected an array or bytes", true, at.line, at.col);
         if (i < 0 || i >= length)
             throw new Halt(format("index %s is outside an array of %s", i, length), true, at.line, at.col);
+        if (a.kind == Kind.array && a.arr.items.length != length)
+            throw new Halt("the elements of this array weren't kept", true, at.line, at.col);
         if (a.kind == Kind.array)
             return a.arr.items[cast(size_t) i];
         if (a.kind == Kind.blob)

@@ -119,8 +119,12 @@ struct Section {
     name = label.length ? label : entry.type;
 }
 
-struct Symbol {
+// `strings` is where its string table starts, or 0.
+struct Symbol(strings) {
     @offset u32 name_offset;
+    char[strings ? find(`x:00`, 256) : 0] label at(strings + name_offset);
+    if (label.length)
+        name = label;
     if (ident.word_size == Class.elf64) {
         @flags u8 info;
         @flags u8 other;
@@ -163,11 +167,13 @@ struct Contents {
     Section section at(header.sections_offset + index() * header.section_entry_size);
     name = section.label.length ? section.label : section.entry.type;
     switch (section.entry.type) {
-    case SectionType.symtab, SectionType.dynsym: Symbol[] symbols;
-    case SectionType.rela:                       Relocation[] relocations;
-    case SectionType.dynamic:                    DynamicEntry[] entries;
-    case SectionType.strtab:                     char[$] strings;
-    default:                                     u8[$] data;
+    case SectionType.symtab, SectionType.dynsym:
+        Entry strings at(header.sections_offset + section.entry.link * header.section_entry_size);
+        Symbol(strings.type == SectionType.strtab ? strings.file_offset : 0)[] symbols;
+    case SectionType.rela:    Relocation[] relocations;
+    case SectionType.dynamic: DynamicEntry[] entries;
+    case SectionType.strtab:  char[$] text;
+    default:                  u8[$] data;
     }
 }
 

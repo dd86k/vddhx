@@ -140,6 +140,8 @@ final class StructDef
     bool inline;
     /// Whether it is a union: each statement reads from its start.
     bool union_;
+    /// Names of the values each use gives it. In `declared` too, with no Stmt.
+    string[] params;
     /// within(n) for every instance, or null. A within on the field wins.
     Expr within;
 }
@@ -182,6 +184,8 @@ final class Stmt
     StructureOrder order;
     /// Field type.
     TypeRef type;
+    /// Values for the struct's parameters.
+    Expr[] args;
     /// Whether the field is an array, counted by `count` or open if null.
     bool array;
     /// Ditto.
