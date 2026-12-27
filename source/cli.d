@@ -22,6 +22,7 @@ enum HELP =
     "Options:\n" ~
     "  --builtin-font  Use only the built-in font: monospace UI, no CJK or\n" ~
     "                  symbol glyphs, font settings ignored\n" ~
+    "  --software      Draw in software instead of with OpenGL\n" ~
     "  --console       Windows: attach a console for logs\n" ~
     "  --verbose       Log debugging messages\n" ~
     "  --trace         Log everything, SDL's verbose messages included\n" ~

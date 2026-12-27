@@ -112,6 +112,9 @@ Options that help narrow a problem down:
 - `--builtin-font`: Use only the built-in font, skipping system fonts and
   fontconfig. If text renders badly without it and fine with it, the system
   fonts are at fault.
+- `--software`: Force software rendering.
+  Useful if window is blank and fallback fails. Graphics driver might be
+  at fault.
 
 vddhx draws with OpenGL 3.3, or in software when that fails to start. For
 window problems, SDL's `SDL_VIDEO_DRIVER` forces a video backend, e.g. `x11` to

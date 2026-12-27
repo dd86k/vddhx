@@ -16,7 +16,7 @@ import dentrite.geom : Point;
 import dentrite.headless : HeadlessPlatform;
 import dentrite.host : Host, LibraryStyles;
 import dentrite.node : PaintContext;
-import dentrite.platform : TouchSizes;
+import dentrite.platform : RendererKind, TouchSizes;
 import dentrite.signals;
 import dentrite.text : FontFile, FontKind;
 import dentrite.theme : Theme;
@@ -218,12 +218,14 @@ int main(string[] args)
     string shotPath, shotsDir;
     string size = "800x640";
     string themeName;
-    bool timings, keyChecks, readme, site, verbose, trace, console, builtinFont, showVersion;
+    bool timings, keyChecks, readme, site, verbose, trace, console, builtinFont, software,
+        showVersion;
     GetoptResult opts;
     try
     {
         opts = getopt(args,
             "builtin-font", &builtinFont,
+            "software", &software,
             "console", &console,
             "verbose", &verbose,
             "trace", &trace,
@@ -303,9 +305,12 @@ int main(string[] args)
     recent_load();
     picks_load();
 
+    WindowOptions winOptions = options(w, h);
+    if (software)
+        winOptions.renderer = RendererKind.software;
     Window win;
     try
-        win = new Window(options(w, h));
+        win = new Window(winOptions);
     catch (Exception e)
     {
         // Desktop launches have no console to read the reason in.

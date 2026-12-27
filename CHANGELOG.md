@@ -92,6 +92,7 @@ line up, with gaps where one has bytes the other lacks.
 - **Structure**: Files remember the structure picked for them, so the next
   open shows the same script. Set Structure > Automatic goes back to
   detection.
+- `--software` draws in software, for graphics driver problems.
 
 ### Changed
 
@@ -112,6 +113,7 @@ line up, with gaps where one has bytes the other lacks.
 
 - Undo and redo keep bookmarks on their bytes.
 - A crashing find, skip or hash no longer leaves its tab locked.
+- A missing OpenGL library falls back to software instead of failing to start.
 - **Windows**: Opening a disk tells a crashed elevation helper apart from an
   access error.
 
