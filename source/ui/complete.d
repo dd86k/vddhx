@@ -6,7 +6,7 @@ module ui.complete;
 import std.algorithm.comparison : max;
 import std.algorithm.searching : canFind, startsWith;
 import std.ascii : isAlphaNum, isDigit;
-import std.string : stripRight;
+import std.string : strip, stripRight;
 
 import dentrite.access : AccessParts;
 import dentrite.containers : panel;
@@ -131,10 +131,12 @@ ptrdiff_t word_start(string line, size_t col, out Offer kind)
 }
 
 /// True if the word at `a` on `line` sits where a value goes: after an opening
-/// bracket, a comma or an operator. Typing opens the built-ins only there.
+/// bracket, a comma, an operator or detect. Typing opens the built-ins only there.
 bool in_expression(string line, size_t a)
 {
     a = line[0 .. a].stripRight(" \t").length;
+    if (line[0 .. a].strip == "detect")
+        return true;
     return a > 0 && "([,=!<>+-*/%&|^~?".canFind(line[a - 1]);
 }
 
@@ -530,6 +532,7 @@ unittest
     assert(word_start("x.la", 4, k) == -1);
     assert(word_start("u8[1", 4, k) == -1);
     assert(in_expression("u8[he", 3) && in_expression("if (a + he", 8));
+    assert(in_expression("detect pe", 7) && in_expression("detect", 0) == false);
     assert(in_expression("u8 he", 3) == false && in_expression("he", 0) == false);
     assert(builtins_matching("") == [ 0, 1, 2, 3, 4, 5 ] && builtins_matching("he") == [ 0 ]);
     assert(builtins_matching("pe") == [ 1, 2 ]);

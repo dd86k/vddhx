@@ -277,6 +277,7 @@ unittest
         assert(kinds("@flags Perm flags; name = flags & mask;", state) ==
             [ attribute, type, operator, keyword, operator, operator, operator ]);
         assert(kinds("detect `x:00`;", state) == [ keyword, str, operator ]);
+        assert(kinds("detect sig == 1;", state) == [ keyword, operator, number, operator ]);
         assert(kinds("u8 a in [1, 2]; Kind k; Kind[2] ks;", state) ==
             [ type, keyword, operator, number, operator, number, operator, type, operator, type, operator,
             number, operator, operator ]);

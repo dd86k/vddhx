@@ -243,16 +243,73 @@ private struct Checkpoint
     bool done;
 }
 
-/// Whether the opening bytes `head` match one of `s`'s detect patterns.
-bool dsl_matches(Script s, const(ubyte)[] head)
+/// Opening bytes detect patterns are matched against.
+enum size_t DSL_HEAD = 64;
+
+/// Bytes a script may read before its last detect condition.
+private enum long PROBE_MAX = 256 * 1024;
+
+/// What a statement or an array element counts for in PROBE_MAX.
+private enum long PROBE_STEP = 64;
+
+/// Whether a script is for a file, and how sure it is of it.
+struct Detection
 {
-    foreach (ScriptPattern p; s.detect)
+    /// Whether every detect passed.
+    bool matches;
+    /// Conditions passed, the patterns counting as one.
+    int passed;
+    /// Fixed bytes of the longest pattern matched.
+    size_t fixed;
+    /// Line of the condition that failed, or 0.
+    uint line;
+
+    /// Whether it's a closer match than `other`.
+    bool beats(ref const(Detection) other) const
     {
-        Pattern pat = s.order == StructureOrder.big ? p.big : p.little;
-        if (head.length >= p.length && matchPattern(cast(ubyte[]) head, pat, 0, 0) >= 0)
-            return true;
+        if (matches != other.matches)
+            return matches;
+        return passed != other.passed ? passed > other.passed : fixed > other.fixed;
     }
-    return false;
+}
+
+/// Test the detect patterns and conditions of `s` on the `size` bytes `read`
+/// gives, running it up to the last condition. A cut, a failed check or a fault
+/// before that is a mismatch, so is reading too much.
+Detection dsl_probe(Script s, StructureReadFn read, long size)
+{
+    Detection d;
+    if (s.detects() == false)
+        return d;
+    if (s.detect.length)
+    {
+        ubyte[DSL_HEAD] buf = void;
+        ubyte[] head = read(0, buf);
+        bool any;
+        foreach (ScriptPattern p; s.detect)
+        {
+            Pattern pat = s.order == StructureOrder.big ? p.big : p.little;
+            if (head.length < p.length || matchPattern(head, pat, 0, 0) < 0)
+                continue;
+            any = true;
+            d.fixed = max(d.fixed, p.fixed);
+        }
+        if (any == false)
+            return d;
+        d.passed = 1;
+    }
+    d.matches = s.probed == 0 || new ScriptStructure(s).probe(read, size, d);
+    return d;
+}
+
+/// Unwinds a detection run that read too much or failed a condition, past any
+/// within().
+private final class Refused : Exception
+{
+    this()
+    {
+        super("not detected");
+    }
 }
 
 /// Structure driven by a script.
@@ -293,6 +350,11 @@ final class ScriptStructure : IStructure
 
         if (forgotten)
             restore();
+        if (probing)
+        {
+            runProbe();
+            return false;
+        }
         while (finished == false && b.at < until)
             step();
         live = b.at;
@@ -304,9 +366,35 @@ final class ScriptStructure : IStructure
         forgotten = true;
     }
 
+    /// Run up to the last detect condition over `size` bytes from `read`,
+    /// counting those passed in `d`. True if none failed. Use it for nothing else.
+    bool probe(StructureReadFn read, long size, ref Detection d)
+    {
+        probing = true;
+        budget = PROBE_MAX;
+        StructureReadFn counted = delegate(long at, ubyte[] buf)
+        {
+            spend(cast(long) buf.length);
+            return read(at, buf);
+        };
+        StructureCache c = structure_bind(this, counted, size);
+        StructureSpan span;
+        structure_at(c, 0, span); // parses
+        d.passed += passed;
+        d.line = failedLine;
+        return probed;
+    }
+
     private:
 
     Script script;
+
+    // Detection run, see probe().
+    bool probing;
+    bool probed;        // every condition passed
+    int passed;         // conditions passed
+    uint failedLine;    // line of the one that didn't
+    long budget;        // bytes left to read
 
     // Top-level state, saved in checkpoints.
     Frame[] frames;
@@ -328,6 +416,30 @@ final class ScriptStructure : IStructure
     bool warned;
     string faultText;
     uint faultLine, faultCol;
+
+    /// Run up to the last detect condition, then set `probed`.
+    void runProbe()
+    {
+        try
+        {
+            // The root block is the only frame between top-level statements.
+            while (done == false && (frames.length != 1 || frames[0].index < script.probed))
+                step();
+            probed = done == false;
+        }
+        catch (Refused)
+            probed = false;
+    }
+
+    /// Count `n` bytes against a detection run. Throws Refused past its limit.
+    void spend(long n)
+    {
+        if (probing == false)
+            return;
+        budget -= n;
+        if (budget < 0)
+            throw new Refused;
+    }
 
     /// Start over from the top.
     void reset()
@@ -394,6 +506,7 @@ final class ScriptStructure : IStructure
         if (checks.length == 0 || checks[$ - 1].at < b.at)
             checks ~= Checkpoint(b.at, frames.dup, globals.dup, order, done);
         b.joinFrom = b.at; // inline structs may emit several top-level spans
+        spend(PROBE_STEP);
         scope (exit)
             b.endStep();
 
@@ -485,6 +598,16 @@ final class ScriptStructure : IStructure
             break;
         case StmtKind.name:
             break; // refused by the parser
+        case StmtKind.detect:
+            if (probing == false) // the script is picked already
+                break;
+            if (truthy(eval(st.value, env)) == false)
+            {
+                failedLine = st.line;
+                throw new Refused;
+            }
+            ++passed;
+            break;
         case StmtKind.if_:
             Stmt branch = truthy(eval(st.value, env)) ? st.then : st.else_;
             if (branch)
@@ -566,7 +689,7 @@ final class ScriptStructure : IStructure
     /// Log a script fault once.
     void note(Halt h)
     {
-        if (h.error == false || warned)
+        if (h.error == false || warned || probing)
             return;
         warned = true;
         string file = h.placed ? h.file : recs.length ? recs[$ - 1].file : script.file;
@@ -610,6 +733,7 @@ final class ScriptStructure : IStructure
     /// Run one statement in a struct.
     void exec(Stmt st, ref Env env)
     {
+        spend(PROBE_STEP);
         final switch (st.kind)
         {
         case StmtKind.field:
@@ -648,6 +772,8 @@ final class ScriptStructure : IStructure
         case StmtKind.block:
             block(st.body, env);
             break;
+        case StmtKind.detect:
+            break; // refused by the parser
         }
     }
 
@@ -812,6 +938,7 @@ final class ScriptStructure : IStructure
     /// Element `i` of array `st`, its struct given `args`.
     Value runElement(Stmt st, long i, Value[] args, ref Env env)
     {
+        spend(PROBE_STEP);
         if (st.type.kind != TypeKind.struct_)
             return runScalar(st, format("%s[%s]", st.display, i), env);
         long outer = element;

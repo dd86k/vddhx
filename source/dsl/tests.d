@@ -9,7 +9,7 @@ import std.bitmanip : nativeToBigEndian, nativeToLittleEndian;
 
 import dsl.ast : Script, Stmt;
 import dsl.parser : dsl_compile;
-import dsl.run : dsl_matches, ScriptStructure;
+import dsl.run : Detection, dsl_probe, ScriptStructure;
 import structure;
 
 /// Compiled example script `file` from assets/structures.
@@ -22,6 +22,12 @@ Script example(string file)()
 StructureCache run(Script s, ubyte[] doc)
 {
     return structure_test_bind(new ScriptStructure(s), doc);
+}
+
+/// Whether `s` is detected on `doc`.
+bool detects(Script s, ubyte[] doc)
+{
+    return dsl_probe(s, structure_reader_for(doc), doc.length).matches;
 }
 
 /// Big-endian u32.
@@ -271,17 +277,17 @@ ubyte[] peFile(bool wide, bool tableFirst)
 // Detection.
 unittest
 {
-    assert(dsl_matches(example!"png.vds", pngFile()));
-    assert(dsl_matches(example!"png.vds", pngFile()[0 .. 7]) == false);
-    assert(dsl_matches(example!"riff.vds", wavFile()));
-    assert(dsl_matches(example!"bmp.vds", bmpFile()));
-    assert(dsl_matches(example!"zip.vds", zipFile()));
-    assert(dsl_matches(example!"zip.vds", bmpFile()) == false);
-    assert(dsl_matches(example!"gif.vds", gifFile()));
-    assert(dsl_matches(example!"elf.vds", elfFile(true, false)));
-    assert(dsl_matches(example!"pe.vds", peFile(true, false)));
-    assert(dsl_matches(example!"jpeg.vds", jpegFile()));
-    assert(dsl_matches(example!"jpeg.vds", gifFile()) == false);
+    assert(detects(example!"png.vds", pngFile()));
+    assert(detects(example!"png.vds", pngFile()[0 .. 7]) == false);
+    assert(detects(example!"riff.vds", wavFile()));
+    assert(detects(example!"bmp.vds", bmpFile()));
+    assert(detects(example!"zip.vds", zipFile()));
+    assert(detects(example!"zip.vds", bmpFile()) == false);
+    assert(detects(example!"gif.vds", gifFile()));
+    assert(detects(example!"elf.vds", elfFile(true, false)));
+    assert(detects(example!"pe.vds", peFile(true, false)));
+    assert(detects(example!"jpeg.vds", jpegFile()));
+    assert(detects(example!"jpeg.vds", gifFile()) == false);
 }
 
 // RIFF: nesting, names joined with ~, padding, the WAV fmt fields.
@@ -758,12 +764,101 @@ unittest
         assert(structure_level(c, 0x200 + 184 + 24, 2, s) && s.name == "icon");
     }
 
-    // No PE header where the DOS header points.
+    // No PE header where the DOS header points: not detected, and picked by
+    // hand it stops there.
     ubyte[] doc = peFile(true, false);
     doc[72] = 'N';
+    assert(detects(pe, doc) == false && detects(example!"mz.vds", doc));
     StructureCache c = run(pe, doc);
     assert(structure_level(c, 0, 0, s) && s.name == "dos" && s.length == 64);
-    assert(structure_at(c, 72, s) && s.name == "trailing data" && s.at == 64);
+    assert(structure_at(c, 72, s) && s.name == "signature" && s.length == 4);
+    assert(structure_at(c, 76, s) && s.name == "trailing data" && s.at == 76);
+
+    // Nor past the end, or inside the DOS header.
+    doc = peFile(true, false);
+    doc[63] = 0x7f;
+    assert(detects(pe, doc) == false);
+    doc[60 .. 64] = [ 4, 0, 0, 0 ];
+    doc[4 .. 8] = cast(ubyte[]) "PE\0\0".dup;
+    c = run(pe, doc);
+    assert(detects(pe, doc) && structure_at(c, 64, s) && s.name == "trailing data" && s.at == 64);
+}
+
+// MZ: relocations, the program, and one with a newer header in it.
+unittest
+{
+    Script mz = example!"mz.vds";
+    StructureSpan s;
+    ubyte[] doc = cast(ubyte[]) "MZ".dup ~ le16(10) ~ le16(1) ~ le16(1) ~ le16(3) ~ new ubyte[14] ~ le16(30) ~ le16(0);
+    doc.length = 60;
+    ScriptStructure r = new ScriptStructure(mz);
+    StructureCache c = structure_test_bind(r, doc);
+    uint line, col;
+    assert(r.fault(line, col) is null && structure_test_tiles(c, doc));
+    assert(structure_at(c, 28, s) && s.name == "header data" && s.length == 2);
+    assert(structure_level(c, 30, 0, s) && s.name == "relocations" && s.length == 4);
+    assert(structure_at(c, 34, s) && s.name == "header data" && s.length == 14);
+    assert(structure_at(c, 48, s) && s.name == "overlay" && s.length == 12); // 10 bytes in all
+
+    doc[2 .. 4] = le16(55);
+    c = run(mz, doc);
+    assert(structure_at(c, 48, s) && s.name == "program" && s.length == 7);
+    assert(structure_at(c, 55, s) && s.name == "overlay" && s.length == 5);
+    structure_test_fuzz(() => new ScriptStructure(mz), doc, 2000);
+
+    doc = peFile(true, false);
+    doc[4 .. 6] = le16(1);
+    doc[24 .. 26] = le16(64);
+    c = run(mz, doc);
+    assert(structure_level(c, 60, 0, s) && s.name == "extended" && s.length == 36);
+    assert(structure_at(c, 64, s) && s.name == "program" && s.length == 8);
+    assert(structure_at(c, 72, s) && s.name == "overlay");
+}
+
+// detect conditions: run up to the last one, ignored once the script is picked.
+unittest
+{
+    enum string H = "structure \"T\" : le;\n";
+    ubyte[] doc = [ 4, 0, 0, 0, 'S', 'I', 'G', 0 ];
+    /// Detection of a script of `text` on `on`.
+    Detection probe(string text, ubyte[] on)
+    {
+        return dsl_probe(dsl_compile(H ~ text), structure_reader_for(on), on.length);
+    }
+
+    Detection d = probe("u32 at_; char[3] sig at(at_); detect sig == \"SIG\"; u8 k; detect k == 'S'; u8 x == 9;", doc);
+    assert(d.matches && d.passed == 2 && d.fixed == 0);
+    d = probe("detect `x:04 ?` | `x:04 00 00`;\nu32 a;\ndetect a == 4;", doc);
+    assert(d.matches && d.passed == 2 && d.fixed == 3);
+    d = probe("u32 a;\ndetect a == 4;\n\ndetect a == 5;", doc);
+    assert(d.matches == false && d.line == 5);
+
+    // A cut, a failed check or a fault before the last condition, not after it.
+    assert(probe("u32 a; char[3] s at(6); detect a == 4;", doc).matches == false);
+    assert(probe("u32 a == 5; detect true;", doc).matches == false);
+    assert(probe("u32 a; u8 b == 1 / (a - 4); detect true;", doc).matches == false);
+    assert(probe("u32 a; detect a == 4; u32 b == 5; u8[99] c;", doc).matches);
+    // within() keeps faults, but not a refusal.
+    assert(probe("struct S { u8 a == 9; u8[$] b; } S[1] s within(4); detect here() == 4;", doc).matches);
+    // Conditions a branch skips don't count.
+    d = probe("u8 a; if (a == 9) { u8 b; detect b == 1; } else detect a == 4;", doc);
+    assert(d.matches && d.passed == 1);
+    d = probe("u8 a; if (a == 9) detect false;", doc);
+    assert(d.matches && d.passed == 0);
+
+    // Reading too much, or running too long on nothing.
+    ubyte[] big = new ubyte[1024 * 1024];
+    big[] = 1;
+    assert(probe("u8[find(`x:00`)] a; detect true;", big).matches == false);
+    assert(probe("u16[] a; detect true;", big).matches == false);
+    assert(probe("struct S { u8 a; } S[] s within(100_000); detect true;", big).matches == false);
+    assert(probe("struct N { } struct M { N[60_000] n; } M[60_000] m; detect true;", big).matches == false);
+    assert(probe("u8[$ - 1] a; u8 b; detect b == 1;", big).matches); // nothing read in between
+
+    // Picked by hand, the parse goes past a failed one.
+    StructureCache c = run(dsl_compile(H ~ "u32 a; detect a == 5; u8[$] rest;"), doc);
+    StructureSpan s;
+    assert(structure_at(c, 4, s) && s.name == "rest");
 }
 
 // Cut at the document end: what's there is shown, nothing past it.
@@ -880,7 +975,7 @@ unittest
 
     ubyte[] ii = cast(ubyte[]) "II" ~ le16(42) ~ le32(8) ~ cast(ubyte[]) [ 1, 2 ];
     ubyte[] mm = cast(ubyte[]) "MM" ~ cast(ubyte[]) [ 0, 42 ] ~ be32(8) ~ cast(ubyte[]) [ 1, 2 ];
-    assert(dsl_matches(tiff, ii) && dsl_matches(tiff, mm));
+    assert(detects(tiff, ii) && detects(tiff, mm));
 
     StructureSpan sp;
     StructureCache c = run(tiff, ii);

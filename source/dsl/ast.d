@@ -50,6 +50,8 @@ final class ScriptPattern
     Pattern little, big;
     /// Match length in bytes, the same in both orders.
     size_t length;
+    /// Bytes of it with one possible value.
+    size_t fixed;
 }
 
 /// Expression node.
@@ -161,6 +163,7 @@ enum StmtKind : ubyte
     field,
     name,   // name = expr
     order,  // order = expr
+    detect, // detect expr
     if_,
     switch_,
     block,
@@ -210,7 +213,7 @@ final class Stmt
     /// Whether some expression indexes the array, so its elements are kept.
     bool indexed;
 
-    /// Assigned value, or if/switch subject.
+    /// Assigned value, detect condition, or if/switch subject.
     Expr value;
     /// if branches.
     Stmt then, else_;
@@ -243,6 +246,8 @@ final class Script
     StructureOrder order;
     /// Patterns the opening bytes must match one of.
     ScriptPattern[] detect;
+    /// Top-level statements up to the last one holding a detect condition.
+    size_t probed;
     /// Declarations.
     EnumDef[string] enums;
     /// Ditto.
@@ -260,4 +265,10 @@ final class Script
     /// Whether another script imports this one: its structs can't read its
     /// top-level fields.
     bool imported;
+
+    /// Whether it says which files it's for, else it's only picked by hand.
+    bool detects() const
+    {
+        return detect.length > 0 || probed > 0;
+    }
 }

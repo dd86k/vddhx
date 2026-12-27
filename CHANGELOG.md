@@ -60,7 +60,7 @@ line up, with gaps where one has bytes the other lacks.
   BLAKE3.
 - **Structure**: Scripts describe formats in `~/.config/vddhx/structures/*.vds`,
   with ddhx patterns for byte literals. Examples for PNG, JPEG, GIF, ZIP, RIFF,
-  BMP, ELF and PE in `assets/structures`, guide in `docs/structure-scripts.md`.
+  BMP, ELF, PE and MZ in `assets/structures`, guide in `docs/structure-scripts.md`.
 - **Structure**: ELF files, 32 and 64-bit in either byte order: header, segments,
   and sections by name with their symbols, relocations and dynamic entries.
 - **Structure**: PE files (EXE, DLL, EFI): headers, sections, imports and exports by
@@ -84,6 +84,11 @@ line up, with gaps where one has bytes the other lacks.
   are listed where a value goes. Ctrl+S saves to the structure folder.
 - **Structure**: Show Script Folder opens the structure folder in the file
   manager, from the script tab's Script menu or the command palette.
+- **Structure**: `detect` also takes a condition on fields read before it,
+  ``detect pe_signature == `utf8:PE x:00 00`;``, for formats sharing their
+  opening bytes or keeping their signature further in.
+- **Structure**: DOS programs (MZ) have their own script. They, and NE, LE and LX
+  files, no longer show as PE.
 - **Tools**: Set Structure picks a script by hand. Scripts may skip `detect`,
   for firmware and other formats without a signature.
 - **Tools**: Open Structure Script loads a script file on the current file.

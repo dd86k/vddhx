@@ -1380,6 +1380,12 @@ void keys_script(ref const(Files) f)
     type("structure \"F\" : le; detect `x:89`; u8 z; u8[1 / (z - z)] w;\n");
     frame(); // the fault comes up while the panel parses
     expect(script_shown_marks(v) == [ "warning:/" ], "a fault while parsing is underlined as a warning");
+    // A detect condition reads the file, the status bar says which one failed.
+    press('a', CTRL);
+    type("structure \"C\" : le; u8 a; detect a == 0x89;\n");
+    expect(host.find(Role.label, "Detect doesn't match") is null, "a detect that passes says nothing");
+    type("detect a == 1;\n");
+    expect(host.find(Role.label, "Detect doesn't match, line 2") !is null, "one that fails gives its line");
     uiConfirmAuto = ConfirmAuto.discard;
     press('w', CTRL);
     expect(ui_probe().kind == ViewKind.hex, "closing the script tab");

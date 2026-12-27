@@ -1,0 +1,58 @@
+// MZ: DOS programs, and the DOS part of formats built on it with no script of
+// their own (NE, LE, LX).
+structure "MZ" : le;
+detect `utf8:MZ`;
+
+struct Header {
+    @magic char[2] magic;
+    @length u16 last_page_size;
+    @count u16 page_count;
+    @count u16 relocation_count;
+    @length u16 header_paragraphs;
+    u16 minimum_memory;
+    u16 maximum_memory;
+    u16 initial_ss;
+    u16 initial_sp;
+    @checksum u16 checksum;
+    u16 initial_ip;
+    u16 initial_cs;
+    @offset u16 relocations_offset;
+    u16 overlay;
+}
+
+// Only there when the relocations start past it.
+struct Extended {
+    @reserved u8[8] reserved;
+    u16 oem_id;
+    u16 oem_info;
+    @reserved u8[20] reserved_2;
+    @offset u32 next_header;
+}
+
+struct Relocation {
+    @offset u16 offset;
+    u16 segment;
+}
+
+// The program, from `start` to `end`, or to `next` if a newer header is in it.
+inline struct Body(start, end, next) {
+    if (start > here())
+        u8[start - here()] header_data;
+    if (next >= here() && next < end)
+        u8[next - here()] program;
+    else if (end > here())
+        u8[end - here()] program;
+}
+
+Header header;
+if (header.relocations_offset >= 0x40)
+    Extended extended;
+if (header.relocation_count > 0 && header.relocations_offset >= here()) {
+    u8[header.relocations_offset - here()] header_data;
+    Relocation[header.relocation_count] relocations;
+}
+// Pages are 512 bytes, the last one full if its size is 0.
+Body(header.header_paragraphs * 16,
+    header.page_count * 512 - (header.last_page_size ? 512 - header.last_page_size : 0),
+    header.relocations_offset >= 0x40 ? extended.next_header : 0) body;
+u8[$] overlay;

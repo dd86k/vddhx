@@ -21,7 +21,7 @@ import std.system : Endian;
 
 import dsl.ast;
 import dsl.lexer;
-import search : Needle, search_parse, search_pattern, SEARCH_RUN;
+import search : Needle, search_parse, search_pattern, SEARCH_ANY, SEARCH_RANGE, SEARCH_RANGE_TAIL, SEARCH_RUN;
 import structure : structure_type_size, StructureOrder, StructureRole, StructureType, STRUCTURE_LOOKAHEAD;
 
 /// Compile script `src` read from `file` in folder `dir`, which imports are
@@ -63,7 +63,7 @@ private void number(Script s)
                 st.id = cast(int) s.fields.length;
                 s.fields ~= st;
                 break;
-            case StmtKind.name, StmtKind.order:
+            case StmtKind.name, StmtKind.order, StmtKind.detect:
                 break;
             case StmtKind.if_:
                 walk([ st.then, st.else_ ], file);
@@ -327,6 +327,7 @@ private struct Parser
     Token[] toks;
     size_t pos;
     bool elements; // in a struct or an until condition, where index() works
+    bool probes; // the top-level statement being read holds a detect condition
     TypeRef counted; // type of the char array whose size is being read
     StructureOrder countedOrder; // its le or be prefix
 
@@ -438,8 +439,9 @@ private struct Parser
                     ? "the structure header goes first"
                     : "a script starts with: structure \"Name\" : le; " ~
                         "(a library holds only import, enum, flags, struct and union)");
-            else if (takeWord("detect"))
+            else if (atSignature())
             {
+                ++pos;
                 do
                     s.detect ~= pattern(expect(Tok.pattern));
                 while (take(Tok.pipe));
@@ -458,9 +460,21 @@ private struct Parser
             else if (atWord("structure"))
                 fail(cur, "one structure per script");
             else
+            {
+                probes = false;
                 s.top ~= statement();
+                if (probes)
+                    s.probed = s.top.length;
+            }
         }
         return s;
+    }
+
+    /// Whether a detect of the opening bytes is next, patterns alone.
+    bool atSignature()
+    {
+        return atWord("detect") && ahead(1).kind == Tok.pattern &&
+            (ahead(2).kind == Tok.pipe || ahead(2).kind == Tok.semicolon);
     }
 
     /// `le` or `be`.
@@ -483,8 +497,11 @@ private struct Parser
         if (search_parse(t.text, needle, Endian.littleEndian) == false)
             fail(t, format("not a ddhx pattern: `%s` (needs a prefix like x: or utf8:)", t.text));
         foreach (ushort element; needle.data[0 .. needle.length])
+        {
             if (element == SEARCH_RUN)
                 fail(t, "'*' has no fixed length, use ? per byte");
+            p.fixed += element != SEARCH_ANY && element != SEARCH_RANGE && element != SEARCH_RANGE_TAIL;
+        }
         p.little = search_pattern(needle);
         search_parse(t.text, needle, Endian.bigEndian);
         p.big = search_pattern(needle);
@@ -697,6 +714,20 @@ private struct Parser
                 }
                 st.cases ~= c;
             }
+            return st;
+        }
+
+        if (atWord("detect"))
+        {
+            if (elements)
+                fail(cur, "detect goes at the top level of a script");
+            if (atSignature())
+                fail(cur, "detect tests the opening bytes outside of blocks, here use peek(`...`) or a field");
+            ++pos;
+            st.kind = StmtKind.detect;
+            st.value = expr();
+            expect(Tok.semicolon);
+            probes = true;
             return st;
         }
 
@@ -1243,7 +1274,7 @@ private void collect(Script s, Stmt st, ref Stmt[][string] names)
         foreach (Stmt inner; st.body)
             collect(s, inner, names);
         break;
-    case StmtKind.name, StmtKind.order:
+    case StmtKind.name, StmtKind.order, StmtKind.detect:
         break;
     }
 }
@@ -1276,7 +1307,7 @@ private void check(Script s, Stmt st, ref Stmt[][string] own, Stmt[][string] out
                 d.union_ ? "union" : "struct", d.name));
         checkExpr(s, st.value, own, outer, null);
         break;
-    case StmtKind.order:
+    case StmtKind.order, StmtKind.detect:
         checkExpr(s, st.value, own, outer, null);
         break;
     case StmtKind.if_:
@@ -1780,6 +1811,17 @@ unittest
     assertThrown!ScriptError(dsl_compile(H ~ "u8 a; if ((a ? \"x\" ~ a : \"y\") == 1) u8 b;"));
     ScriptError err = collectException!ScriptError(dsl_compile(H ~ "char c == \"A\";"));
     assert(err.msg == "c is one character, compare it with 'A'" && err.col == 11, err.msg);
+
+    // detect with a condition, at the top level or in its blocks.
+    Script cond = dsl_compile(H ~ "u8 a; if (a) { detect a in [1, 2]; } u8 b;");
+    assert(cond.detect.length == 1 && cond.probed == 2 && cond.detects());
+    assert(dsl_compile(H ~ "u8 a;").probed == 0);
+    assert(dsl_compile(`structure "T" : le; detect peek!u8 == 1;`).detects());
+    assertThrown!ScriptError(dsl_compile(H ~ "struct S { u8 a; detect a == 1; } S s;"));
+    assertThrown!ScriptError(dsl_compile(H ~ "u8 a; if (a) detect `x:01`;"));
+    assertThrown!ScriptError(dsl_compile(H ~ "u8 a; detect a == nope;"));
+    assertThrown!ScriptError(dsl_compile(H ~ "u8 a; detect a == \"x\";"));
+    assertThrown!ScriptError(dsl_compile(H ~ "detect ;"));
 }
 
 // Imports: libraries, nested folders, each file once, and their errors.

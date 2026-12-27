@@ -1,6 +1,5 @@
 // PE: DOS header, COFF and optional headers, section table, section contents.
-// Imports, exports and the like are looked up in the section holding them. A
-// DOS program without a PE header shows its DOS header only.
+// Imports, exports and the like are looked up in the section holding them.
 structure "PE" : le;
 detect `utf8:MZ`;
 
@@ -404,26 +403,26 @@ inline struct Signed(where) {
 }
 
 DosHeader dos;
-if (dos.pe_offset >= here() && dos.pe_offset <= here() + $ - 4) {
-    char[4] pe_signature at(dos.pe_offset);
-    if (pe_signature == `utf8:PE x:00 00`) {
-        u8[dos.pe_offset - here()] dos_stub;
-        @magic char[4] signature;
-        FileHeader header;
-        OptionalHeader optional within(header.optional_header_size);
-        SectionHeader[header.section_count] sections;
-        Slot[header.section_count] slots;
+char[4] pe_signature at(dos.pe_offset);
+detect pe_signature == `utf8:PE x:00 00`;
 
-        if (header.symbol_count > 0 && header.symbols_offset >= here() &&
-            header.symbols_offset + header.symbol_count * 18 <= here() + $ - 4) {
-            u8[header.symbols_offset - here()] gap;
-            Symbol(header.symbols_offset + header.symbol_count * 18)[] symbols within(header.symbol_count * 18);
-            char[peek!u32 > 4 ? peek!u32 : 4] symbol_names;
-        }
+if (dos.pe_offset >= here()) {
+    u8[dos.pe_offset - here()] dos_stub;
+    @magic char[4] signature == `utf8:PE x:00 00`;
+    FileHeader header;
+    OptionalHeader optional within(header.optional_header_size);
+    SectionHeader[header.section_count] sections;
+    Slot[header.section_count] slots;
 
-        // The only directory with a file offset for an address.
-        if (optional.directories.length > Directory.certificates)
-            Signed(optional.directories[Directory.certificates]) signed;
+    if (header.symbol_count > 0 && header.symbols_offset >= here() &&
+        header.symbols_offset + header.symbol_count * 18 <= here() + $ - 4) {
+        u8[header.symbols_offset - here()] gap;
+        Symbol(header.symbols_offset + header.symbol_count * 18)[] symbols within(header.symbol_count * 18);
+        char[peek!u32 > 4 ? peek!u32 : 4] symbol_names;
     }
+
+    // The only directory with a file offset for an address.
+    if (optional.directories.length > Directory.certificates)
+        Signed(optional.directories[Directory.certificates]) signed;
 }
 u8[$] trailing_data;

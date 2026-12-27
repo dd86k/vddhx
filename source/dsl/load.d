@@ -14,14 +14,13 @@ import os.path : getUserConfigFolder;
 import dsl.ast : Script;
 import dsl.lexer : ScriptError;
 import dsl.parser : dsl_compile;
-import dsl.run : dsl_matches, ScriptStructure;
-import structure : IStructure;
+import dsl.run : Detection, dsl_probe, ScriptStructure;
+import structure : IStructure, StructureReadFn;
 
 /// Structure script file extension.
 enum string DSL_EXT = ".vds";
 
-/// Scripts shipped with vddhx, by file name, in detection order.
-/// NOTE: PE and BMP have two-byte signatures and go last.
+/// Scripts shipped with vddhx, by file name, in listing order.
 immutable string[2][] DSL_EXAMPLES = [
     [ "png.vds",  import("png.vds") ],
     [ "jpeg.vds", import("jpeg.vds") ],
@@ -30,6 +29,7 @@ immutable string[2][] DSL_EXAMPLES = [
     [ "riff.vds", import("riff.vds") ],
     [ "elf.vds",  import("elf.vds") ],
     [ "pe.vds",   import("pe.vds") ],
+    [ "mz.vds",   import("mz.vds") ],
     [ "bmp.vds",  import("bmp.vds") ],
 ];
 
@@ -144,24 +144,35 @@ Script[] dsl_load(string dir, ref string[] errors)
     return scripts;
 }
 
-/// Structure from the first script in `dir` whose detect patterns match the
-/// opening bytes `head`, or null. Compile failures go to `errors`.
-IStructure dsl_detect(const(ubyte)[] head, ref string[] errors, string dir = dsl_dir())
+/// Structure from the script in `dir` closest to the `size` bytes `read`
+/// gives, or null. Compile failures go to `errors`.
+IStructure dsl_detect(StructureReadFn read, long size, ref string[] errors, string dir = dsl_dir())
 {
-    foreach (Script s; dsl_load(dir, errors))
-        if (dsl_matches(s, head))
-            return new ScriptStructure(s);
-    return null;
+    return closest(dsl_load(dir, errors), read, size);
 }
 
-/// Structure from the first shipped script whose detect patterns match the
-/// opening bytes `head`, or null.
-IStructure dsl_detect_bundled(const(ubyte)[] head)
+/// Ditto, from the shipped scripts.
+IStructure dsl_detect_bundled(StructureReadFn read, long size)
 {
-    foreach (Script s; dsl_bundled())
-        if (dsl_matches(s, head))
-            return new ScriptStructure(s);
-    return null;
+    return closest(dsl_bundled(), read, size);
+}
+
+/// Structure from the one of `scripts` closest to the `size` bytes `read`
+/// gives, the first on a tie, or null if none matches.
+private IStructure closest(Script[] scripts, StructureReadFn read, long size)
+{
+    Detection best;
+    Script found;
+    foreach (Script s; scripts)
+    {
+        Detection d = dsl_probe(s, read, size);
+        if (d.matches && d.beats(best))
+        {
+            best = d;
+            found = s;
+        }
+    }
+    return found ? new ScriptStructure(found) : null;
 }
 
 /// Scripts a document can use: those in `dir` by file name, then the shipped
@@ -185,6 +196,7 @@ Script[] dsl_choices(ref string[] errors, out size_t user, string dir = dsl_dir(
 unittest
 {
     import std.file : mkdirRecurse, remove, rmdirRecurse, tempDir, write;
+    import structure : structure_reader_for;
 
     string dir = buildPath(tempDir(), "vddhx-dsl-load-test");
     mkdirRecurse(dir);
@@ -197,35 +209,57 @@ unittest
     write(buildPath(dir, "skip.txt"), "not a script");
 
     string[] errors;
-    IStructure s = dsl_detect(cast(const(ubyte)[]) "AAAA", errors, dir);
+    /// Structure detected for a file of `text` with the scripts in `folder`.
+    IStructure detect(string text, string folder)
+    {
+        return dsl_detect(structure_reader_for(cast(ubyte[]) text.dup), text.length, errors, folder);
+    }
+    /// Ditto, with the shipped scripts.
+    IStructure shipped(string text)
+    {
+        return dsl_detect_bundled(structure_reader_for(cast(ubyte[]) text.dup), text.length);
+    }
+
+    IStructure s = detect("AAAA", dir);
     assert(s !is null && s.name() == "A");
     assert(errors == [ "bad.vds:3:12: unknown name 'y'" ], errors[0]);
 
     errors = null;
-    s = dsl_detect(cast(const(ubyte)[]) "ABBB", errors, dir);
+    s = detect("ABBB", dir);
     assert(s !is null && s.name() == "B");
-    assert(dsl_detect(cast(const(ubyte)[]) "ZZZZ", errors, dir) is null);
-    assert(dsl_detect(cast(const(ubyte)[]) "AAAA", errors, null) is null);
+    assert(detect("ZZZZ", dir) is null);
+    assert(detect("AAAA", null) is null);
 
     assert(dsl_new_path(dir, "My Format!") == buildPath(dir, "my-format.vds"));
     assert(dsl_new_path(dir, "A") == buildPath(dir, "a-2.vds"));
     assert(dsl_new_path(dir, "??") == buildPath(dir, "structure.vds"));
     assert(dsl_example("PNG").length);
     assert(dsl_example("nope") is null);
-    assert(dsl_formats() == "PNG, JPEG, GIF, ZIP, RIFF, ELF, PE, BMP", dsl_formats());
-    assert(dsl_detect_bundled(cast(const(ubyte)[]) "\x89PNG\r\n\x1a\n").name() == "PNG");
-    assert(dsl_detect_bundled(cast(const(ubyte)[]) "\x7fELF").name() == "ELF");
-    assert(dsl_detect_bundled(cast(const(ubyte)[]) "BM").name() == "BMP");
-    assert(dsl_detect_bundled(cast(const(ubyte)[]) "GIF89a").name() == "GIF");
-    assert(dsl_detect_bundled(cast(const(ubyte)[]) "plain text") is null);
+    assert(dsl_formats() == "PNG, JPEG, GIF, ZIP, RIFF, ELF, PE, MZ, BMP", dsl_formats());
+    assert(shipped("\x89PNG\r\n\x1a\n").name() == "PNG");
+    assert(shipped("\x7fELF").name() == "ELF");
+    assert(shipped("BM").name() == "BMP");
+    assert(shipped("GIF89a").name() == "GIF");
+    assert(shipped("plain text") is null);
+
+    // The closest one wins: more detects passed, then more fixed bytes.
+    write(buildPath(dir, "e.vds"), "structure \"E\" : le; detect `utf8:M`; u8[$] rest;");
+    write(buildPath(dir, "f.vds"), "structure \"F\" : le; detect `utf8:M ? ?`; u8[$] rest;");
+    write(buildPath(dir, "g.vds"), "structure \"G\" : le; detect `utf8:MO`; u8[$] rest;");
+    write(buildPath(dir, "h.vds"), "structure \"H\" : le; detect `utf8:M`; u8[2] a; u8 b; detect b == 'K'; u8[$] rest;");
+    assert(detect("MOVE", dir).name() == "G");
+    assert(detect("MAKE", dir).name() == "H");
+    assert(detect("MAZE", dir).name() == "E"); // a tie, by file name
+    foreach (string file; [ "e.vds", "f.vds", "g.vds", "h.vds" ])
+        remove(buildPath(dir, file));
 
     // Libraries are imported, not detected. A fault in one names its file.
     write(buildPath(dir, "lib.vds"), "struct Div {\n  u8 z;\n  u8[8 / z] d;\n}");
     write(buildPath(dir, "c.vds"), "structure \"C\" : le; detect `utf8:C`; import \"lib.vds\"; u8 c; Div div;");
     errors = null;
-    s = dsl_detect(cast(const(ubyte)[]) "C", errors, dir);
+    s = detect("C", dir);
     assert(s !is null && s.name() == "C" && errors.length == 1, errors[0]); // bad.vds
-    assert(dsl_detect(cast(const(ubyte)[]) "S", errors, dir) is null);
+    assert(detect("S", dir) is null);
 
     import structure : structure_test_bind;
     ScriptStructure run = cast(ScriptStructure) s;
@@ -237,13 +271,13 @@ unittest
     write(buildPath(dir, "d.vds"), "structure \"Firmware\" : le; u8[$] all;");
     write(buildPath(dir, "png.vds"), "structure \"PNG\" : be; u8[$] all;");
     errors = null;
-    assert(dsl_detect(cast(const(ubyte)[]) "\0\0\0\0", errors, dir) is null);
+    assert(detect("\0\0\0\0", dir) is null);
     string names;
     size_t user;
     foreach (Script c; dsl_choices(errors, user, dir))
         names ~= c.name ~ "/" ~ c.file ~ " ";
     assert(names == "A/a.vds B/b.vds C/c.vds Firmware/d.vds PNG/png.vds "
-        ~ "JPEG/jpeg.vds GIF/gif.vds ZIP/zip.vds RIFF/riff.vds ELF/elf.vds PE/pe.vds BMP/bmp.vds ", names);
+        ~ "JPEG/jpeg.vds GIF/gif.vds ZIP/zip.vds RIFF/riff.vds ELF/elf.vds PE/pe.vds MZ/mz.vds BMP/bmp.vds ", names);
     assert(user == 5);
 }
 

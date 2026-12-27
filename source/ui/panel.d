@@ -296,33 +296,29 @@ ubyte[] structureBuffered(Document* doc, long at, ubyte[] buf)
     return buf[0 .. n] = doc.structureBuf[from .. from + n];
 }
 
-/// Bind the structure picked for `d`'s file, else one whose header matches a
-/// known format. Once, on open.
+/// Bind the structure picked for `d`'s file, else the one detected. Once, on
+/// open.
 void detectStructure(Document* d)
 {
     if (d.editor is null || pickedStructure(d))
         return;
 
-    ubyte[64] head = void;
-    ubyte[] got;
-    try
-        got = structureBuffered(d, 0, head); // warms the buffer for the parse
-    catch (Exception e)
-        return;
+    StructureReadFn read = documentReader(d);
+    long size = d.editor.size();
 
     // User scripts first, so one can stand in for a shipped one.
     string[] errors;
-    IStructure impl = dsl_detect(got, errors);
+    IStructure impl = dsl_detect(read, size, errors);
     foreach (string e; errors)
         logWarning("structure script %s", e);
     if (errors.length)
         ui_status("Structure script %s", errors[0]);
     if (impl is null)
-        impl = dsl_detect_bundled(got);
+        impl = dsl_detect_bundled(read, size);
     else
         logInfo("structure %s from a user script", impl.name());
     if (impl)
-        d.structure = structure_bind(impl, documentReader(d), d.editor.size());
+        d.structure = structure_bind(impl, read, size);
 }
 
 /// Bind the structure picked for `d`'s file. False if there is no pick or its

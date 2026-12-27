@@ -28,7 +28,7 @@ import dsl.ast : Script, Stmt;
 import dsl.lexer : ScriptError;
 import dsl.load : dsl_choices, dsl_dir, dsl_example, dsl_new_path, dsl_pick_of, dsl_picked, DSL_EXT, DSL_PICK_NONE;
 import dsl.parser : dsl_compile;
-import dsl.run : dsl_matches, ScriptStructure;
+import dsl.run : Detection, dsl_probe, ScriptStructure;
 import bindings : bind_keys;
 import ddlogger;
 import omnibar : omni_prompt, omni_select;
@@ -149,10 +149,11 @@ package Node script_page(View* v, Signal!uint stamp, out Node focus)
         uint line, col;
         if (script_problem(e, line, col) !is null || e.live is null)
             return null;
-        if (e.live.source().detect.length == 0)
-            return "No detect pattern";
-        if (e.matches == false)
-            return "Detect doesn't match";
+        if (e.live.source().detects() == false)
+            return "No detect";
+        if (e.detection.matches == false)
+            return e.detection.line ? format("Detect doesn't match, line %u", e.detection.line) :
+                "Detect doesn't match";
         return null;
     }
 
@@ -783,7 +784,7 @@ final class ScriptEdit
     string base;            /// text a close would not ask about
     string applied;         /// text of the structure bound to the document, null if none
     ScriptStructure live;   /// structure bound by the last apply
-    bool matches;           /// detect patterns match the document
+    Detection detection;    /// whether it's for the document
     string error;           /// compile error, null if it compiled
     uint errorLine, errorCol; /// where it points, 1-based, 0 if nowhere
     string faultSeen;       /// fault message the page last showed
@@ -1015,14 +1016,14 @@ package void ui_structure_rows(scope void delegate(string, string, int, bool, bo
 {
     int current = ui_structure_current();
     bool picked = pick_of(structPrompt.doc.path) !is null;
-    put("Automatic", picked ? "detect from the first bytes" : "detect from the first bytes  -  current",
+    put("Automatic", picked ? "detect from the contents" : "detect from the contents  -  current",
         STRUCT_ROW_AUTO, false, false, "detect");
     put("None", current == STRUCT_ROW_NONE ? "no overlay  -  current" : "no overlay", STRUCT_ROW_NONE,
         false, false, null);
     foreach (size_t i, Script c; structPrompt.choices)
     {
         string from = i < structPrompt.user ? script_home(c.path) : "shipped";
-        if (c.detect.length == 0)
+        if (c.detects() == false)
             from ~= ", by hand";
         int id = STRUCT_ROW_FIRST + cast(int) i;
         if (current == id)
@@ -1153,11 +1154,7 @@ void script_apply(View* v, ScriptEdit e)
     e.applied = text;
     e.appliedStamp = stamp;
     d.structure = structure_bind(e.live, documentReader(d), d.editor.size());
-    ubyte[64] head = void;
-    try
-        e.matches = dsl_matches(s, structureBuffered(d, 0, head));
-    catch (Exception x)
-        e.matches = false;
+    e.detection = dsl_probe(s, documentReader(d), d.editor.size());
     redrawWanted = true;
     shell_dirty();
 }

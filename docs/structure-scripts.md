@@ -56,9 +56,11 @@ folder:
 
 vddhx creates it when a script is first saved.
 
-**Detection** tries each script in file name order when a file opens, and
-the first whose `detect` matches is used. User scripts are tried before
-bundled scripts. A script without `detect` is never picked on open.
+**Detection** tests the `detect` lines of each script when a file opens. Out of
+those that match, the closest is used: the one with more `detect` lines passed,
+then with more fixed bytes in its pattern, then the first by file name. Bundled
+scripts are only tried when no user script matches. A script without `detect` is
+never picked on open. See [Header](#header).
 
 **Picking** a script by hand is done with _Tools > Set Structure..._, which
 lists every script, None, and Automatic. The pick is remembered per file, and
@@ -187,6 +189,7 @@ Subtracting `here()` from `find(...)` counts the cursor twice. Use
 ```
 structure "Name" : le | be;
 detect PATTERN [| PATTERN ...];
+detect CONDITION;
 ```
 
 - `structure` comes first and appears once. The name is the format name
@@ -196,15 +199,53 @@ detect PATTERN [| PATTERN ...];
     unless the field or an `order =` statement overrides it. For a format
     where the order doesn't matter, or one that sets it from its own bytes,
     pick either.
-- `detect` lists patterns that are matched against the first 64 bytes of the
-  file. Any one of them matching is enough, and `detect` may appear several
-  times. It is optional: a script without it is only used when picked, which
+- `detect` with patterns matches them against the first 64 bytes of the
+  file. Any one of them matching is enough, over all such lines.
+- `detect` with a [condition](#expressions) tests fields read before it, and
+  every one reached has to be true.
+- `detect` is optional: a script without it is only used when picked, which
   suits firmware and other formats with no magic.
 
 ```d
 detect `x:50 4b 03 04` | `x:50 4b 05 06`;
 detect `utf8:II x:2a 00` | `utf8:MM x:00 2a`;
 ```
+
+### Detecting by contents
+
+Some formats share their opening bytes, or keep their signature further in. Read
+it as a field, then test it:
+
+```d
+structure "PE" : le;
+detect `utf8:MZ`;
+
+u8[60] dos_header;
+u32 pe_offset;
+char[4] pe_signature at(pe_offset);
+detect pe_signature == `utf8:PE x:00 00`;
+```
+
+```d
+structure "TAR" : le;
+
+char[5] magic at(257);
+detect magic == "ustar";
+```
+
+To find out, vddhx runs the script from the top to its last `detect`. A field
+cut at the end of the file, a failed [check](#checks) or a fault on the way is a
+mismatch as well, unless a `within` region holds it. What comes after the last
+`detect` isn't run yet, so keep it near the top.
+
+- PE passes two `detect` lines, so it wins over a script that only looks for
+  `MZ`.
+- A pattern alone always means the opening bytes. For the bytes at the cursor,
+  write ``detect peek(`x:55 aa`);``.
+- Conditions go at the top level or in its `if` and `switch` blocks, not in
+  structs. One in a branch not taken is skipped.
+- Once a script is picked, by detection or by hand, conditions do nothing. To
+  stop a parse on bad bytes, use a [check](#checks).
 
 ## Fields
 
@@ -985,7 +1026,10 @@ char16[find(`u16:0`) + 1] name;    // NUL included
 - The overlay shows 8 levels of nesting. Deeper containers are flattened into
   the eighth level, and their fields still show.
 - Comparing or naming from a field reads at most 64 KiB of it.
-- Detection sees the first 64 bytes of the file.
+- `detect` patterns see the first 64 bytes of the file. For `detect` conditions,
+  a script may read 256 KiB, each statement and array element counting as 64
+  bytes on top. Past that it isn't detected. Skipping bytes with a `u8[n]`
+  field reads nothing.
 
 ## Grammar
 
@@ -995,6 +1039,7 @@ library     = { import | enum | flags | struct }
 header      = "structure" STRING ":" order ";"
 import      = "import" STRING ";"
 detect      = "detect" PATTERN { "|" PATTERN } ";"
+condition   = "detect" expr ";"
 order       = "le" | "be"
 enum        = "enum" IDENT [ ":" IDENT ] "{" [ member { "," member } [ "," ] ] "}"
 member      = IDENT [ "=" [ "-" ] INTEGER ]
@@ -1004,7 +1049,7 @@ struct      = [ "inline" ] ( "struct" | "union" ) IDENT
               [ "(" IDENT { "," IDENT } ")" ]
               [ "within" "(" expr ")" ] "{" { statement } "}"
 
-statement   = field | block | if | switch | assign
+statement   = field | block | if | switch | assign | condition
 block       = "{" { statement } "}"
 if          = "if" "(" expr ")" statement [ "else" statement ]
 switch      = "switch" "(" expr ")" "{" { case } "}"
