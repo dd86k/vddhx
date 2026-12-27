@@ -75,9 +75,9 @@ Host headless(int w, int h)
     return new Host(new HeadlessPlatform(w, h), new SoftwareRenderer, options(w, h));
 }
 
-/// Prefs, theme and the first tabs on `host`: `paths`, or a scratch buffer.
+/// Prefs, theme and a scratch buffer on `host`.
 /// `themeName` replaces the prefs' theme when set.
-void start(Host host, string[] paths, string themeName)
+void start(Host host, string themeName)
 {
     hostFonts = embeddedFonts;
     host_init(host);
@@ -87,8 +87,6 @@ void start(Host host, string[] paths, string themeName)
     ui_zoom(0);
     ui_fonts(false);
     ui_init();
-    foreach (string path; paths)
-        ui_open(path);
 }
 
 /// Writes one headless frame of the shell to `path`.
@@ -98,9 +96,10 @@ void shot(string path, int w, int h, string[] paths, string themeName)
     scope (exit)
         host.close();
     hexMapWait = true; // complete minimap, independent of disk timing
-    start(host, paths, themeName);
+    start(host, themeName);
     scope Scope root = effectScope(() { host.setRoot(shell_build(host)); });
     host.setFocus(shell_grid());
+    ui_open_paths(paths);
     host.frame();
     host.screenshotPath = path;
     host.requestFrame();
@@ -120,7 +119,7 @@ int scripted(int w, int h, string shots, ShotSet set)
     uiConfirmAuto = ConfirmAuto.discard; // the native prompt would block
     bind_defaults();
     theme_defaults();
-    start(host, null, null);
+    start(host, null);
     scope Scope root = effectScope(() { host.setRoot(shell_build(host)); });
     host.setFocus(shell_grid());
     host.frame();
@@ -141,10 +140,12 @@ void bench(string[] paths)
         if (started)
             host_init(host);
         else
-            start(host, paths, null);
-        started = true;
+            start(host, null);
         scope Scope root = effectScope(() { host.setRoot(shell_build(host)); });
         host.setFocus(shell_grid());
+        if (started == false)
+            ui_open_paths(paths);
+        started = true;
         host.frame();
         HexGrid grid = shell_grid();
         HexView* v = grid.view;
@@ -320,9 +321,10 @@ int main(string[] args)
     scope (exit)
         win.close();
     icon_apply(win);
-    start(win, paths, themeName);
+    start(win, themeName);
     scope Scope root = effectScope(() { win.setRoot(shell_build(win)); });
     win.setFocus(shell_grid());
+    ui_open_paths(paths);
     win.run();
     return 0;
 }

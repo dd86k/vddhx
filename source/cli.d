@@ -19,6 +19,8 @@ enum HELP =
     "\n" ~
     "Usage: vddhx [OPTIONS] [FILE...]\n" ~
     "\n" ~
+    "A .vddhxproj file opens as a project.\n" ~
+    "\n" ~
     "Options:\n" ~
     "  --builtin-font  Use only the built-in font: monospace UI, no CJK or\n" ~
     "                  symbol glyphs, font settings ignored\n" ~

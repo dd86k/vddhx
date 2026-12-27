@@ -305,7 +305,7 @@ Node[] shell_recent_items()
     /// Action opening `path`.
     void delegate() opener(string path)
     {
-        return () { cast(void) ui_open(path); shell_dirty(); };
+        return () { ui_open_paths([ path ]); shell_dirty(); };
     }
 
     Node[] items;
@@ -955,8 +955,7 @@ void shell_drop(string[] paths, Point at)
 {
     dock.fileLeave();
     cast(void) shell_focus_stack(dock.stackAt(at));
-    foreach (string path; paths)
-        cast(void) ui_open(path, true);
+    ui_open_paths(paths, true);
     shell_dirty();
 }
 

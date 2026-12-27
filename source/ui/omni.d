@@ -490,7 +490,7 @@ void ui_omni_accept(OmniMode mode, int id, bool transfer = false)
         // Recent file: open it, Shift in the focused pane.
         if (id >= OMNI_RECENT && id - OMNI_RECENT < omniRecent.length)
         {
-            cast(void) ui_open(omniRecent[id - OMNI_RECENT], transfer);
+            ui_open_paths([ omniRecent[id - OMNI_RECENT] ], transfer);
             break;
         }
         // Id indexes omniTabs (pane + tab).

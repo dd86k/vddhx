@@ -13,7 +13,7 @@ import std.algorithm.searching : canFind, endsWith;
 import std.datetime.systime : Clock, SysTime;
 import std.file : exists, mkdirRecurse, read, readText, remove, rmdirRecurse, tempDir, setTimes, write;
 import std.format : format;
-import std.path : buildPath, dirName;
+import std.path : baseName, buildPath, dirName;
 import std.random : Xorshift, uniform;
 import std.stdio : File;
 
@@ -27,6 +27,7 @@ import bindings;
 import ddlogger;
 import omnibar : OmniItem, OmniMode;
 import preferences : Minimap, prefs;
+import recent : recent_files;
 import ui;
 import ui.host : host_paste, host_size;
 import ui.settings : settings_capture;
@@ -1836,4 +1837,36 @@ void keys_project(ref const(Files) f)
     expect(v.diff && v.diff.base is v && v.diff.content && ui_diff_aligned(),
         "and opening it compares them again, by content");
     run("Stop Comparing");
+
+    // Dropped with a file: the project first, then the file in it.
+    run("New Tab");
+    Event drop = Event(EventKind.fileDrop);
+    drop.paths = [ f.edit, f.project ];
+    drop.pos = Point(400, 300);
+    host.handle(drop);
+    frame();
+    p = ui_probe();
+    expect(p.panes == 2 && p.docs == 3 && p.path == f.edit, "a dropped project opens, then the files with it");
+
+    expect(recent_files().canFind(f.project), "projects go in the recent files");
+    press('e', CTRL);
+    type(baseName(f.project));
+    press(Key.enter);
+    frame();
+    p = ui_probe();
+    expect(p.panes == 2 && p.docs == 2 && p.path == f.nav, "and open from there as projects");
+
+    uiPickAuto = f.project;
+    press('o', CTRL);
+    frame();
+    p = ui_probe();
+    expect(p.docs == 3 && p.path == f.project, "Ctrl+O shows a project's bytes");
+
+    // A bad project leaves the workspace, the files still open.
+    string bad = buildPath(tempDir, "vddhx-keys", "bad.vddhxproj");
+    write(bad, "version 1\nnonsense\n");
+    ui_open_paths([ bad, f.drop ]);
+    frame();
+    p = ui_probe();
+    expect(p.docs == 4 && p.path == f.drop, "a bad project changes nothing, files beside it open");
 }

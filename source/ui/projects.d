@@ -5,12 +5,14 @@ module ui.projects;
 import std.algorithm.comparison : min;
 import std.file : getSize, readText;
 import std.path : absolutePath, baseName, dirName, extension;
+import std.uni : icmp;
 
 import bookmarks : bookmark_add_all, bookmark_truncate;
 import ddlogger;
 import hexview : hex_set_top_offset, hex_top_offset;
 import preferences : prefs, WriteMode;
 import project;
+import recent : recent_add;
 import savefile : savefile_write;
 import ui;
 import ui.host : PickFilter;
@@ -26,6 +28,46 @@ immutable PickFilter[] PROJECT_FILTERS = [ PickFilter("vddhx projects", "vddhxpr
 
 /// Project file the workspace was last opened from or saved to, null for none.
 __gshared string projectPath;
+
+/// True if `path` is named like a project.
+bool ui_project_named(string path)
+{
+    return icmp(extension(path), PROJECT_EXT) == 0;
+}
+
+/// Open `paths` from the command line, a drop or the recent files. The first
+/// project replaces the workspace, then the files open in it. `here`: see
+/// ui_open.
+/// NOTE: Call after shell_build, a project needs its dock.
+public void ui_open_paths(const(string)[] paths, bool here = false)
+{
+    string projectFile;
+    string[] files;
+    size_t extra;
+    foreach (string path; paths)
+    {
+        if (ui_project_named(path) == false)
+            files ~= path;
+        else if (projectFile is null)
+            projectFile = path;
+        else
+        {
+            logWarning("project: %s left out, one opens at a time", path);
+            ++extra;
+        }
+    }
+
+    void openFiles()
+    {
+        foreach (string path; files)
+            cast(void) ui_open(path, here);
+    }
+
+    if (projectFile is null || ui_project_open(projectFile, &openFiles) == false)
+        openFiles();
+    if (extra)
+        ui_status("one project opens at a time, %u left out", extra);
+}
 
 /// Open dialog for a project.
 public void ui_project_open_dialog()
@@ -51,8 +93,9 @@ public void ui_project_save_as()
 }
 
 /// Open project file `path` in place of the workspace, after asking about
-/// unsaved edits. A bad file changes nothing.
-void ui_project_open(string path)
+/// unsaved edits, then run `then`. A bad file changes nothing.
+/// Returns: False if it can't open, true once opened, asking or canceled.
+bool ui_project_open(string path, void delegate() then = null)
 {
     // Far past any real project. Stops reading a binary.
     enum ulong PROJECT_FILE_MAX = 64 * 1024 * 1024;
@@ -62,7 +105,7 @@ void ui_project_open(string path)
         if (getSize(path) > PROJECT_FILE_MAX)
         {
             ui_status("%s is too large for a project file", ui_clip(baseName(path), 40));
-            return;
+            return false;
         }
         text = readText(path);
     }
@@ -70,7 +113,7 @@ void ui_project_open(string path)
     {
         logError("project: cannot read %s: %s", path, e.msg);
         ui_status("cannot read %s: %s", ui_clip(baseName(path), 32), ui_clip(e.msg, 44));
-        return;
+        return false;
     }
 
     Project p;
@@ -79,11 +122,12 @@ void ui_project_open(string path)
     {
         logWarning("project: %s:%u: %s", path, line, error);
         ui_status("%s, line %u: %s", ui_clip(baseName(path), 32), line, error);
-        return;
+        return false;
     }
     if (ui_project_refuse_busy())
-        return;
-    ui_project_ask(path, p, 0);
+        return false;
+    ui_project_ask(path, p, 0, then);
+    return true;
 }
 
 /// Write the workspace to project file `path`. Untitled tabs are left out.
@@ -159,6 +203,8 @@ void ui_project_write(string path)
     }
 
     projectPath = path;
+    if (ui_project_named(path))
+        recent_add(path);
     logInfo("saved project %s (%u files)", path, p.documents.length);
     if (untitled.length)
         ui_status("saved project %s, %u untitled document(s) left out",
@@ -179,26 +225,27 @@ bool ui_project_refuse_busy()
 }
 
 /// Ask about the unsaved documents from `docs[from]` on, then open project
-/// `p` read from `path`. The first Cancel stops.
-void ui_project_ask(string path, Project p, size_t from)
+/// `p` read from `path` and run `then`. The first Cancel stops.
+void ui_project_ask(string path, Project p, size_t from, void delegate() then)
 {
     foreach (size_t i; from .. docs.length)
     {
         if (ui_unsaved(docs[i]) == false)
             continue;
-        ui_confirm_discard(docs[i], "Open project", () { ui_project_ask(path, p, i + 1); });
+        ui_confirm_discard(docs[i], "Open project", () { ui_project_ask(path, p, i + 1, then); });
         return;
     }
+    if (ui_project_refuse_busy())
+        return;
     ui_project_apply(path, p);
+    if (then)
+        then();
 }
 
 /// Replace the workspace with project `p` read from `path`. Files that fail
 /// to open are left out and counted.
 void ui_project_apply(string path, ref Project p)
 {
-    if (ui_project_refuse_busy())
-        return;
-
     foreach (Pane* pane; panes)
         foreach (View* v; pane.views)
             diff_unlink(v);
@@ -253,7 +300,9 @@ void ui_project_apply(string path, ref Project p)
         d.restricted = ui_fixed(d) || readonly;
     }
 
-    projectPath = path;
+    projectPath = absolutePath(path);
+    if (ui_project_named(path))
+        recent_add(path);
     shell_restore(p.layout, byId, all, p.focus);
     foreach (ref const(ProjectCompare) c; p.compares)
     {

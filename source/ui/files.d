@@ -124,7 +124,11 @@ public bool ui_open(string path, bool here = false)
         return false;
     if (ui_show(d, here) == false)
         return false;
-    recent_add(d.path);
+    // Recent files open projects as projects.
+    if (ui_project_named(d.path))
+        ui_status("%s opened as bytes, File > Open Project loads it", ui_clip(d.title, 40));
+    else
+        recent_add(d.path);
     return true;
 }
 

@@ -38,7 +38,8 @@ line up, with gaps where one has bytes the other lacks.
   the inspector reads it ("IHDR / width (16)").
 - **File**: Open Project, Save Project and Save Project As. A `.vddhxproj`
   keeps the open files, their tabs, carets, bookmarks, comparisons and the
-  pane layout. Opening one replaces the workspace.
+  pane layout. Opening one replaces the workspace. Projects also open from the
+  command line, dropped on the window, and from Open Recent.
 - **File**: Export Selection (`export-range`) writes the selected bytes to a
   file.
 - **Compare**: Comparisons line up by content. Bytes one file has and the other
