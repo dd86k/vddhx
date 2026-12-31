@@ -17,9 +17,9 @@ import std.path : baseName, buildPath, dirName;
 import std.random : Xorshift, uniform;
 import std.stdio : File;
 
-import dentrite.access : Role;
+import dentrite.access : AccessNode, Role;
 import dentrite.host : Host;
-import dentrite.node : Key, Mod;
+import dentrite.node : Key, Mod, PointerKind;
 import dentrite.platform : Event, EventKind;
 import dentrite.geom : Point;
 
@@ -66,6 +66,7 @@ int keys_run(Host h)
     keys_patterns();
     keys_marks();
     keys_bindings();
+    keys_menus();
 
     keys_open(files);
     keys_navigate();
@@ -501,6 +502,58 @@ void keys_bindings()
 
     bind_defaults();
     press(Key.home, CTRL);
+}
+
+/// Right-click the middle of the `role` node named `label`, then a frame.
+void rightClick(Role role, string label)
+{
+    const(AccessNode)* n = host.find(role, label);
+    expect(n !is null, "nothing to right-click named " ~ label);
+    if (n is null)
+        return;
+    Point p = Point(n.bounds.x + n.bounds.w / 2, n.bounds.y + n.bounds.h / 2);
+    host.inject(PointerKind.move, p);
+    host.inject(PointerKind.down, p, 1, 3);
+    host.inject(PointerKind.up, p, 1, 3);
+    frame();
+}
+
+/// Right-click menus of text fields, which take the focus while open.
+void keys_menus()
+{
+    press('f', CTRL);
+    type("abc");
+    press(KEY_F10, SHIFT);
+    Probe p = ui_probe();
+    expect(host.find(Role.menuItem, "Select all") !is null, "Shift+F10 opens a menu on the omnibar");
+    expect(p.omni && p.query == "abc", "the omnibar stays under its menu");
+    press(Key.escape);
+    expect(ui_probe().omni && host.find(Role.menuItem, "Select all") is null, "Esc closes the menu alone");
+    type("d");
+    expect(ui_probe().query == "abcd", "and typing goes on in the box");
+    press(Key.escape);
+    expect(ui_probe().omni == false, "Esc then closes the omnibar");
+
+    run("Settings");
+    host.click(Role.listBoxOption, "Defaults");
+    frame();
+    int columns = prefs.columns;
+    rightClick(Role.textInput, "Columns");
+    press(Key.escape);
+    press('a', CTRL);
+    type("zz");
+    rightClick(Role.textInput, "Columns");
+    expect(host.find(Role.textInput, "Columns").info.value == "zz", "a menu on a settings field keeps the typed text");
+    press(Key.escape);
+    press('a', CTRL);
+    type("24");
+    press(KEY_F10, SHIFT);
+    expect(prefs.columns == columns, "nor does it commit");
+    press(Key.escape);
+    press(Key.tab);
+    expect(prefs.columns == 24, "leaving the field commits");
+    prefs.columns = columns;
+    press('w', CTRL);
 }
 
 /// Ctrl+Q through the close check, last.
@@ -1182,6 +1235,19 @@ void keys_script(ref const(Files) f)
     expect(script_shown_problem(v).canFind("unknown name 'nope'"), "a compile error shows: " ~
         script_shown_problem(v));
     expect(script_shown_marks(v) == [ "error:nope" ], "and is underlined");
+    press(Key.home, CTRL);
+    press(KEY_F8);
+    expect(script_caret_line(v).canFind("oops"), "F8 goes to it");
+    rightClick(Role.multilineTextInput, "Structure script");
+    expect(host.find(Role.menuItem, "Show in Hex View") !is null &&
+        host.find(Role.menuItem, "Select all") is null, "the script tab keeps its own menu");
+    host.click(Role.menuItem, "Select All");
+    frame();
+    rightClick(Role.multilineTextInput, "Structure script");
+    host.click(Role.menuItem, "Copy");
+    frame();
+    expect(host_paste().canFind("oops == nope;"), "Select All and Copy in it act on the editor");
+    press(Key.end, CTRL);
     expect(structure_name(d.structure) == "PNG", "the last good script stays shown");
     press('z', CTRL);
     expect(script_shown_problem(v) is null, "Ctrl+Z is the editor's undo");

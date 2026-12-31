@@ -16,7 +16,7 @@ import std.utf : count;
 
 import dentrite.command : Command, command;
 import dentrite.containers : CrossAlign, column, expanded, panel, row;
-import dentrite.node : KeyEvent, Mod, Node;
+import dentrite.node : Node;
 import dentrite.signals : Signal, effect;
 import dentrite.textdoc : Severity, TextMark, TextRange, TextSelection;
 import dentrite.widgets.label : label;
@@ -205,15 +205,10 @@ package Node script_page(View* v, Signal!uint stamp, out Node focus)
         script_focus(v);
     }
 
-    /// Press Ctrl and `k` in the editor, for its clipboard keys.
-    void delegate() press(uint k)
+    /// Run `act` of the editor, which gets the keyboard back.
+    void delegate() edit(void delegate() act)
     {
-        // NOTE: TextArea has no public cut, copy, paste or select all.
-        return () {
-            KeyEvent ev = KeyEvent(k, Mod.ctrl);
-            cast(void) area.onKey(ev);
-            script_focus(v);
-        };
+        return () { act(); script_focus(v); };
     }
 
     // No mnemonics or fired keys: MenuBar hears keys window-wide, and the
@@ -255,11 +250,11 @@ package Node script_page(View* v, Signal!uint stamp, out Node focus)
             menuItem(command("Redo", () { area.redo(); script_focus(v); },
                 enabled: () { stamp.get; return e.text.canRedo; }, keysLabel: "Ctrl+Shift+Z")),
             menuSeparator(),
-            menuItem(command("Cut", press('x'), enabled: &selected, keysLabel: "Ctrl+X")),
-            menuItem(command("Copy", press('c'), enabled: &selected, keysLabel: "Ctrl+C")),
-            menuItem(command("Paste", press('v'), keysLabel: "Ctrl+V")),
+            menuItem(command("Cut", edit(&area.cut), enabled: &selected, keysLabel: "Ctrl+X")),
+            menuItem(command("Copy", edit(&area.copy), enabled: &selected, keysLabel: "Ctrl+C")),
+            menuItem(command("Paste", edit(&area.paste), keysLabel: "Ctrl+V")),
             menuSeparator(),
-            menuItem(command("Select All", press('a'), keysLabel: "Ctrl+A"))));
+            menuItem(command("Select All", edit(&area.selectAll), keysLabel: "Ctrl+A"))));
 
     Link at = link(null, onActivate: &show, tooltip: "Put the caret on the problem");
     effect(() { at.setText(place()); });
@@ -269,11 +264,11 @@ package Node script_page(View* v, Signal!uint stamp, out Node focus)
         expanded(contextMenu(
             jumpContext,
             menuSeparator(),
-            menuItem(command("Cut", press('x'), enabled: &selected, keysLabel: "Ctrl+X")),
-            menuItem(command("Copy", press('c'), enabled: &selected, keysLabel: "Ctrl+C")),
-            menuItem(command("Paste", press('v'), keysLabel: "Ctrl+V")),
+            menuItem(command("Cut", edit(&area.cut), enabled: &selected, keysLabel: "Ctrl+X")),
+            menuItem(command("Copy", edit(&area.copy), enabled: &selected, keysLabel: "Ctrl+C")),
+            menuItem(command("Paste", edit(&area.paste), keysLabel: "Ctrl+V")),
             menuSeparator(),
-            menuItem(command("Select All", press('a'), keysLabel: "Ctrl+A")))(
+            menuItem(command("Select All", edit(&area.selectAll), keysLabel: "Ctrl+A")))(
             complete_roles(area, e.text))),
         panel("status")(row()(
             at,

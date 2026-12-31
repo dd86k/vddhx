@@ -169,16 +169,16 @@ void need(bool ok, string what)
         throw new Exception(what);
 }
 
-/// First node in tree order with one of `roles` and a label starting with
-/// `prefix`, or null.
+/// First node in tree order with one of `roles` and label `prefix`, else one
+/// starting with it, or null.
 const(AccessNode)* seek(string prefix, Role[] roles...)
 {
-    return search((const(AccessNode)* n) {
-        foreach (Role r; roles)
-            if (n.info.role == r && n.info.label.startsWith(prefix))
-                return true;
-        return false;
-    });
+    const(AccessNode)* exact = search((const(AccessNode)* n) =>
+        roles.canFind(n.info.role) && n.info.label == prefix);
+    if (exact)
+        return exact;
+    return search((const(AccessNode)* n) =>
+        roles.canFind(n.info.role) && n.info.label.startsWith(prefix));
 }
 
 /// First node in tree order that `match` takes, or null.
@@ -1302,7 +1302,7 @@ void shots_all()
 
     // Elite, from the About version line, posed 1.5 s in.
     menu("Help", "About");
+    eliteSteps = 90; // before the first paint, the next one waits 16 ms
     click(at("vddhx ", Role.label));
-    eliteSteps = 90;
     shot("elite");
 }

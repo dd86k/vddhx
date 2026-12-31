@@ -519,7 +519,7 @@ final class Entry : TextBox
         effect(() {
             tick.get;
             untracked(() {
-                if (focused == false)
+                if (focused == false && menuOpen == false)
                     value.set(read());
             });
         });
@@ -541,11 +541,11 @@ final class Entry : TextBox
         return super.onKey(e);
     }
 
-    /// Leaving commits.
+    /// Leaving commits, except for the field's own menu, which gives focus back.
     override void onFocus(bool gained)
     {
         super.onFocus(gained);
-        if (gained == false)
+        if (gained == false && menuOpen == false)
             apply();
     }
 

@@ -99,6 +99,9 @@ line up, with gaps where one has bytes the other lacks.
   open shows the same script. Set Structure > Automatic goes back to
   detection.
 - `--software` draws in software, for graphics driver problems.
+- **UI**: Right-click a text field for Cut, Copy, Paste and Select All, or a link
+  to copy it.
+- **Tools**: F8 and Shift+F8 step through the problems in a structure script.
 
 ### Changed
 
